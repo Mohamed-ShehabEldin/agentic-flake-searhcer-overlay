@@ -184,6 +184,42 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.scan.mc().get_x(), 10)
         self.assertIn("acknowledged", self.panel.log.toPlainText())
 
+    def test_followups_and_position_memory(self):
+        from flake_searcher.travel_controls import PlanDialog
+        self.stage()
+        def approve(dialog):
+            dialog.approval.setChecked(True)
+            dialog.distance.setValue(20)
+            dialog.approval.setChecked(True)
+            return 1
+
+        with patch("flake_searcher.agent_actions.confirm", return_value=True), patch.object(
+                PlanDialog, "exec_", approve):
+            for phrase, expected in [("move up", 10), ("more", 20), ("again", 30),
+                                     ("keep moving", 50), ("go back", 30)]:
+                self.send(phrase)
+                self.panel.accept()
+                self.wait_for(lambda: self.panel.travel.active is None)
+                self.assertEqual(self.scan.mc().get_y(), expected, self.panel.log.toPlainText())
+        self.scan.mc().move_x(1, speed=.02)
+        self.scan.mc().move_x(-1, speed=.02)
+        self.send("more")
+        self.assertIsNone(self.panel.pending)
+
+    def test_preview_and_stop_in_flight_without_provider(self):
+        from flake_searcher.travel_controls import PlanDialog
+        self.stage()
+        self.send("draw an N")
+        def approve(dialog):
+            dialog.approval.setChecked(True)
+            return 1
+        with patch.object(PlanDialog, "exec_", approve):
+            self.panel.accept()
+        self.assertTrue(self.panel.stop.isEnabled())
+        self.panel.heard("stop")
+        self.wait_for(lambda: self.panel.travel.active is None)
+        self.assertLess(self.scan.mc().get_y(), 100)
+
     def test_neural_review_and_photo_picker(self):
         with patch.object(self.window.ai_tab, "review") as review:
             self.send("train a neural network")

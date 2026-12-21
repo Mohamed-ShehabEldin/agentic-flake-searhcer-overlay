@@ -47,6 +47,16 @@ def main():
         assert window.agent.apply.isVisible()
         assert window.agent.pending[0] == "bn-thin-5x"
         assert window.agent.transport.job is None
+        panel = window.agent
+        assert panel.provider.count() == 6
+        assert panel.talk.isVisible() and panel.hands_free.isVisible()
+        panel.entry.setText("draw an N")
+        panel.send()
+        from flake_searcher.travel_controls import PlanDialog
+        plan = PlanDialog(panel, points=panel.pending[3], connected=False)
+        assert plan.moves and not plan.canvas.pixmap().isNull() and not plan.run.isEnabled()
+        plan.reject()
+        print("Voice buttons, six providers and disconnected path preview passed.", flush=True)
         bar = window.tab_widget.tabBar()
         assert all(bar.rect().contains(bar.tabRect(i)) for i in range(bar.count()))
         find = window.A_Eye_Tab

@@ -4,6 +4,7 @@ import json
 import re
 
 from .paths import PROJECT_ROOT
+from .stage_plans import CIRCLE, N_SHAPE, SQUARE, validate_points
 
 STARTERS = {
     f"{material}-{target}-{objective}x": f"{label} {kind} · {objective}×"
@@ -15,10 +16,11 @@ STARTERS = {
     for objective in (5, 100)
 }
 JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
-ACTIONS = (*JOGS, "diagnose", "connect", "scan", "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
+ACTIONS = (*JOGS, "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan", "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
 SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["reply", "action"],
-    "properties": {"reply": {"type": "string"}, "action": {"type": "string", "enum": list(ACTIONS)}}
+    "type": "object", "additionalProperties": False, "required": ["reply", "action", "points"],
+    "properties": {"points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
+                   "reply": {"type": "string"}, "action": {"type": "string", "enum": list(ACTIONS)}}
 }
 SYSTEM = """You advise a microscope operator. You have only the supplied, point-in-time
 telemetry and conversation. No files, code inspection or tools. Only describe an image if explicitly attached.
@@ -30,7 +32,14 @@ for visual advice. For an attached image, answer only, action none. Use left/rig
 for a small jog of 10 motor steps only. Use scan for opening scan setup, connect for a stage
 connection, load or second for a local model picker. Never run commands.
 Answer briefly in the user's language. Return exactly one JSON object with reply (text)
-and action (one allowed ID). Use none for ordinary chat or clarification. Do not claim
+and action (one allowed ID), plus points (empty array unless action=path).
+For an arbitrary shape, letter, polygon or explicit X/Y trajectory, propose a path as
+2 to 128 ordered [x,y] integer points, starting at [0,0]. Each point is relative to
+the original stage position in motor steps, right +X, up +Y. Use a 100-step span by
+default. Never exceed +/-1000 in either coordinate or 5000 total Manhattan steps.
+Only the user can start a path. Repeat the last movement with repeat, retrace it with
+reverse, or propose a short bounded continuation with continue. For focus use focus
+to score the current view, autofocus for a supported Z sweep. Use none for ordinary chat or clarification. Do not claim
 that anything ran. Local confirmation is required. For a search, ask about ambiguous
 dictation, material, intended use and objective until one exact starter fits. Boron nitride
 means hBN. Few-layer graphene is not monolayer. Never infer gate suitability or layer
@@ -46,6 +55,7 @@ Do not propose actions for hypothetical, negative or ambiguous requests."""
 class Reply:
     text: str
     action: str = "none"
+    points: tuple = ()
 
 
 def starter_path(key):
@@ -58,11 +68,16 @@ def parse_reply(raw):
     if not isinstance(raw, str) or len(raw) > 16000:
         raise ValueError("Invalid response size")
     item = json.loads(raw)
-    if (not isinstance(item, dict) or set(item) != {"action", "reply"}
+    if (not isinstance(item, dict) or set(item) not in ({"action", "reply"}, {"action", "reply", "points"})
             or not isinstance(item["reply"], str) or not item["reply"].strip()
             or item["action"] not in ACTIONS):
         raise ValueError("Unknown response")
-    return Reply(item["reply"].strip()[:3000], item["action"])
+    points = item.get("points", [])
+    if item["action"] == "path":
+        points = validate_points(points)
+    elif points != []:
+        raise ValueError("Unexpected path data")
+    return Reply(item["reply"].strip()[:3000], item["action"], tuple(points))
 
 
 def describe(data):
@@ -85,6 +100,39 @@ def prompt(history, snapshot):
                       ensure_ascii=False)
 
 
+def local_motion(message):
+    """Resolve short commands consistently, including when a provider is unavailable."""
+    text = message.casefold().strip(" .!?")
+    text = re.sub(r"^(?:can you |could you |please )+", "", text)
+    text = text.removesuffix(" please")
+    if re.fullmatch(r"path(?: +[+-]?\d{1,4},[+-]?\d{1,4}){2,128}", text):
+        try:
+            points = validate_points([list(map(int, pair.split(","))) for pair in text.split()[1:]])
+            return Reply("Preview the path relative to the current position.", "path", points)
+        except ValueError as error:
+            return Reply(str(error))
+    if text in ("more", "again", "repeat", "do it again", "a little more", "one more"):
+        return Reply("Repeat the last acknowledged motion?", "repeat")
+    if text in ("go back", "undo", "move back", "back", "reverse", "go back a bit"):
+        return Reply("Retrace the last movement?", "reverse")
+    if text in ("continue", "keep going", "keep moving", "keep moving in that direction"):
+        return Reply("Continue in the last direction with a travel and time limit?", "continue")
+    if text in ("check focus", "check the focus", "focus", "is it in focus", "check image focus"):
+        return Reply("Measure sharpness in the middle of the current view?", "focus")
+    if text in ("autofocus", "auto focus", "refocus", "refocus it", "focus the microscope"):
+        return Reply("Review a small Z sweep to find a sharp plane?", "autofocus")
+    shape = re.fullmatch(r"(?:draw|trace|make|move in) (?:an? )?(?:letter )?(n|circle|square)(?: shape)?", text)
+    if shape:
+        return Reply("Preview the path relative to the current position.", "path",
+                     {"n": N_SHAPE, "circle": CIRCLE, "square": SQUARE}[shape[1]])
+    if re.fullmatch(r"(slow down|slower|slow the (motor|stage|scan) down)( a (little|bit|little bit))?", text):
+        return Reply("Reduce both scan speeds by 20%?", "slower")
+    jog = re.fullmatch(r"(?:(?:move|jog|go)( the)?( stage| motor)? )?(a little (bit )?)?(left|right|up|down)( a (little|bit|little bit))?", text)
+    if jog:
+        return Reply("Check direction and clearance first.", jog[5])
+    return None
+
+
 class Guide:
     """Offline commands plus a short, explicit target-selection dialogue."""
 
@@ -95,6 +143,9 @@ class Guide:
         self.material = self.kind = self.objective = None
 
     def respond(self, message, snapshot):
+        motion = local_motion(message)
+        if motion:
+            return motion
         text = message.lower().strip(" .?!").replace("×", "x")
         text = re.sub(r"\b(one hundred|hundred)\s*(times|x)?\b", "100x ", text)
         text = re.sub(r"\bfive\s*(times|x)?\b", "5x ", text)
@@ -107,12 +158,8 @@ class Guide:
             return Reply("Choose the stage port.", "connect")
         if re.fullmatch(r"(please |can you )?(start |run |set up )?(a |the )?scan(ning)?", text):
             return Reply("Review the grid, travel and destination before starting.", "scan")
-        if re.fullmatch(r"(please |can you )?((move|jog|go)( the)?( stage| motor)? )?(a little (bit )?)?(left|right|up|down)( a (little|bit|little bit))?", text):
-            return Reply("Check the direction and clearance first.", re.search(r"\b(left|right|up|down)\b", text)[1])
         if re.fullmatch(r"(please )?(stop|stop (the )?scan|stop scanning)( please)?", text):
             return Reply("Stop after the current operation?", "stop")
-        if re.fullmatch(r"(please |can you |could you )?(slow down|slower|slow the (motor|stage|scan) down)( a (little|bit|little bit))?( please)?", text):
-            return Reply("Reduce both scan speeds by 20%?", "slower")
         if re.search(r"\b(no|not|never|don't|cancel|ignore|forget)\b", text):
             self.reset()
             return Reply("No change. What would you like to look for?")

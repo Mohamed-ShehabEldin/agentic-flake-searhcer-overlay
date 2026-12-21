@@ -31,7 +31,14 @@ You can also select a provider for open-ended conversation.
 | --- | --- |
 | Offline guide | Built-in commands and follow-up questions. No account or language model. |
 | ChatGPT · Codex | Install the [official Codex CLI](https://developers.openai.com/codex/cli/) once. Click **Sign in** and finish in the browser with a Codex-enabled account. No API key to paste. |
+| OpenAI API, Claude API, DeepSeek API | Click **Connect**, open the provider’s key page if needed, paste your API key into the password field, then **Load models**. API billing is separate. Disconnect to clear the session key. |
 | Ollama | Start [Ollama](https://ollama.com/) with a downloaded chat model. Click **Reload** and select it. A vision model is needed to discuss pictures. |
+
+The second row chooses the **chat model** for the selected provider. With
+browser sign-in, Codex recommends the first choice. **Auto** uses the
+model’s default reasoning effort. Available effort levels vary by model.
+If an API rejects a setting, try Auto or another model. Changing the chat
+model clears the conversation. Your flake detectors stay loaded.
 
 **Privacy** — Online chat sends your messages, recent turns and a short
 instrument summary to the selected provider. Only **Preview image for AI**
@@ -41,27 +48,35 @@ Agent and in your browser. Use a separate OS account per operator.
 
 ### Speak with the assistant
 
-On Windows, choose your provider and enable **Hands-free** in Agent. Wait
-for **Listening** and speak. Windows speech recognition sends the transcript
-to the selected assistant. After each reply the mic reopens. Say **stop
-listening** to finish. Leaving Agent ends the conversation mode. Try “hBN”,
-“thin”, “5x”, then “load that model”. Only a proposed bundled detector can
-be accepted this way. Confirm hardware actions and image sharing on screen.
+1. **Microphone** puts one phrase in the message box. Check the text and click
+   **Send**. Even a dictated “stop” stays in the draft until sent.
+2. **Waveform** starts hands-free conversation. Wait for **Listening**,
+   then talk. The app sends the transcript, reads the reply and listens again.
+   Try “hBN”, “thin”, “5x”, then “load that model”. You can accept a proposed
+   bundled detector this way. Confirm motion and image sharing on screen.
+3. Say **stop listening** or click the waveform again to end voice chat.
+   Leaving Agent stops listening. **Speak replies** alone only reads answers.
 
-**Talk** sends a single utterance. For editable dictation use Win + H or
-macOS Dictation. **Speak replies** uses system speech. Mac users can use
-[Voice Control](https://support.apple.com/guide/mac-help/mh40719/mac)
-to dictate and press Return. Check the OS language, microphone permissions
-and dictation privacy settings. Use a headset to reduce feedback.
+On Mac, allow Microphone and Speech Recognition when prompted. The first
+use builds a small helper with Apple Command Line Tools. If needed run
+`xcode-select --install` once. Recognition runs on device where supported.
+Apple may process audio otherwise, even with Offline guide. On Windows,
+enable desktop microphone access and install a compatible Windows speech
+language. The chat provider receives text. The app does not save audio.
 
-Speech is turn-based. During a reply the mic is off. Background speech can
-be transcribed. Never rely on voice for an emergency stop.
+Speech is turn-based. The mic pauses while waiting for a reply, speaking
+or reviewing motion. Background speech can be transcribed. Use a headset.
+**Never rely on voice for an emergency stop.**
 
 ### Things to try
 
 | Try saying | What happens |
 | --- | --- |
 | “Connect”, “move a little right” | Refresh ports and select one to check the firmware greeting, or review a 10-step jog. |
+| “More”, “again”, “go back” | Review another movement or retrace the last acknowledged X/Y steps in reverse order. “More” after a scan slowdown proposes another reduction. |
+| “Keep moving” | Continue the last single direction for up to 5 seconds or the selected step count, whichever comes first. |
+| “Draw an N”, “trace a circle” | Preview the actual X/Y steps, even if disconnected. Change size and speed before approval. |
+| “Check focus”, “refocus” | Compare local sharpness or review an autofocus sweep with compatible Z hardware. |
 | “Load a model”, “add a second model” | Choose a trusted detector from the library or another folder. |
 | “Check the current window” | Run the selected detector locally and see the marked view. |
 | “You missed a flake” | Retry the last local view with finer sampling and discuss the two results. |
@@ -80,7 +95,34 @@ connection. Verify actual position and travel in the lab. The supplied
 sketch targets the Arduino Nano. An ESP requires its own compatible stage
 firmware, serial settings and wiring. Keep the Nano sketch off ESP boards.
 
-**Stop scan** works locally even while the AI is busy. The software reports
+### Movement and focus
+
+Ask a connected language model for any shape. It proposes X/Y points. Check
+the preview carefully because models can misinterpret a shape or scale.
+Offline guide knows N, square and circle. You can also enter your own
+coordinates like `path 0,0 0,100 100,0 100,100`. Points are in motor steps
+relative to the start. The controller moves one axis at a time, so diagonals
+use small alternating steps. Travel memory expires after two minutes, a
+connection or position change, a new scan, a detector change or clearing chat.
+
+**Stop motion**, **Stop scan** and **Esc** in the main window work locally
+while the AI is busy. Sending “stop” or saying it while **Listening** also
+requests a stop. A command in flight can finish. “Slow down a bit” lowers the
+speed of remaining path moves. During a scan, review the suggested reduction.
+A path ends after 60 seconds at most, subject to in-flight commands. Hiding
+Agent requests a stop for paths, continuations and focus sweeps. Ordinary
+scans continue when you change tabs.
+
+**Check focus** compares the centre of the overlay locally. A higher score
+indicates sharper edges for the same field, lighting and objective. Keep the
+overlay on a textured, live microscope image. A frozen image, camera delay
+or noise can give a misleading result. The included Nano sketch is X/Y only.
+**Refocus** requires [compatible Z firmware](docs/DEVELOPMENT.md#stage-and-focus-contract)
+and verified clearance. It samples above and below the starting plane.
+An unclear or edge peak returns to the start. A stop or error ends the
+sweep without another automatic move. Verify the final view yourself.
+
+The software reports
 candidate frames. It cannot verify flake quality, diagnose a motor from its
 connection or guarantee that model advice is correct. Check the live status
 and action labels. The assistant cannot run arbitrary code or serial commands.
@@ -134,7 +176,7 @@ Connect in **Stage** before moving. [Check the live view and motion](deploy/READ
 - A timeout, malformed reply, disconnect or serial error marks the position
   unknown and stops an active scan.
 - Auto Scan disables jogging. Stop and the safety disconnect remain available.
-- The firmware supports X/Y only. Z controls are disabled.
+- The bundled firmware supports X/Y only. Z requires a separate compatible controller.
 
 [Arduino Nano firmware](firmware/stage_controller/stage_controller.ino) ·
 2,000,000 baud · Two TB6600 drivers and two NEMA 17 motors

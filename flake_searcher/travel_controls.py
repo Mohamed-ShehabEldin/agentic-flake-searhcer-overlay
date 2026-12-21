@@ -1,0 +1,274 @@
+"""Preview, approve and supervise movement outside the chat and scan loops."""
+from time import monotonic
+
+from PyQt5.QtCore import QObject, QPointF, Qt, QTimer
+from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
+from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
+                             QSpinBox, QDoubleSpinBox)
+
+from .agent import JOGS
+from .stage_plans import Sweep, Travel, focus_score, line_steps, reverse_steps, trace
+
+
+def spin(low, high, value):
+    box = QSpinBox()
+    box.setRange(low, high)
+    box.setValue(value)
+    return box
+
+
+def preview(points):
+    xs, ys = zip(*points)
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    scale = min(324 / max(1, x1-x0), 168 / max(1, y1-y0))
+    coords = QPolygonF([QPointF(180 + (x-(x0+x1)/2)*scale, 100 - (y-(y0+y1)/2)*scale)
+                        for x, y in points])
+    pix = QPixmap(720, 400)
+    pix.setDevicePixelRatio(2)
+    pix.fill(QColor("#f2f6f9"))
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor("#186790"), 1.8))
+    painter.drawPolyline(coords)
+    painter.setPen(QPen(QColor("#20815b"), 3))
+    painter.drawEllipse(coords[0], 6, 6)
+    painter.setPen(QPen(QColor("#c75e22"), 6))
+    painter.drawPoint(coords[-1])
+    painter.end()
+    return pix, f"X {x0:+} to {x1:+}  ·  Y {y0:+} to {y1:+} steps"
+
+
+class PlanDialog(QDialog):
+    def __init__(self, parent, *, moves=(), points=(), direction=None, z=False, connected=True):
+        super().__init__(parent)
+        self.setWindowTitle("Review Z focus sweep" if z else "Review stage path")
+        self.setMinimumWidth(396)
+        self.original, self.points, self.direction, self.z = moves, points, direction, z
+        self.moves, self.sweep = (), None
+        self.connected = connected
+        form = QFormLayout(self)
+        self.canvas = QLabel()
+        self.canvas.setAlignment(Qt.AlignCenter)
+        if not z:
+            form.addRow(self.canvas)
+            form.addRow(QLabel("Green ring = start     Orange dot = end     +Y up"))
+        self.scale = spin(1, 100, 100)
+        self.distance = spin(1, 500, 100)
+        self.spacing = spin(1, 10, 1)
+        self.radius = spin(2, 6, 2)
+        self.speed = QDoubleSpinBox()
+        self.speed.setDecimals(3)
+        self.speed.setSingleStep(.005)
+        self.speed.setRange(.008, .1)
+        self.speed.setValue(.01 if z else .02 if direction else .05)
+        if points:
+            form.addRow("Size (%)", self.scale)
+        if direction:
+            form.addRow("Stop after (steps)", self.distance)
+        if z:
+            form.addRow("Z steps between samples", self.spacing)
+            form.addRow("Samples each side", self.radius)
+        form.addRow("Speed (rev/s)", self.speed)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        form.addRow(self.summary)
+        note = QLabel("Disconnected preview. Connect the stage before running." if not connected else
+                      "Check the entire route and keep the disconnect within reach. "
+                      "Stop or Esc prevents further steps after an in-flight command.")
+        note.setWordWrap(True)
+        form.addRow(note)
+        self.approval = QCheckBox("I verified clearance in both Z directions" if z else
+                                   "I verified travel, direction and clearance")
+        form.addRow(self.approval)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.run = buttons.button(QDialogButtonBox.Ok)
+        self.run.setText("Start focus sweep" if z else "Start movement")
+        self.run.setAutoDefault(False)
+        buttons.button(QDialogButtonBox.Cancel).setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+        self.approval.toggled.connect(self.enable)
+        for field in (self.scale, self.distance, self.spacing, self.radius, self.speed):
+            field.valueChanged.connect(self.render)
+        self.render()
+
+    def enable(self):
+        self.run.setEnabled(self.connected and self.approval.isChecked()
+                            and bool(self.moves or self.sweep))
+
+    def render(self):
+        self.approval.setChecked(False)
+        self.moves, self.sweep = (), None
+        try:
+            if self.z:
+                self.sweep = Sweep(self.spacing.value(), self.radius.value())
+                offsets = self.sweep.offsets()
+                msg = (f"{len(offsets)} sample planes from {offsets[0]} to +{offsets[-1]} "
+                       "steps relative to start. An unclear peak returns to start. "
+                       "A stop or failure leaves Z at its last position.")
+            else:
+                moves = self.original
+                if self.points:
+                    moves = line_steps(self.points, self.scale.value())
+                if self.direction:
+                    axis, sign = self.direction
+                    distance = self.distance.value()
+                    moves = tuple((axis, sign * min(10, distance-i)) for i in range(0, distance, 10))
+                pix, extent = preview(trace(moves))
+                self.canvas.setPixmap(pix)
+                self.moves = moves
+                duration = 5 if self.direction else 60
+                msg = (f"{extent} relative to start. {sum(abs(n) for _, n in moves)} motor steps. "
+                       f"Time limit {duration} s.")
+        except ValueError as error:
+            self.canvas.clear()
+            msg = str(error)
+        self.summary.setText(msg)
+        self.enable()
+
+
+class Supervisor(QObject):
+    """Own only one travel worker. A missed UI heartbeat prevents further commands."""
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.panel = panel
+        self.host = panel.host
+        self.active = None
+        self.memory = None
+        self.focus = None
+        self.version = 0
+        self.timer = QTimer(self)
+        self.timer.setInterval(200)
+        self.timer.timeout.connect(self.heartbeat)
+
+    def heartbeat(self):
+        if not self.active:
+            return
+        if not self.panel.isVisible() or self.host.isMinimized():
+            self.stop()
+        else:
+            self.active.pulse()
+
+    def stop(self):
+        if self.active:
+            self.active.stop()
+
+    def remember(self, key, action, moves=()):
+        self.memory = (key, action, moves, monotonic()+120)
+
+    def last(self, key):
+        if self.memory and self.memory[0] == key and monotonic() < self.memory[3]:
+            return self.memory[1:3]
+        return None, ()
+
+    def view_key(self):
+        frame = self.host.image_frame
+        rect = frame.rect()
+        origin = frame.mapToGlobal(rect.topLeft())
+        return origin.x(), origin.y(), rect.width(), rect.height()
+
+    def check_focus(self):
+        key = self.view_key()
+        try:
+            value = focus_score(self.host.image_frame_manager.get_screenshot())
+        except ValueError as error:
+            return str(error)
+        message = f"Centre sharpness {value:.2f}."
+        if self.focus and self.focus[0] == key:
+            message += f" Previous value {self.focus[1]:.2f}."
+        self.focus = (key, value)
+        return message + " Higher is sharper for the same field, exposure and objective."
+
+    def action(self, action, key, points, current_key, confirm):
+        scan = self.host.autoscan_tab
+        stage = self.host.manual_tab
+        if action == "focus":
+            return self.check_focus()
+        mc = scan.mc()
+        if action != "path" and not scan._controller_ready():
+            return "Connect the stage and verify the position first."
+        if action == "autofocus" and not mc.supports_axis("Z"):
+            return "No verified Z axis. Use Check focus to compare the view as you focus manually."
+        last, previous = self.last(key)
+        continuous = action == "continue"
+        if action in ("repeat", "reverse", "continue") and not previous:
+            return "No recent movement to repeat. Specify a direction first."
+        if action in JOGS:
+            moves = (JOGS[action],)
+            axis, steps = moves[0]
+            speed = min(.1, getattr(stage, axis.lower() + "_speed_bx").value())
+            if not .008 <= speed <= .1:
+                return "Invalid stage speed. Check Stage."
+            if not confirm(self.panel, "Confirm one jog",
+                           f"Move {axis} by {steps:+d} steps at {speed:g} rev/s?\n"
+                           "Check clearance and axis orientation. Image motion can be reversed."):
+                return "Jog cancelled."
+            sweep = None
+        else:
+            direction = None
+            moves = ()
+            if action == "repeat":
+                moves = previous
+            if action == "reverse":
+                moves = reverse_steps(previous)
+            if continuous:
+                axes = {(axis, 1 if n > 0 else -1) for axis, n in previous}
+                if len(axes) != 1:
+                    return "Please specify a single direction first."
+                direction = axes.pop()
+            plan = PlanDialog(self.panel, moves=moves, points=points, direction=direction,
+                              z=action == "autofocus", connected=scan._controller_ready())
+            if not plan.exec_() or not plan.run.isEnabled():
+                return "Movement cancelled."
+            moves, sweep, speed = plan.moves, plan.sweep, plan.speed.value()
+        if (not mc or not scan._controller_ready() or stage.has_active_motion() or
+                scan.worker or scan.has_active_jogging() or self.active or key != current_key()):
+            return "Stage changed. Movement cancelled."
+        job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep)
+        if not job.arm():
+            return "Stage unavailable. Check the connection and axis capabilities."
+        self.active = job
+        self.memory = None
+        self.version += 1
+        self.capture_area = self.view_key()
+        stage.agent_running = True
+        stage.set_scan_active(True)
+        scan._set_jogging_enabled(False)
+        scan.start_btn.setEnabled(False)
+        job.capture.connect(self.capture)
+        job.progress.connect(self.panel.live.setText)
+        job.finished.connect(self.finished)
+        self.timer.start()
+        self.panel.live.setText("Focusing…" if sweep else "Stage moving…")
+        job.start()
+        return "Moving. Use Stop or Esc to interrupt."
+
+    def capture(self):
+        worker = self.sender()
+        if worker is not self.active or worker.motion_cancelled():
+            return
+        try:
+            if self.view_key() == self.capture_area:
+                worker.frame = self.host.image_frame_manager.get_screenshot()
+        except Exception:
+            worker.frame = None
+        finally:
+            worker.ready.set()
+
+    def finished(self):
+        from .agent_actions import state_key
+        job = self.active
+        self.timer.stop()
+        self.active = None
+        stage, scan = self.host.manual_tab, self.host.autoscan_tab
+        stage.agent_running = False
+        stage.set_scan_active(False)
+        stage.show_coords()
+        scan._set_jogging_enabled(True)
+        scan.start_btn.setEnabled(True)
+        if job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
+            self.remember(state_key(self.host), "travel", tuple(job.executed))
+        self.panel.say(job.result)
+        self.panel.refresh()
+        job.deleteLater()

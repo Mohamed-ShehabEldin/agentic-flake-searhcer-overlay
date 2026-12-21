@@ -1,5 +1,6 @@
-from PyQt5.QtWidgets import QApplication, QCheckBox, QMainWindow, QStyle, QTabBar, QTabWidget
+from PyQt5.QtWidgets import QShortcut, QApplication, QCheckBox, QMainWindow, QStyle, QTabBar, QTabWidget
 from PyQt5 import uic
+from PyQt5.QtGui import QKeySequence
 import sys
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
 
@@ -61,6 +62,8 @@ class MainWindow(QMainWindow):
         self.tab_widget.addTab(self.autoscan_tab,  "Scan")
         self.tab_widget.addTab(self.ai_tab,        "Train")
         self.agent = AgentTab(self)
+        self.stop_shortcut = QShortcut(QKeySequence("Esc"), self)
+        self.stop_shortcut.activated.connect(self.agent.stop_scan)
         self.tab_widget.addTab(self.agent, "Agent")
         self.setWindowTitle("Agentic Flake Searcher · Preview")
         self.window_title_label.setText("Flake Agent")
@@ -257,6 +260,7 @@ class MainWindow(QMainWindow):
         super().hideEvent(event)
 
     def closeEvent(self, event):
+        self.agent.travel.stop()
         if self.autoscan_tab.worker:
             self.autoscan_tab.stop_scan()
             self.tab_widget.setCurrentWidget(self.autoscan_tab)

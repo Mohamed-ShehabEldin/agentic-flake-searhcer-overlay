@@ -11,13 +11,18 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdi
                              QMenu, QMessageBox, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
 from .a_eye_tab import InferenceWorker
-from .agent import STARTERS, Guide, Reply, describe, prompt
+from .agent import STARTERS, Guide, Reply, describe, local_motion, prompt
 from .agent_actions import LABELS, apply_action, snapshot, state_key
 from .agent_transport import Transport
 from .agent_voice import Voice
+from .travel_controls import Supervisor
 
 from .voice_controls import voice_button
-from .provider_controls import API, CHATGPT, DEEPSEEK, OFFLINE, OLLAMA, PROVIDERS, ProviderControls
+from .provider_controls import API, CHATGPT, OFFLINE, OLLAMA, PROVIDERS, ProviderControls
+
+
+STOP_WORDS = {"stop", "stop scan", "stop scanning", "stop the scan", "stop moving", "stop now",
+              "please stop", "stop please", "halt", "stop the motor", "stop motion", "stop the stage"}
 
 
 class AgentTab(ProviderControls, QWidget):
@@ -30,7 +35,7 @@ class AgentTab(ProviderControls, QWidget):
         self.history = deque(maxlen=12)
         self.pending = self.request_key = None
         self.image_request = False
-        self.jog_error = False
+        self.travel = Supervisor(self)
         self.last_scan = None
         self.last_check = None
         self.next_listen = 0
@@ -88,7 +93,8 @@ class AgentTab(ProviderControls, QWidget):
         self.quick = QPushButton("Actions")
         menu = QMenu(self.quick)
         for name in ("status", "connect", "load", "second", "inspect", "diagnose", "vision", "scan", "slower",
-                     "left", "right", "up", "down", "colour", "neural", "review"):
+                     "left", "right", "up", "down", "repeat", "reverse", "continue",
+                     "focus", "autofocus", "colour", "neural", "review"):
             menu.addAction(LABELS.get(name, "Scan status"), lambda checked=False, k=name: self.shortcut(k))
         self.quick.setMenu(menu)
         self.talk.clicked.connect(self.listen)
@@ -131,6 +137,7 @@ class AgentTab(ProviderControls, QWidget):
         self.timer.start(400)
 
     def hideEvent(self, event):
+        self.travel.stop()
         self.timer.stop()
         self.hands_free.setChecked(False)
         self.voice.stop()
@@ -140,7 +147,11 @@ class AgentTab(ProviderControls, QWidget):
     def refresh(self):
         self.listen_again()
         scan = self.host.autoscan_tab
-        self.stop.setEnabled(scan.worker is not None)
+        active = self.travel.active is not None
+        self.stop.setEnabled(active or scan.worker is not None)
+        self.stop.setText("Stop motion" if active else "Stop scan")
+        if active:
+            return
         stats = scan.scan_counts
         if stats:
             text = f"{stats['state'].capitalize()} · {stats['positions']}/{stats['total']}\n"
@@ -158,6 +169,7 @@ class AgentTab(ProviderControls, QWidget):
     def clear_chat(self):
         self.cancel()
         self.last_check = None
+        self.travel.memory = self.travel.focus = None
         self.guide.reset()
         self.history.clear()
         self.log.clear()
@@ -181,12 +193,12 @@ class AgentTab(ProviderControls, QWidget):
         color = "#95531b" if who == "You" else "#096584"
         self.log.append(f'<p><b style="color:{color}">{who}</b><br>{escape(text).replace(chr(10), "<br>")}</p>')
         self.log.moveCursor(QTextCursor.End)
-        QTimer.singleShot(0, self.log.ensureCursorVisible)
+        self.log.ensureCursorVisible()
 
     def say(self, text, who="App"):
         self.line(who, text)
         self.next_listen = monotonic() + 1
-        if self.speak.isChecked() and self.isVisible() and not self.voice.listener:
+        if not self.travel.active and self.speak.isChecked() and self.isVisible() and not self.voice.listener:
             if not self.voice.speak(text):
                 self.speak.setChecked(False)
                 self.line("App", "No speech engine available on this PC.")
@@ -269,6 +281,10 @@ class AgentTab(ProviderControls, QWidget):
                 self.line("App", "I missed that. Check microphone and Windows speech language, or use system dictation.")
             return
         phrase = text.casefold().strip(" .!?")
+        if phrase in STOP_WORDS:
+            self.stop_scan()
+            self.cancel()
+            return
         if phrase in ("stop listening", "end conversation", "end chat", "mute"):
             self.hands_free.setChecked(False)
             self.say("Listening off.")
@@ -321,6 +337,11 @@ class AgentTab(ProviderControls, QWidget):
 
     def stop_scan(self):
         # Dispatch stop locally before dealing with any in-flight request.
+        if self.travel.active:
+            self.travel.stop()
+            self.dismiss()
+            self.line("App", "Stop requested. An in-flight motor command can still finish.")
+            return
         if not self.host.autoscan_tab.worker:
             self.line("App", "There is no active scan.")
             return
@@ -338,7 +359,7 @@ class AgentTab(ProviderControls, QWidget):
         if self.voice.listener:
             self.voice.stop()
             self.reset_mic()
-        if text.lower().strip(".!?") in ("stop", "stop scan", "stop scanning", "stop the scan"):
+        if text.lower().strip(".!?") in STOP_WORDS:
             self.entry.clear()
             self.stop_scan()
             self.cancel()
@@ -356,7 +377,14 @@ class AgentTab(ProviderControls, QWidget):
         data = snapshot(self.host)
         self.history.append({"user": text})
         local = ("status", "scan status", "how many", "slow down", "slower")
-        if self.provider.currentIndex() == OFFLINE or text.lower().strip(".!?") in local:
+        motion = local_motion(text)
+        if self.travel.active and motion and motion.action == "slower":
+            self.say(self.travel.active.slow_down())
+        elif motion and motion.action == "focus" and self.hands_free.isChecked():
+            self.say(apply_action(self, "focus", self.request_key))
+        elif motion:
+            self.receive(motion)
+        elif self.provider.currentIndex() == OFFLINE or text.lower().strip(".!?") in local:
             self.receive(self.guide.respond(text, data))
         else:
             self.ask()
@@ -385,6 +413,14 @@ class AgentTab(ProviderControls, QWidget):
         action = "none" if self.image_request else reply.action
         self.image_request = False
         text = describe(snapshot(self.host)) if action == "status" else reply.text
+        if action in ("repeat", "continue", "reverse"):
+            last, moves = self.travel.last(self.request_key)
+            if action == "repeat" and last == "slower":
+                action, text = "slower", "Reduce scan speeds by another 20%?"
+            elif not moves:
+                action, text = "none", "No recent movement here. Which direction should I move?"
+        if self.travel.active and action in LABELS and action != "stop":
+            action, text = "none", "Wait for the current movement or say stop."
         self.history.append({"assistant": text})
         if self.hands_free.isChecked() and action in LABELS:
             if action in STARTERS:
@@ -400,7 +436,7 @@ class AgentTab(ProviderControls, QWidget):
         if self.host.autoscan_tab.worker and action not in ("slower", "stop"):
             self.line("App", "Finish the scan first. The current detector stays fixed.")
             return
-        self.pending = (action, self.request_key, monotonic() + 60)
+        self.pending = (action, self.request_key, monotonic() + 60, reply.points)
         self.apply.setText(LABELS[action])
         self.apply.show()
 
@@ -409,26 +445,26 @@ class AgentTab(ProviderControls, QWidget):
         self.dismiss()
         if not proposal or proposal[2] < monotonic():
             return
+        resume = self.hands_free.isChecked()
         if proposal[0] not in STARTERS:
             self.hands_free.setChecked(False)
             self.voice.stop()
             self.reset_mic()
         try:
-            result = apply_action(self, *proposal[:2])
+            result = apply_action(self, *proposal[:2], proposal[3])
         except Exception:
             result = "Action failed. Check the app state before trying again."
+        if resume and self.isVisible() and (self.travel.active or proposal[0] in ("focus", "slower", "scan")):
+            self.hands_free.blockSignals(True)
+            self.hands_free.setChecked(True)
+            self.hands_free.blockSignals(False)
+            self.talk.setEnabled(False)
+            self.reset_mic()
         if result:
             self.say(result)
+        if self.travel.active:
+            self.next_listen = 0
         self.refresh()
-
-    def jog_failed(self, message):
-        self.jog_error = True
-        self.say("Jog failed. Check Stage and confirm position before moving.")
-
-    def jog_done(self):
-        if not self.jog_error:
-            self.say("Controller acknowledged the jog.")
-        self.jog_error = False
 
     def capture(self, share):
         find = self.host.A_Eye_Tab
@@ -443,8 +479,10 @@ class AgentTab(ProviderControls, QWidget):
             find.worker.error.connect(self.inspection_failed)
             return "Checking locally…"
         if self.provider.currentIndex() == OFFLINE:
-            return "Select ChatGPT or a vision-capable Ollama model, or choose Check view locally."
-        if self.provider.currentIndex() == DEEPSEEK or not (self.model.currentData() or {}).get("vision", True):
+            return "Select a vision-capable model, or choose Check view locally."
+        if not self.can_talk():
+            return "Connect a provider first."
+        if not (self.model.currentData() or {}).get("vision", True):
             return "This chat model accepts text. Use the local detector or choose a vision model."
         rgb = self.host.image_frame_manager.get_screenshot()
         h, w = rgb.shape[:2]
@@ -519,6 +557,7 @@ class AgentTab(ProviderControls, QWidget):
         self.say("Detector check failed. See Find for details.")
 
     def shutdown(self):
+        self.travel.stop()
         self.timer.stop()
         self.hands_free.setChecked(False)
         self.voice.stop()

@@ -94,6 +94,7 @@ class MotionController:
         self.absolute_x = 0
         self.absolute_y = 0
         self.absolute_z = 0
+        self.revision = 0
         self.ser = None
         self.position_valid = False
         self.position_error = "Not connected"
@@ -126,6 +127,7 @@ class MotionController:
                     self.absolute_x = 0
                     self.absolute_y = 0
                     self.absolute_z = 0
+                    self.revision += 1
                     self._step_delay_us = DEFAULT_STEP_DELAY_US
                     self.position_valid = True
                     self.position_error = ""
@@ -274,6 +276,10 @@ class MotionController:
             self._require_ready_locked()
             try:
                 self._set_speed_locked(speed)
+                # A stop can arrive while the speed acknowledgement is in flight.
+                cancelled = getattr(owner, "motion_cancelled", None)
+                if callable(cancelled) and cancelled():
+                    raise MotionBusyError("Move was cancelled before dispatch.")
                 expected_motion_s = abs(steps) * 2 * self._step_delay_us / 1_000_000
                 timeout = max(
                     MIN_ACK_TIMEOUT_S,
@@ -287,6 +293,7 @@ class MotionController:
                 self._communication_failed(e)
 
             with self._state_lock:
+                self.revision += 1
                 if axis == "X":
                     self.absolute_x += steps
                     return self.absolute_x

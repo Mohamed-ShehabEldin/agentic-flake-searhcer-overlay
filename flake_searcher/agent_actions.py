@@ -1,4 +1,4 @@
-"""Local review of proposed actions. No model-provided paths, commands or speeds."""
+"""Local review of proposed actions. Only validated coordinates may enter a path preview."""
 from pathlib import Path
 
 from PyQt5.QtCore import Qt
@@ -9,14 +9,16 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBo
 from .agent_port import ports, verified_controller
 from .agent import JOGS, STARTERS, starter_path
 from .library import catalog, display_name, model_files
-from .motion_controller import MotionController, MotionError
 
 LABELS = {
     "diagnose": "Recheck missed flake locally", "connect": "Find and check stage port…", "scan": "Set up scan…",
     "vision": "Preview image for AI…", "inspect": "Check view locally",
     "colour": "Choose colour training photos…", "neural": "Choose neural training photos…",
     "review": "Resume training review…", "load": "Choose primary model…",
-    "second": "Choose second model…", "stop": "Request scan stop",
+    "second": "Choose second model…", "stop": "Request stop",
+    "path": "Preview stage path…", "continue": "Continue movement…",
+    "repeat": "Repeat movement…", "reverse": "Retrace last movement…",
+    "focus": "Check focus locally", "autofocus": "Review Z focus sweep…",
     "slower": "Reduce both speeds by 20%",
 }
 LABELS.update({key: f"Load {label}" for key, label in STARTERS.items()})
@@ -45,6 +47,16 @@ def snapshot(window):
                 models=models, scan=scan.scan_counts.copy())
     if ready:
         data["motor_steps"] = [mc.get_x(), mc.get_y()]
+        data["z_supported"] = mc.supports_axis("Z")
+        if data["z_supported"]:
+            data["motor_steps"].append(mc.get_z())
+    travel = getattr(getattr(window, "agent", None), "travel", None)
+    if travel:
+        action, moves = travel.last(state_key(window))
+        if action:
+            data["recent_action"] = action
+            if moves:
+                data["recent_xy_displacement"] = [sum(n for a, n in moves if a == axis) for axis in "XY"]
     if scan.worker:
         data["fast_axis"] = scan.worker.fast_axis
         data["fast_and_slow_rev_s"] = scan.worker.speeds()
@@ -59,9 +71,9 @@ def state_key(window):
     pipeline = window.A_Eye_Tab.pipeline
     position = None
     if not worker and mc and mc.is_position_valid():
-        position = (mc.get_x(), mc.get_y())
+        position = (mc.get_x(), mc.get_y(), mc.get_z(), mc.revision)
     return (scan.scan_number, worker, worker.speeds() if worker else None, mc, position,
-            pipeline.active_path, pipeline.second_path)
+            pipeline.active_path, pipeline.second_path, window.agent.travel.version)
 
 
 class ScanPlan(QDialog):
@@ -142,7 +154,7 @@ class ScanPlan(QDialog):
         self.scan.start_scan()
 
 
-def apply_action(panel, action, key):
+def apply_action(panel, action, key, points=()):
     window = panel.host
     scan, stage, find = window.autoscan_tab, window.manual_tab, window.A_Eye_Tab
 
@@ -159,6 +171,7 @@ def apply_action(panel, action, key):
         if not worker or not worker.isRunning() or not scan._controller_ready():
             return "No active scan with a valid stage position."
         if worker.reduce_speed(key[2]):
+            panel.travel.remember(state_key(window), "slower")
             fast, slow = worker.speeds()
             return f"Next moves use {fast:g} and {slow:g} rev/s on the fast and slow axes. This scan only."
         return "Cannot reduce the speed further or the scan is stopping."
@@ -193,36 +206,20 @@ def apply_action(panel, action, key):
         combo.setCurrentText(port)
         stage._set_controller_status("Verified firmware · connected", "connected")
         stage._refresh_axis_controls()
+        stage.z_axis_group.setVisible(window.expert.isChecked() or mc.supports_axis("Z"))
         stage._refresh_connection_controls()
         stage.show_coords()
         return "Firmware greeting verified. Coordinates start at zero. No motion tested."
-    if action in JOGS or action == "scan":
+    if action in JOGS or action in ("path", "continue", "repeat", "reverse", "focus", "autofocus"):
+        return panel.travel.action(action, key, points, lambda: state_key(window), confirm)
+    if action == "scan":
         if not scan._controller_ready():
             return "Connect the stage and confirm its position first."
-        if action == "scan":
-            plan = ScanPlan(panel, scan)
-            if plan.exec_() and unchanged() and scan._controller_ready():
-                plan.run_scan()
-                return scan.scan_info.text()
-            return "Scan cancelled."
-        axis, steps = JOGS[action]
-        mc = scan.mc()
-        speed = min(0.1, getattr(stage, axis.lower() + "_speed_bx").value())
-        try:
-            MotionController._speed_to_delay(speed)
-        except MotionError:
-            return "Invalid stage speed. Check Stage."
-        question = (f"Move {axis} by {steps:+d} steps at {speed:g} rev/s?\n"
-                    "Check clearance and axis orientation. Image motion can be reversed.")
-        if not confirm(panel, "Confirm one jog", question):
-            return "Jog cancelled."
-        if not unchanged() or not stage._require_controller(axis) or stage.has_active_motion() or scan.has_active_jogging():
-            return "Stage changed. Jog cancelled."
-        move = mc.move_x if axis == "X" else mc.move_y
-        stage._run(lambda: move(steps, speed=speed, owner=stage))
-        stage._current_worker.done.connect(panel.jog_done)
-        stage._current_worker.failed.connect(panel.jog_failed)
-        return "Jog requested. Waiting for the controller."
+        plan = ScanPlan(panel, scan)
+        if plan.exec_() and unchanged() and scan._controller_ready():
+            plan.run_scan()
+            return scan.scan_info.text()
+        return "Scan cancelled."
     if action in ("colour", "neural", "review"):
         train = window.ai_tab
         if train.worker and train.worker.isRunning():

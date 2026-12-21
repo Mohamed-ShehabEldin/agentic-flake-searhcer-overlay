@@ -4,8 +4,9 @@ import time
 import serial
 from serial.tools import list_ports
 
-from .motion_controller import MotionController
+from .motion_controller import MotionController, StageCapabilities
 
+XYZ_BANNER = b"Flake Searcher v1 XYZ 6400"
 BANNER = b"Ready. Commands: 'X 200', 'Y -500' (steps), 'S 78' (speed delay \xc2\xb5s)"
 
 
@@ -31,7 +32,10 @@ def ports():
 
 
 def verified_controller(port, factory=None):
+    xyz = False
+
     def opened(*args, **kwargs):
+        nonlocal xyz
         connection = (factory or serial.Serial)(*args, **kwargs)
         try:
             # Ignore bounded startup chatter, including ESP ROM messages. No writes.
@@ -43,11 +47,15 @@ def verified_controller(port, factory=None):
                 line = connection.read_until(b"\n", size=256)
                 if not line:
                     break
-                if line.strip() == BANNER:
+                if line.strip() in (BANNER, XYZ_BANNER):
+                    xyz = line.strip() == XYZ_BANNER
                     return connection
             raise ValueError("Expected the Flake Searcher firmware startup message.")
         except Exception:
             connection.close()
             raise
 
-    return MotionController(port, serial_factory=opened, boot_wait_ms=0)
+    controller = MotionController(port, serial_factory=opened, boot_wait_ms=0)
+    if xyz and controller.is_connected():
+        controller.capabilities = StageCapabilities(frozenset("XYZ"))
+    return controller

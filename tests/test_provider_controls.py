@@ -19,11 +19,14 @@ class CloudProtocol(unittest.TestCase):
             self.assertEqual(body["model"], "model-a")
             self.assertIn("high", str(body))
             self.assertNotIn("api-key", str(body))
-        for name in ("openai", "claude"):
+        for name in ("openai", "claude", "deepseek"):
             _, body = chat_request(name, "model-a", "", "query", "base64test", SCHEMA)
             self.assertIn("base64test", str(body))
-        with self.assertRaises(ValueError):
-            chat_request("deepseek", "test", "", "q", "image", SCHEMA)
+        items = model_catalog("deepseek", [{"id": "text"}, {"id": "both",
+            "input_modalities": ["image", "text"], "effort": {"supported_levels": ["high"]}}])
+        self.assertFalse(items[0]["vision"])
+        self.assertTrue(items[1]["vision"])
+        self.assertEqual(items[1]["effort"], ["none", "high"])
 
     def test_result_extraction(self):
         self.assertEqual(read_reply("openai", {"output": [{"type": "reasoning"}, {"type": "message",

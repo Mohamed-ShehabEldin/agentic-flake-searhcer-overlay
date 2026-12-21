@@ -26,6 +26,7 @@ class ManualTab(QWidget):
         self._held_keys         = set()
         self._arrows_running    = False
         self._scan_active       = False
+        self.agent_running = False
 
         ports = [port.device for port in serial.tools.list_ports.comports()]
         self.combo_connect_M.addItems(ports)
@@ -126,7 +127,7 @@ class ManualTab(QWidget):
 
     def has_active_motion(self):
         return bool(
-            self._workers or self._move_queue or self._worker_busy
+            self.agent_running or self._workers or self._move_queue or self._worker_busy
             or self._continuous_active or self._arrows_running
         )
 

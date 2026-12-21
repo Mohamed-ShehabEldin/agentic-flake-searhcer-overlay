@@ -70,8 +70,48 @@ the official CLI browser flow. The app removes this directory on normal
 exit or sign-out. A crash can leave temporary files behind. Use individual
 OS accounts and sign out of the browser on shared systems.
 
-The assistant proposes one named action per turn. Local code owns the
-parameters, review dialogs and stage operations. An answer to a shared image
+The assistant may propose one action per turn, including a list of X/Y
+waypoints. Local code validates parameters, renders a preview and owns
+all stage operations. An answer to a shared image
 is advisory only. The port checker listens for the exact firmware greeting
 at 2,000,000 baud, ignoring up to 31 startup lines. This is a compatibility
 check. It cannot authenticate a board or measure its physical travel.
+
+
+Browser sign-in uses the Codex app server model list. Session API keys
+for OpenAI, Anthropic and DeepSeek are sent to a one-shot Python worker
+over standard input. The worker uses fixed provider hosts and does not
+follow redirects. No provider keys are saved in project settings. Avoid
+debug logs or memory dumps on a shared PC. Catalog metadata varies.
+OpenAI API effort presets are conservative guesses for reasoning families.
+Codex, Claude and DeepSeek use capability information when available.
+
+## Stage and focus contract
+
+The shipped Nano firmware and manual connections remain X/Y. To opt into Z,
+use Agent → Connect with a separately implemented, commissioned controller.
+It must announce exactly `Flake Searcher v1 XYZ 6400` on a line at boot,
+support 6400 steps/rev on each axis and use the same 2,000,000 baud speed
+and signed axis command protocol as the XY sketch. For example, `Z -2`
+must complete before replying `Z moved -2 steps.` Never add this greeting
+to a board lacking working Z motion and its own travel protection. No Z pin
+assignments or physical calibration are assumed. Software position counts
+acknowledged commands and cannot detect missed steps or backlash.
+
+Paths accept 2–128 integer step pairs, starting at (0,0), with a relative
+extent of ±1000 per axis and 5000 total steps after scaling. These are
+software budgets. The operator must check physical clearance. Segments
+are split into commands of at most 10 steps. Stop is checked before
+each movement and again after the speed acknowledgement. A 1.5 s GUI
+heartbeat, a deadline and exclusive stage ownership bound the worker.
+Only an independent hardware stop can interrupt a blocking firmware move.
+
+For Z, test with a safe dummy target first. Verify both directions,
+mechanical limits, magnification, live refresh and working distance before
+any sweep. The local worker samples 2–6 planes per side and the centre,
+with 1–10 motor steps between samples and 400 ms settling time. It measures
+Laplacian variance after smoothing the centre of each frame. Flat or heavily
+clipped frames abort the sweep. An endpoint maximum or at most 5% contrast
+between scores returns to the original plane. A hardware or capture fault
+halts further motion. Test these assumptions against the actual camera
+and stage before using the feature on a sample.

@@ -31,7 +31,7 @@ def model_catalog(provider, items):
             if not levels and effort.get("supported"):
                 levels = ["low", "medium", "high"]
         elif provider == "deepseek":
-            info = item.get("reasoning_effort") or item.get("thinking") or {}
+            info = item.get("effort") or {}
             levels = ["none", *info.get("supported_levels", ["low", "high", "max"])]
         elif provider == "codex":
             levels = [v.get("reasoningEffort") for v in item.get("supportedReasoningEfforts", [])]
@@ -39,7 +39,8 @@ def model_catalog(provider, items):
             raise ValueError("Unknown provider")
         choices.append(dict(id=mid, default=bool(item.get("isDefault")),
                             effort=[level for level in levels if level in EFFORTS],
-                            vision=provider != "deepseek" and "image" in item.get("inputModalities", ["image"])))
+                            vision=("image" in item.get("input_modalities", []) if provider == "deepseek"
+                                    else "image" in item.get("inputModalities", ["image"]))))
     return sorted(choices, key=lambda c: not c["default"])
 
 
@@ -104,9 +105,13 @@ def chat_request(provider, model, effort, text, image, schema):
         if effort:
             body["output_config"] = {"effort": effort}
         return "/v1/messages", body
-    if provider != "deepseek" or image:
+    if provider != "deepseek":
         raise ValueError()
-    body = {"model": model, "messages": [{"role": "user", "content": text}],
+    content = text
+    if image:
+        content = [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + image}},
+                   {"type": "text", "text": text}]
+    body = {"model": model, "messages": [{"role": "user", "content": content}],
             "response_format": {"type": "json_object"}}
     if effort:
         body["reasoning_effort"] = effort
