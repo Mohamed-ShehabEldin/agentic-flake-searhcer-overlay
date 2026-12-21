@@ -1,9 +1,10 @@
 # Agentic launcher
 
-**Windows** — extract the [Agentic Deploy ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
-and double-click **Start Flake Searcher.cmd** inside **deploy**.
-Keep the folder together. Miniconda includes Python. The first launch needs
-internet. On Apple Silicon use **Start Flake Searcher.command**.
+**Windows** — extract the [Agentic Deploy ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Agentic-Flake-Searcher-Deploy.zip)
+and double-click **Start Agentic Flake Searcher.cmd** inside **Agentic-Flake-Searcher-Deploy**.
+Keep the folder together. If you installed v0.4.0 using the original
+launcher, use this new ZIP and Choose Agentic version to select v0.4.1. Miniconda includes Python. The first launch needs
+internet. On Apple Silicon use **Start Agentic Flake Searcher.command**.
 
 The launcher installs under `%USERPROFILE%\Agentic Flake Searcher\app\`
 with a folder and Conda environment per version. Launch again to use that
@@ -20,7 +21,7 @@ Keep them in place. The top-level source shortcut runs that checkout only.
 
 ## Check a Windows installation
 
-After the first launch, close Flake Searcher and double-click **Check Windows.cmd**.
+After the first launch, close Agentic Flake Searcher and double-click **Check Agentic Windows.cmd**.
 It uses the selected version offline, opens all five tabs, loads all 14 included
 models and checks dual detection on a synthetic image. Look for **PASS** in the
 console. It does not operate the stage, take screenshots of the microscope,
@@ -34,11 +35,11 @@ stage directions and motion on the actual hardware following your lab procedure.
 
 ## Choose a version
 
-On Windows double-click **Choose version.cmd**. For other systems, run `python launcher.py --choose` from this folder using your Conda base Python. Pick a number to install or switch. The list requires packaged stable releases on this repository. If offline, previously downloaded versions are available. You can always reopen one by tag. Earlier GitHub versions use their original setup instructions.
+On Windows double-click **Choose Agentic version.cmd**. For other systems, run `python launcher.py --choose` from this folder using your Conda base Python. Pick a number to install or switch. The list requires packaged stable releases on this repository. If offline, previously downloaded versions are available. You can always reopen one by tag. Earlier GitHub versions use their original setup instructions.
 
 | Command in a Conda prompt | Action |
 | --- | --- |
-| `python launcher.py --version v0.4.0` | Open that exact version |
+| `python launcher.py --version v0.4.1` | Open that exact version |
 | `python launcher.py --latest` | Switch to the latest stable release |
 | `python launcher.py --latest --preview` | Check the latest package listing without installing |
 | `python launcher.py --install-only` | Set up the app without launching |

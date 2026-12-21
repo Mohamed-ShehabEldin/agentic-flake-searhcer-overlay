@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Conda-based setup, verification, and launcher for Flake Searcher Overlay.
+"""Conda-based setup, verification, and launcher for Agentic Flake Searcher.
 
 Run this standard-library-only script with a Miniconda/Anaconda Python. It
 creates or updates a dedicated Conda environment, installs the locked Python
@@ -642,11 +642,11 @@ def interactive_menu(*, conda_hint: Path | str | None = None) -> None:
     }
     while True:
         print(
-            "\nFlake Searcher Overlay\n"
+            "\nAgentic Flake Searcher\n"
             "1. Full setup with manual sample collection and SAM2\n"
             "2. Runtime with guided colour and neural training (recommended)\n"
             "3. Verify the installation\n"
-            "4. Launch Flake Searcher Overlay in its Conda environment\n"
+            "4. Launch Agentic Flake Searcher in its Conda environment\n"
             "5. Exit"
         )
         choice = input("Choose 1-5: ").strip()

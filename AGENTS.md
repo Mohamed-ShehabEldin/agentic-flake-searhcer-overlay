@@ -139,8 +139,8 @@ exceptions. Keep the original tabs useful for manual work.
   reviews, `models/`, scan outputs by default, `stage-directions.json` and
   `scan-history.jsonl`. Clearing chat leaves saved runs and calibration
   intact. Custom outputs can live elsewhere. For deployment distribute
-  the Agentic release's `Flake-Searcher-Deploy.zip`. Its `Start Flake Searcher.cmd`
-  installs to `app/<tag>` under this home folder. Run `Check Windows.cmd`.
+  the Agentic release's `Agentic-Flake-Searcher-Deploy.zip`. Its `Start Agentic Flake Searcher.cmd`
+  installs to `app/<tag>` under this home folder. Run `Check Agentic Windows.cmd`.
   The source ZIP's top-level `Start Agentic Flake Searcher.cmd` and
   `Check Agentic Windows.cmd` run in place. Never present source as Deploy.
 

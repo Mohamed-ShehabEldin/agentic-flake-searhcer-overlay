@@ -40,7 +40,7 @@ class GitHubRedirect(urllib.request.HTTPRedirectHandler):
 
 def fetch(url, limit):
     check_url(url)
-    request = urllib.request.Request(url, headers={"User-Agent": "Flake-Searcher-Deploy"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Agentic-Flake-Searcher-Deploy"})
     with urllib.request.build_opener(GitHubRedirect()).open(request, timeout=60) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
@@ -54,7 +54,7 @@ def api(path):
 
 def checked_tag(value):
     if not isinstance(value, str) or not TAG.fullmatch(value):
-        raise ValueError("Expected a release version such as v0.3.0.")
+        raise ValueError("Expected a release version such as v0.4.1.")
     return value
 
 
@@ -62,15 +62,17 @@ def package(release):
     tag = checked_tag(release["tag_name"])
     if release["draft"] or release["prerelease"]:
         raise ValueError("Choose a published stable release.")
-    name = f"Flake-Searcher-{tag}.zip"
+    name = f"Agentic-Flake-Searcher-{tag}.zip"
+    # Keep the first Agentic release selectable using its historical asset name.
+    names = {name, "Flake-Searcher-v0.4.0.zip"} if tag == "v0.4.0" else {name}
     for item in release["assets"]:
-        if item["name"] == name and item["state"] == "uploaded":
+        if item["name"] in names and item["state"] == "uploaded":
             if not re.fullmatch("sha256:[0-9a-f]{64}", item.get("digest") or ""):
-                raise ValueError(f"GitHub has no usable checksum for {name}.")
+                raise ValueError(f"GitHub has no usable checksum for {item['name']}.")
             if not 0 < item["size"] <= MAX_SIZE:
                 raise ValueError("Invalid release package size.")
             return item
-    raise ValueError(f"{tag} has no launcher package. Choose v0.3.0 or a newer packaged release.")
+    raise ValueError(f"{tag} has no launcher package. Choose an available Agentic release.")
 
 
 def reserved(name):
@@ -151,7 +153,7 @@ def check_installed():
     """Run a local diagnostic without installing, switching or downloading."""
     current = ROOT / "current.txt"
     if not current.is_file():
-        raise ValueError("Run Start Flake Searcher once and close the app before checking it.")
+        raise ValueError("Run Start Agentic Flake Searcher once and close the app before checking it.")
     tag = checked_tag(current.read_text().strip())
     folder = ROOT / tag
     state = json.loads((folder / ".flake-searcher/install-state.json").read_text(encoding="utf-8"))
@@ -177,7 +179,7 @@ def run(args):
         release = api("/releases/latest")
         tag = checked_tag(release["tag_name"])
     folder = ROOT / tag
-    print(f"Flake Searcher {tag}  |  Conda environment agentic-flake-searcher-{tag}\n{folder}", flush=True)
+    print(f"Agentic Flake Searcher {tag}  |  Conda environment agentic-flake-searcher-{tag}\n{folder}", flush=True)
     if not folder.exists():
         release = release or api("/releases/tags/" + tag)
         if release["tag_name"] != tag:
@@ -201,7 +203,7 @@ def run(args):
         print(f"Setting up {profile}. The first installation can take several minutes.", flush=True)
         subprocess.run(command + ["--setup", profile], cwd=folder, check=True)
     if not args.install_only:
-        print("Starting Flake Searcher...", flush=True)
+        print("Starting Agentic Flake Searcher...", flush=True)
         subprocess.run(command + ["--launch"], cwd=folder, check=True)
     if not current.exists() or current.read_text().strip() != tag:
         with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as tmp:
@@ -237,7 +239,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", action="store_true", help="run this extracted preview")
     versions = parser.add_mutually_exclusive_group()
-    versions.add_argument("--version", help="install or reopen an exact tag, e.g. v0.3.0")
+    versions.add_argument("--version", help="install or reopen an exact tag, e.g. v0.4.1")
     versions.add_argument("--latest", action="store_true", help="switch to the latest stable release")
     versions.add_argument("--check", action="store_true", help="check the installed Windows release offline")
     versions.add_argument("--choose", action="store_true", help="select from available versions")
@@ -256,7 +258,7 @@ def main(argv=None):
         else:
             run(args)
     except (OSError, ValueError, KeyError, BadZipFile, subprocess.CalledProcessError) as error:
-        print(f"Could not start Flake Searcher. {error}", file=sys.stderr)
+        print(f"Could not start Agentic Flake Searcher. {error}", file=sys.stderr)
         print("Check your connection and Conda installation, then run the launcher again.", file=sys.stderr)
         return 1
     return 0

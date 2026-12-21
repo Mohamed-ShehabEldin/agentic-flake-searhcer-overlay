@@ -15,16 +15,19 @@ Stage, Find, Scan and Train still run without an AI service.
 
 1. Install [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install)
    if needed. It includes Python. Allow internet and about 5 GB for setup.
-2. [Download the Agentic launcher ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
-   and extract it. Keep the small **deploy** folder together. You can rename
-   the folder **Agentic deploy** to distinguish it from the standard launcher.
-3. Open that folder. Double-click **Start Flake Searcher.cmd** on Windows x64
-   or **Start Flake Searcher.command** on Apple Silicon. Leave the console open.
+2. [Download the Agentic launcher ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Agentic-Flake-Searcher-Deploy.zip)
+   and extract it. Keep the **Agentic-Flake-Searcher-Deploy** folder together.
+3. Open that folder. Double-click **Start Agentic Flake Searcher.cmd** on Windows x64
+   or **Start Agentic Flake Searcher.command** on Apple Silicon. Leave the console open.
    The first run installs Agentic in your user folder and creates its own
    Conda environment. Use the same shortcut each time. It reopens the selected
-   version offline. **Choose version.cmd** lets you change versions.
-4. On Windows, close the app and run **Check Windows.cmd** from that folder.
+   version offline. **Choose Agentic version.cmd** lets you change versions.
+4. On Windows, close the app and run **Check Agentic Windows.cmd** from that folder.
    Look for **PASS**. This checks the tabs and detectors without moving hardware.
+
+**Upgrading from v0.4.0?** Use the newly named Agentic deploy ZIP and
+choose v0.4.1 with **Choose Agentic version.cmd**. Personal files stay in the
+same user folder. You can still select v0.4.0.
 
 **Already tried the source ZIP?** Close the preview and follow the steps above.
 The root **Start Agentic Flake Searcher.cmd** runs the extracted source in place.
@@ -211,8 +214,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.4.0/` | Installed release, code, README, docs and firmware |
-| `app/v0.4.0/models/` | Eight colour starters and six neural networks |
+| `app/v0.4.1/` | Installed release, code, README, docs and firmware |
+| `app/v0.4.1/models/` | Eight colour starters and six neural networks |
 | `app/current.txt` | Selected release after the launcher completes |
 | `models/` | Personal detectors shared across Agentic versions |
 | `*.review.json` | Guided reviews with references to original photos |
@@ -220,8 +223,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.4.0` environment. Its exact location appears as
-`environment_prefix` in `app/v0.4.0/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.4.1` environment. Its exact location appears as
+`environment_prefix` in `app/v0.4.1/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

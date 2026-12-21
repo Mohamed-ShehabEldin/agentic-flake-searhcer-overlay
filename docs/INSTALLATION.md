@@ -4,7 +4,7 @@
 
 Use the [Agentic Deploy ZIP](../README.md#install-on-a-lab-pc) to install
 a release under your user folder. Each version gets its own Conda environment
-such as `agentic-flake-searcher-v0.4.0`. See [file locations](../README.md#where-are-my-files).
+such as `agentic-flake-searcher-v0.4.1`. See [file locations](../README.md#where-are-my-files).
 The details below cover manual setup from a source checkout.
 
 ## Requirements
@@ -119,5 +119,5 @@ the tested changes and run `python tools/package_release.py` from the release
 commit. The command builds two ZIPs in `dist/vX.Y.Z` from tracked files in
 that commit. Tag that same commit `vX.Y.Z`. Attach both ZIPs to a draft
 GitHub release, then publish it as the latest stable version. Keep the names
-and the archive commit stamp intact. The small `Flake-Searcher-Deploy.zip`
-is the user download. The launcher retrieves `Flake-Searcher-vX.Y.Z.zip`.
+and the archive commit stamp intact. The small `Agentic-Flake-Searcher-Deploy.zip`
+is the user download. The launcher retrieves `Agentic-Flake-Searcher-vX.Y.Z.zip`.

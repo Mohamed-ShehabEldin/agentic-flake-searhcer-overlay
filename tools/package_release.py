@@ -22,10 +22,14 @@ def build():
         raise ValueError("The application and package versions disagree.")
     dest = ROOT / "dist" / f"v{version}"
     dest.mkdir(parents=True, exist_ok=True)
-    app = dest / f"Flake-Searcher-v{version}.zip"
-    launcher = dest / "Flake-Searcher-Deploy.zip"
+    app = dest / f"Agentic-Flake-Searcher-v{version}.zip"
+    launcher = dest / "Agentic-Flake-Searcher-Deploy.zip"
     git("archive", "--format=zip", "-o", str(app), commit, *APP)
-    git("archive", "--format=zip", "-o", str(launcher), commit, "deploy")
+    git("archive", "--format=zip", "--prefix=Agentic-Flake-Searcher-Deploy/",
+        "-o", str(launcher), f"{commit}:deploy")
+    # A tree archive has no commit comment. Record its source commit explicitly.
+    with ZipFile(launcher, "a") as z:
+        z.comment = commit.encode()
     for artifact in (app, launcher):
         with ZipFile(artifact) as z:
             if z.testzip() or z.comment != commit.encode():

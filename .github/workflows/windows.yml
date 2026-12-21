@@ -46,19 +46,19 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $version = Get-ChildItem dist -Directory | Select-Object -First 1 -ExpandProperty Name
           $app = "$HOME\Agentic Flake Searcher\app\$version"
-          Expand-Archive -LiteralPath "dist\$version\Flake-Searcher-$version.zip" -DestinationPath $app
-          Copy-Item "dist\$version\Flake-Searcher-Deploy.zip" "$env:RUNNER_TEMP\launcher.zip"
+          Expand-Archive -LiteralPath "dist\$version\Agentic-Flake-Searcher-$version.zip" -DestinationPath $app
+          Copy-Item "dist\$version\Agentic-Flake-Searcher-Deploy.zip" "$env:RUNNER_TEMP\launcher.zip"
           "TEST_TAG=$version" >> $env:GITHUB_ENV
       - name: Download the public launcher
         if: matrix.build == 'published'
         run: |
-          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Flake-Searcher-Deploy.zip' -OutFile "$env:RUNNER_TEMP\launcher.zip"
+          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Agentic-Flake-Searcher-Deploy.zip' -OutFile "$env:RUNNER_TEMP\launcher.zip"
       - name: Install with the Windows launcher and reopen offline
         if: matrix.build != 'full'
         run: |
           $dest = "$env:RUNNER_TEMP\Lab PC"
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP\launcher.zip" -DestinationPath $dest
-          $cmd = "$dest\deploy\Start Flake Searcher.cmd"
+          $cmd = "$dest\Agentic-Flake-Searcher-Deploy\Start Agentic Flake Searcher.cmd"
           $flags = @('--install-only')
           if ($env:TEST_TAG) { $flags += @('--version', $env:TEST_TAG) }
           & $cmd @flags
@@ -87,8 +87,8 @@ jobs:
         run: |
           if ($env:TEST_TAG) {
             $env:HTTPS_PROXY = 'http://127.0.0.1:1'
-            $check = "$env:RUNNER_TEMP\Lab PC\deploy\Check Windows.cmd"
-            if (!(Test-Path $check)) { $check = '.\deploy\Check Windows.cmd' }
+            $check = "$env:RUNNER_TEMP\Lab PC\Agentic-Flake-Searcher-Deploy\Check Agentic Windows.cmd"
+            if (!(Test-Path $check)) { throw "Missing Agentic Windows check in the extracted launcher" }
             & $check --no-pause
           } else {
             & '.\Check Agentic Windows.cmd' --no-pause

@@ -34,7 +34,7 @@ def archive(extra=None):
 
 
 def release(data):
-    asset = dict(name=f"Flake-Searcher-{TAG}.zip", size=len(data), state="uploaded",
+    asset = dict(name=f"Agentic-Flake-Searcher-{TAG}.zip", size=len(data), state="uploaded",
                  digest="sha256:" + hashlib.sha256(data).hexdigest())
     return dict(tag_name=TAG, assets=[asset], draft=False, prerelease=False)
 
@@ -135,6 +135,16 @@ class LauncherTests(unittest.TestCase):
         for url in ("http://github.com/asset", "https://github.com.example.org/a"):
             with self.assertRaises(ValueError):
                 launcher.check_url(url)
+
+    def test_first_agentic_release_keeps_its_historical_asset_name(self):
+        legacy = release(archive())
+        legacy["tag_name"] = "v0.4.0"
+        legacy["assets"][0]["name"] = "Flake-Searcher-v0.4.0.zip"
+        self.assertEqual(launcher.package(legacy)["name"], "Flake-Searcher-v0.4.0.zip")
+        legacy["tag_name"] = "v0.4.1"
+        legacy["assets"][0]["name"] = "Flake-Searcher-v0.4.1.zip"
+        with self.assertRaises(ValueError):
+            launcher.package(legacy)
 
     def test_setup_scoped_to_release(self):
         with patch.object(setup, "CONDA_ENVIRONMENT", "agentic-flake-searcher"), patch.object(setup, "setup") as install:
