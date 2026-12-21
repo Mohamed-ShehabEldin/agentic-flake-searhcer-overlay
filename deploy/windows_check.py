@@ -131,7 +131,15 @@ def main():
         panel.clear_chat()
         assert not panel.log.images and not panel.log.folders
         print("In-chat detector overlay and local folder links passed.", flush=True)
-        panel.entry.setText("Start a scan for graphene gate")
+        panel.entry.setText("Start a scan for graphene")
+        panel.send()
+        app.processEvents()
+        assert panel.options == ("Monolayer", "Few-layer", "Gate")
+        assert panel.option_buttons[2].isVisible()
+        panel.option_buttons[2].click()
+        panel.heard("X twelve steps, Y eight steps and half speed")
+        assert panel.scan_chat.draft.values() == (2, 12, .05, 2, 8, .05)
+        panel.entry.setText("undo")
         panel.send()
         app.processEvents()
         assert panel.scan_chat.draft.smart and panel.scan_chat.operation == "connect"
@@ -141,6 +149,22 @@ def main():
         assert scan.worker is None
         panel.clear_chat()
         print("Smart zigzag defaults and a disconnected trial preview passed.", flush=True)
+        panel.entry.setText("find a corner")
+        panel.send()
+        app.processEvents()
+        assert len(panel.options) == 4
+        panel.option_buttons[0].click()
+        assert "Connect the XY stage" in panel.log.toPlainText()
+        assert not panel.travel.active and scan.worker is None
+        from flake_searcher.stage_map import Axes
+        corner = ChipDialog(panel, edge, corner="top left", axes=Axes("up", "right"))
+        corner.show()
+        app.processEvents()
+        QTest.mouseClick(corner.image, Qt.LeftButton)
+        assert corner.plan and not corner.start.isEnabled()
+        corner.reject()
+        corner.deleteLater()
+        print("Disconnected corner setup and swapped-axis preview passed.", flush=True)
         print("PASS - All five tabs opened and both graphene detectors matched the test image.")
         print("No hardware was connected. Camera capture and stage movement still require lab checks.")
     finally:

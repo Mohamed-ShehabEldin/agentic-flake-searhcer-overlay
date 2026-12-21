@@ -104,12 +104,13 @@ class Travel(QThread):
     capture = pyqtSignal()
     progress = pyqtSignal(str)
 
-    def __init__(self, mc, moves, speed, *, continuous=False, sweep=None, returning=False):
+    def __init__(self, mc, moves, speed, *, continuous=False, sweep=None, returning=False, search=None, probe=None):
         super().__init__()
         self.mc = mc
         self.moves = tuple(moves)
         self.continuous = continuous
         self.returning = returning
+        self.search, self.probe = search, probe
         self.sweep = sweep
         self.speed = speed
         self.halt = Event()
@@ -125,7 +126,12 @@ class Travel(QThread):
         if not self.mc.is_connected() or not self.mc.is_position_valid():
             return False
         MotionController._speed_to_delay(self.speed)
-        if self.sweep is not None:
+        if self.search is not None:
+            from .stage_map import CornerSearch
+            if (not isinstance(self.search, CornerSearch) or self.moves or self.sweep or self.continuous
+                    or not all(self.mc.supports_axis(a) for a in "XY")):
+                return False
+        elif self.sweep is not None:
             self.sweep.offsets()
             if not self.mc.supports_axis("Z") or self.moves or self.continuous:
                 return False
@@ -186,7 +192,7 @@ class Travel(QThread):
         while z != self.mc.get_z():
             self.move("Z", max(-CHUNK, min(CHUNK, z-self.mc.get_z())))
 
-    def measure(self):
+    def read_frame(self):
         self.frame = None
         self.ready.clear()
         self.guard()
@@ -196,7 +202,10 @@ class Travel(QThread):
         self.guard()
         if self.frame is None:
             raise ValueError("Capture failed or the window moved.")
-        return focus_score(self.frame)
+        return self.frame
+
+    def measure(self):
+        return focus_score(self.read_frame())
 
     def focus(self):
         start = self.mc.get_z()
@@ -219,7 +228,9 @@ class Travel(QThread):
 
     def run(self):
         try:
-            if self.sweep:
+            if self.search:
+                self.result = self.search.run(self)
+            elif self.sweep:
                 self.result = self.focus()
             else:
                 for axis, delta in self.moves:

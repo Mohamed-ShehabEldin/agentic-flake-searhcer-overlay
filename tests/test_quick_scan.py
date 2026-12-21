@@ -230,3 +230,174 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(self.scan.scan_counts["state"], "stopped")
         self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
         self.assertIsNone(self.scan.trial_report)
+
+    def test_voice_and_button_choices_share_the_draft(self):
+        self.send("Can you start a scan?")
+        self.assertEqual(self.p.options, ("Graphene", "hBN", "Photos only"))
+        self.p.option_buttons[0].click()
+        self.assertEqual(self.p.options, ("Monolayer", "Few-layer", "Gate"))
+        self.p.heard("the third one")
+        self.assertEqual(self.chat.draft.kind, "gate")
+        self.p.heard("X twelve steps, Y eight steps and half speed")
+        first = self.chat.draft
+        self.assertEqual(first.values(), (2, 12, .05, 2, 8, .05))
+        self.send("wait for two empty frames and X limit 180")
+        second = self.chat.draft
+        self.assertEqual((second.gap, second.x_limit), (2, 180))
+        self.send("scan status")
+        self.send("show folders")
+        self.p.heard("undo that")
+        self.assertEqual(self.chat.draft, first)
+        self.send("redo")
+        self.assertEqual(self.chat.draft, second)
+        self.send("X 13 and Y 1001")
+        self.assertEqual(self.chat.draft, second)
+        self.assertIsNone(self.p.pending)
+        self.send("review plan")
+        self.assertEqual(self.chat.draft, second)
+        self.p.trial_btn.click()
+        self.send("undo")
+        self.assertTrue(self.chat.draft.smart)
+        self.send("redo")
+        self.assertTrue(self.chat.draft.trial_only)
+        self.p.heard("yes")
+        self.assertIsNone(self.scan.worker)
+        self.assertFalse(self.root.exists() and list(self.root.iterdir()))
+
+    def test_model_numbers_follow_the_displayed_order_and_keep_names_local(self):
+        paths = [starter_path("gr-good_for_gate-5x"), starter_path("bn-thin-100x")]
+        with patch("flake_searcher.lab_guide.model_files", return_value=paths):
+            self.send("list models")
+            self.assertIn("2. hBN thin", self.p.log.toPlainText())
+            self.p.heard("load number two")
+            self.assertEqual(self.p.pending[0], "bn-thin-100x")
+            self.assertIsNone(self.window.A_Eye_Tab.pipeline._model)
+            self.send("yes")
+            self.assertEqual(self.window.A_Eye_Tab.pipeline.active_path, paths[1])
+            self.send("Start a scan")
+            self.send("list models")
+            self.send("the first one")
+            self.assertEqual(self.chat.preview.active_path, paths[0])
+            self.assertEqual(self.window.A_Eye_Tab.pipeline.active_path, paths[1])
+        self.p.clear_chat()
+        private = self.root / "private-target.h5"
+        with patch("flake_searcher.lab_guide.model_files", return_value=[private]):
+            self.send("list models")
+            self.send("first")
+            self.assertEqual(self.p.pending[0], "local_pick")
+            self.p.heard("yes")
+            self.assertEqual(self.window.A_Eye_Tab.pipeline.active_path, paths[1])
+            self.assertNotIn("private-target", json.dumps(list(self.p.history)))
+        self.p.clear_chat()
+        self.assertIsNone(self.p.lab.selected)
+
+    def test_question_interrupts_scan_without_losing_work_or_approving_motion(self):
+        self.send("start a scan for graphene gate")
+        self.send("45 steps")
+        original = self.chat.draft
+        self.send("move right")
+        self.assertEqual(self.p.pending[0], "right")
+        self.p.heard("yes")
+        self.assertEqual(self.mc.get_x(), 0)
+        self.send("review plan")
+        self.assertEqual(self.chat.draft, original)
+        self.send("undo")
+        self.send("25 steps")
+        self.send("redo")
+        self.assertEqual(self.chat.draft.dx, 25)
+        self.p.clear_chat()
+        self.assertIsNone(self.chat.public_state())
+        self.assertFalse(self.chat.past)
+
+    def test_preview_receives_boundary_and_travel_edits(self):
+        self.send("Start a scan for graphene gate")
+        self.send("X limit 150, Y limit 60 and three empty frames")
+        self.send("X 15, Y 6 and half speed")
+        values = []
+        def cancel(dialog):
+            values.append((dialog.dx.value(), dialog.dy.value(), dialog.speed.value(),
+                           dialog.width_limit.value(), dialog.height_limit.value(),
+                           dialog.gap.value(), dialog.mode.currentIndex()))
+            return 0
+        with patch.object(ChipDialog, "exec_", new=cancel), patch.object(
+                self.window.image_frame_manager, "get_screenshot",
+                return_value=np.zeros((220, 340, 3), np.uint8)):
+            self.p.apply.click()
+            self.send("turn at the edge")
+            self.p.apply.click()
+        self.assertEqual(values, [(15, -6, .05, 150, 60, 3, 1), (15, -6, .05, 150, 60, 3, 0)])
+        self.assertIsNone(self.scan.worker)
+
+    def test_connected_models_get_plan_and_can_only_propose_validated_edits(self):
+        from flake_searcher.provider_controls import CHATGPT, OLLAMA, OPENAI, CLAUDE, DEEPSEEK
+        message = dict(action="edit_scan", reply="Done", number=0, points=[],
+                       edits=[dict(field="x_steps", value="15"), dict(field="empty_frames", value="3")])
+        p = self.p
+        with patch.object(p, "account_action"), patch.object(p.transport, "codex") as cli, \
+                patch.object(p.transport, "ollama") as local, patch.object(p.transport, "cloud") as api:
+            for index in (CHATGPT, OLLAMA, OPENAI, CLAUDE, DEEPSEEK):
+                with self.subTest(provider=index):
+                    p.provider.setCurrentIndex(index)
+                    p.api_key = "dummy"
+                    p.transport.signed_in = True
+                    p.catalog_ready([{"id": "test", "effort": []}])
+                    self.send("start a scan for graphene gate")
+                    self.send("X 13 steps")
+                    self.send("I'd like slightly more space horizontally and to bridge wider gaps")
+                    query = (cli.call_args.args[1] if index == CHATGPT else local.call_args.args[1]
+                             if index == OLLAMA else api.call_args.args[4])
+                    self.assertNotIn(str(self.root), query)
+                    draft = json.loads(query)["current"]["scan_draft"]
+                    self.assertEqual(draft["x_steps"], 13)
+                    self.assertEqual(draft["previous_values"]["x_steps"], 10)
+                    self.assertIn("5×", draft["proposed_detector"])
+                    p.transport._decode(json.dumps(message).encode())
+                    self.assertEqual((self.chat.draft.dx, self.chat.draft.gap), (15, 3))
+                    self.assertNotIn("Done", p.log.toPlainText())
+                    self.assertIsNone(self.scan.worker)
+                    self.send("undo")
+                    self.assertEqual(self.chat.draft.dx, 13)
+            self.send("Change my horizontal spacing a bit")
+            self.mc.move_x(1, speed=.1)
+            p.transport._decode(json.dumps(message).encode())
+            self.assertEqual(self.chat.draft.dx, 13)
+            self.assertIsNone(p.pending)
+            self.assertIsNone(self.scan.worker)
+            p.transport.signed_in = False
+
+    def test_edit_after_completed_trial_and_reject_unverified_motion(self):
+        self.send("Start a trial scan for photos only")
+        with patch.object(self.window.image_frame_manager, "get_screenshot",
+                          return_value=np.zeros((140, 180, 3), np.uint8)):
+            self.p.apply.click()
+            self.wait()
+        self.send("15 steps")
+        self.assertEqual(self.chat.draft.dx, 15)
+        self.assertTrue(self.chat.draft.trial_only)
+        self.send("undo")
+        self.assertEqual(self.chat.draft.dx, 10)
+        self.send("move and check")
+        self.assertEqual(self.p.options, ("Left", "Right", "Up", "Down"))
+        self.send("option four")
+        self.assertNotIn(self.p.pending[0], ("visit", "origin"))
+        self.assertIsNone(self.scan.worker)
+
+    def test_provider_cannot_smuggle_invalid_settings_or_other_actions(self):
+        from flake_searcher.agent import parse_reply
+        from flake_searcher.scan_edits import revise
+        change = dict(field="x_steps", value="42")
+        for bad in ([change, change], [dict(field="destination", value="path")],
+                    [dict(field="speed", value=1)], "bad", [], [dict(field="run", value="yes")]):
+            with self.assertRaises(ValueError):
+                parse_reply(json.dumps(dict(action="edit_scan", reply="ok", edits=bad)))
+        with self.assertRaises(ValueError):
+            parse_reply(json.dumps(dict(action="right", reply="ok", edits=[change])))
+        for field, value in (("speed", "NaN"), ("speed", "0.401"), ("x_limit", "0"),
+                             ("x_steps", "1001"), ("kind", "invented"), ("empty_frames", "7")):
+            with self.assertRaises(ValueError):
+                revise(QuickScan(), [(field, value)])
+        self.send("start a scan for graphene gate")
+        original = self.chat.draft
+        self.chat.revise((("x_steps", "20"), ("y_limit", "2")))
+        self.assertEqual(original, self.chat.draft)
+        self.assertIsNone(self.scan.worker)

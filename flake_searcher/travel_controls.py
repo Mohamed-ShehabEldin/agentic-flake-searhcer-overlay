@@ -172,7 +172,8 @@ class Supervisor(QObject):
     def heartbeat(self):
         if not self.active:
             return
-        if not self.panel.isVisible() or self.host.isMinimized():
+        if (not self.panel.isVisible() or self.host.isMinimized()
+                or (self.active.search and self.view_key() != self.capture_area)):
             self.stop()
         else:
             self.active.pulse()
@@ -222,7 +223,8 @@ class Supervisor(QObject):
         if action in ("repeat", "reverse", "continue") and not previous:
             return "No recent movement to repeat. Specify a direction first."
         if action in JOGS:
-            moves = (JOGS[action],)
+            mapping = self.panel.axes.active()
+            moves = (mapping.command(*JOGS[action]) if mapping else JOGS[action],)
             axis, steps = moves[0]
             speed = min(.1, getattr(stage, axis.lower() + "_speed_bx").value())
             if not .008 <= speed <= .1:
@@ -281,13 +283,14 @@ class Supervisor(QObject):
             speed = plan.speed.value()
         return self.start(key, current_key, moves, speed, destination=(label, x, y, number), spoken=spoken)
 
-    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False):
+    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False, search=None, probe=None):
         scan, stage = self.host.autoscan_tab, self.host.manual_tab
         mc = scan.mc()
         if (not mc or not scan._controller_ready() or stage.has_active_motion() or
                 scan.worker or scan.has_active_jogging() or self.active or key != current_key()):
             return "Stage changed. Movement cancelled."
-        job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep, returning=bool(destination))
+        job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep, returning=bool(destination),
+                     search=search, probe=probe)
         job.destination = destination
         job.spoken = spoken
         if not job.arm():
@@ -313,7 +316,7 @@ class Supervisor(QObject):
         if worker is not self.active or worker.motion_cancelled():
             return
         try:
-            if self.view_key() == self.capture_area:
+            if self.view_key() == self.capture_area and self.panel.isVisible() and not self.host.isMinimized():
                 worker.frame = self.host.image_frame_manager.get_screenshot()
         except Exception:
             worker.frame = None
@@ -341,9 +344,11 @@ class Supervisor(QObject):
                     self.panel.returns.binding = (scan.scan_number, job.mc.connection_id, job.mc.revision)
             else:
                 self.panel.returns.clear()
-        elif job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
+        elif not job.search and not job.probe and job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
             self.remember(state_key(self.host), "travel", tuple(job.executed))
-        if getattr(job, "check_after", None) and job.ok and not job.halt.is_set():
+        if job.probe or job.search:
+            self.panel.axes.finished(job, self.capture_area)
+        elif getattr(job, "check_after", None) and job.ok and not job.halt.is_set():
             self.panel.schedule_check(job, self.capture_area)
         else:
             self.panel.announce(job.result)

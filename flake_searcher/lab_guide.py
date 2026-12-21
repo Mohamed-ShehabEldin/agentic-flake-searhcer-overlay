@@ -3,8 +3,8 @@ import re
 from time import monotonic
 
 from .agent import Reply, STARTERS
-from .library import model_files, display_name
-from .scan_memory import normalize
+from .library import catalog, model_files, display_name, model_format
+from .scan_memory import normalize, number_of
 
 MATERIALS = {"graphene": "Graphene", "hbn": "hBN", "boron nitride": "hBN",
              "mose2": "MoSe2", "mos2": "MoS2", "wse2": "WSe2", "ws2": "WS2"}
@@ -22,6 +22,8 @@ class LabGuide:
         self.reset()
 
     def reset(self):
+        self.inventory = ()
+        self.selected = None
         self.material = self.kind = self.objective = None
         self.missing = self.target = ""
         self.until = 0
@@ -42,6 +44,25 @@ class LabGuide:
             return Reply(f"“{phrase}” requests a stop for this app session. Say it on its own while listening.")
         return None
 
+    def choose_number(self, message):
+        if not self.inventory or monotonic() > self.until:
+            return None
+        match = re.fullmatch(r"(?:(?:load|use|pick|choose|select|try) )?(?:the )?"
+                             r"(?:(?:model|detector|number|option) )*(\w+)(?: one| model| detector)?"
+                             r"(?: please)?", normalize(message))
+        index = number_of(match[1]) if match else None
+        if index is None:
+            return None
+        if not 1 <= index <= len(self.inventory):
+            return Reply(f"Choose a model number from 1 to {len(self.inventory)}.", "load")
+        name, path = self.inventory[index-1]
+        self.inventory = ()
+        key = path.name.removesuffix(".flake.json")
+        if key in STARTERS and path.parent.name == "starters":
+            return Reply(f"{STARTERS[key]}. Load this starter?", key)
+        self.selected = path
+        return Reply(f"{name} · {model_format(path)}. Verify the source before loading this file.", "local_pick")
+
     def models(self, message):
         text = normalize(message.replace("×", "x").replace("_", " "))
         text = re.sub(r"\b(one hundred|hundred)\s*(times|x)?\b", "100x", text)
@@ -54,10 +75,15 @@ class LabGuide:
             return Reply("Search request cleared.")
         if text in ("what models can i load", "list models", "list detectors", "show models",
                     "which models are available", "what models do i have"):
+            self.reset()
             files = model_files()
-            labels = list(dict.fromkeys(display_name(p) for p in files))
-            # Local filenames and labels stay out of provider conversation history.
-            return Reply(f"{len(files)} local detectors. " + " · ".join(labels[:20]), "load")
+            self.inventory = tuple(catalog(files[:20]))
+            self.until = monotonic()+180
+            labels = [f"{i}. {name} · {model_format(path)}"
+                      for i, (name, path) in enumerate(self.inventory, 1)]
+            hint = "Say a number to review a model, or browse." if labels else "Browse for a trusted file."
+            # The displayed order is frozen until a choice is made and kept local.
+            return Reply(f"{len(files)} local detectors. {hint}\n" + "\n".join(labels), "load")
         if self.missing and text in ("yes", "i do", "yes i do", "i have one", "browse", "load it"):
             self.missing = ""
             return Reply("Choose your trusted .flake.json or .h5 file using Browse.", "load")

@@ -8,7 +8,7 @@ from threading import Lock
 from collections import deque
 from copy import copy
 
-from .chip_scan import ChipRoute
+from .chip_scan import ChipRoute, EnhancedRoute
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
@@ -62,6 +62,7 @@ class ScanWorker(QThread):
         self._stop               = False
         self.route = None
         self.capture_region = None
+        self.axes = None
         self.smart_trial = False
         self.trial_frames = None
         self.trial_report = None
@@ -95,7 +96,10 @@ class ScanWorker(QThread):
         speed = self.speeds()[0]
         if self._stop:
             return
-        if self.fast_axis == 'x':
+        if self.axes:
+            axis, delta = self.axes.command("X", steps)
+            (mc.move_x if axis == "X" else mc.move_y)(delta, speed=speed, owner=self.owner)
+        elif self.fast_axis == 'x':
             mc.move_x(steps, speed=speed, owner=self.owner)
         else:
             mc.move_y(steps, speed=speed, owner=self.owner)
@@ -104,7 +108,10 @@ class ScanWorker(QThread):
         speed = self.speeds()[1]
         if self._stop:
             return
-        if self.fast_axis == 'x':
+        if self.axes:
+            axis, delta = self.axes.command("Y", self.slow_angle)
+            (mc.move_x if axis == "X" else mc.move_y)(delta, speed=speed, owner=self.owner)
+        elif self.fast_axis == 'x':
             mc.move_y(self.slow_angle, speed=speed, owner=self.owner)
         else:
             mc.move_x(self.slow_angle, speed=speed, owner=self.owner)
@@ -117,6 +124,8 @@ class ScanWorker(QThread):
 
     def _smart_move(self, moves):
         for axis, delta in moves:
+            if self.axes:
+                axis, delta = self.axes.command(axis, delta)
             command = self.mc.move_x if axis == "X" else self.mc.move_y
             while delta:
                 if self.motion_cancelled():
@@ -170,7 +179,8 @@ class ScanWorker(QThread):
 
                     if self.trial_frames is not None:
                         from .trial import thumbnail
-                        self.trial_frames.append((x, y, thumbnail(bgr)))
+                        xy = self.axes.logical(x, y) if self.axes else (x, y)
+                        self.trial_frames.append((*xy, thumbnail(bgr)))
 
                     # AI inference — always run if model is loaded (to get flake_size)
                     display = None
@@ -178,7 +188,7 @@ class ScanWorker(QThread):
                     regions = 0
                     flake_found = False
                     flake_size  = 0
-                    if self.pipeline._model is not None:
+                    if self.pipeline._model is not None and not getattr(self.route, "blank", False):
                         try:
                             mask, display, stats = self.pipeline.test(
                                 bgr,
@@ -225,6 +235,7 @@ class ScanWorker(QThread):
                         'x': x, 'y': y, 'z': z,
                         'flake_found': flake_found, 'flake_size': flake_size,
                         'regions': int(regions), 'display': display,
+                        'skipped_base': bool(getattr(self.route, "blank", False) and self.pipeline._model is not None),
                     })
 
                     if self.route:
@@ -700,9 +711,14 @@ class AutoScan(QWidget):
             self._set_scan_status("Check microscope capture permissions.", "error")
             return self.scan_info.text()
         folder = str(draft.destination) if draft else self.saving_folder_lineEdit.text().strip()
-        dialog = ChipDialog(self, frame, folder, mode, single, connected=mc is not None)
+        dialog = ChipDialog(self, frame, folder, mode, single, connected=mc is not None,
+                            axes=draft.axes if draft else None, start_corner=draft.corner if draft else "")
         if draft:
-            dialog.dx.setValue(draft.dx)
+            dialog.width_limit.setValue(draft.x_limit)
+            dialog.height_limit.setValue(draft.y_limit)
+            dialog.gap.setValue(draft.gap)
+            dialog.enhanced.setChecked(bool(draft.corner and draft.enhanced))
+            dialog.dx.setValue(draft.step_x)
             dialog.dy.setValue(draft.step_y)
             dialog.speed.setValue(draft.sx)
         try:
@@ -723,10 +739,11 @@ class AutoScan(QWidget):
         else:
             self.saving_folder_lineEdit.setText(folder)
         self.boundary.setCurrentIndex(int(plan.mode == "base"))
-        self.start_scan(smart=plan, speed=speed, detector=detector, smart_folder=folder)
+        self.start_scan(smart=plan, speed=speed, detector=detector, smart_folder=folder,
+                        axes=draft.axes if draft else None)
         return self.scan_info.text()
 
-    def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None):
+    def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None, axes=None):
         mc = self._require_controller()
         if mc is None:
             report("[AutoScan] No live motion controller — connect from the Stage tab first.")
@@ -768,7 +785,7 @@ class AutoScan(QWidget):
 
         route = None
         if smart:
-            route = ChipRoute(smart)
+            route = EnhancedRoute(smart) if smart.enhanced else ChipRoute(smart)
             fast_axis, fast_n, slow_n = "x", smart.cols, smart.rows
             fast_angle, slow_angle = smart.dx, smart.dy
             fast_speed = slow_speed = speed
@@ -776,11 +793,15 @@ class AutoScan(QWidget):
         if draft:
             fast_axis, zigzag = "x", draft.zigzag
             fast_n, fast_angle, fast_speed, slow_n, _, slow_speed = draft.validate().values()
-            slow_angle = draft.step_y
+            fast_angle, slow_angle = draft.step_x, draft.step_y
         job = ScanWorker(mc, self.image_frame_manager, detector if detector is not None else self.a_eye_tab.pipeline,
                          fast_axis, fast_n, fast_angle, fast_speed, slow_n, slow_angle, slow_speed,
                          save_all, save_folder, ratio, batch_size, radius, zigzag, None)
         job.route = route
+        job.axes = draft.axes if draft else axes
+        if smart and axes:
+            from .stage_map import route_description
+            job.direction_note = route_description("", axes, smart.dx, smart.dy)
         if draft and max(draft.nx, draft.ny) <= 2:
             job.trial_frames = []
             job.smart_trial = draft.mode == "base"
@@ -800,7 +821,7 @@ class AutoScan(QWidget):
         if draft:
             self.running_plan.setText(
                 f"Agent scan · {draft.nx} × {draft.ny} fields\n"
-                f"X {draft.dx} steps · Y {draft.step_y} steps\n"
+                f"X {draft.step_x} steps · Y {draft.step_y} steps\n"
                 f"{self.detector_label.text()}\nSave all frames in {save_folder}")
         else:
             self.running_plan.clear()
@@ -869,6 +890,8 @@ class AutoScan(QWidget):
             # A failed inference also emits a normal progress event for this position.
             visited = info["done"] + int("error" in info)
             self.scan_counts["positions"] = visited
+            if info.get("skipped_base"):
+                self.scan_counts["skipped_base"] = self.scan_counts.get("skipped_base", 0) + 1
             row = info["slow_i"] + 1
             counts = self.row_counts.setdefault(row, dict(positions=0, candidate_regions=0,
                                                            candidate_frames=0, errors=0))

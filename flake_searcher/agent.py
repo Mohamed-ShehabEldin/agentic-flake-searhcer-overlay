@@ -18,14 +18,22 @@ STARTERS = {
 JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
 CHECK_JOGS = {"check_" + direction: direction for direction in JOGS}
 TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", "trial_full": "full scan"}
-ACTIONS = (*TRIAL_REQUESTS, *JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
+SCAN_FIELDS = ("material", "kind", "objective", "detector", "mode", "columns", "rows",
+               "x_steps", "y_steps", "speed", "x_speed", "y_speed", "boundary",
+               "empty_frames", "x_limit", "y_limit", "zigzag")
+ACTIONS = ("calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
+           "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, *JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
            "ask_direction", "row_status", "previous_row", "view_status", "new_hits", "folders",
            "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base",
            "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan",
            "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
 SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["reply", "action", "points", "number"],
-    "properties": {"number": {"type": "integer"}, "points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
+    "type": "object", "additionalProperties": False, "required": ["reply", "action", "points", "number", "edits"],
+    "properties": {"edits": {"type": "array", "items": {
+                       "type": "object", "additionalProperties": False, "required": ["field", "value"],
+                       "properties": {"field": {"type": "string", "enum": list(SCAN_FIELDS)},
+                                      "value": {"type": "string"}}}},
+                   "number": {"type": "integer"}, "points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
                    "reply": {"type": "string"}, "action": {"type": "string", "enum": list(ACTIONS)}}
 }
 SYSTEM = """You advise a microscope operator. You have only the supplied, point-in-time
@@ -55,6 +63,25 @@ Answer briefly in the user's language. Return exactly one JSON object with reply
 and action (one allowed ID), plus points (empty array unless action=path) and number
 (0 except for visit). For the Nth detected region use visit with integer number N
 starting at 1, for the beginning of the scan use origin. Do not guess coordinates.
+Always include edits, an empty array except with edit_scan. Use edit_scan for a new
+or revised scan with settings. Use the current scan_draft and conversation to resolve
+references, corrections, relative changes and follow-up answers in any language.
+Return only changed fields once each, as objects like {"field":"x_steps","value":"12"}.
+Use absolute values after calculating changes. Do not infer a missing target.
+material: Graphene, hBN, MoSe2, MoS2, WSe2, WS2. kind: gate, thin, monolayer, few-layer,
+bilayer. objective: positive integer magnification without x, or auto. detector: current
+or photos (exclusive with target fields). mode: smart or grid. columns, rows: 1..100
+for grid only. x_steps, y_steps: positive magnitudes 1..1000. speed: 0.008..0.4 rev/s,
+up to three decimals, both axes. x_speed, y_speed and zigzag (yes/no) are grid only.
+Smart: boundary is base (full non-chip) or edge. empty_frames 1..5 implies base.
+x_limit, y_limit are positive travel caps in steps, at most 20000. Never raise
+limits unless specifically requested. Ask for clarification if values are unclear.
+For undo or redo of draft edits use undo_scan or redo_scan. For a small test of an
+open plan use preview_trial. Only preview changes. For questions about the plan use none.
+Use calibrate_axes to check motor directions. For replacement hardware or recalibration
+use retest_axes. Use scan_direction for the initial zigzag direction. For a requested
+chip corner use corner_top_left, corner_top_right, corner_bottom_left or corner_bottom_right.
+Never estimate a path to a corner or infer motor orientation from a user's image.
 For generic scan requests use scan (smart zigzag until a full non-chip frame).
 Use smart_edge only for an explicit edge turn. For whole frames of base use smart_base.
 To seek in X only use seek_edge or seek_base. Ask if the direction is unclear.
@@ -82,6 +109,7 @@ class Reply:
     action: str = "none"
     points: tuple = ()
     number: int = 0
+    edits: tuple = ()
 
 
 def starter_path(key):
@@ -94,7 +122,7 @@ def parse_reply(raw):
     if not isinstance(raw, str) or len(raw) > 16000:
         raise ValueError("Invalid response size")
     item = json.loads(raw)
-    if (not isinstance(item, dict) or set(item) - {"action", "reply", "points", "number"}
+    if (not isinstance(item, dict) or set(item) - {"action", "reply", "points", "number", "edits"}
             or not {"action", "reply"} <= set(item)
             or not isinstance(item["reply"], str) or not item["reply"].strip()
             or item["action"] not in ACTIONS):
@@ -107,7 +135,18 @@ def parse_reply(raw):
     number = item.get("number", 0)
     if type(number) is not int or not (1 <= number <= 9999999 if item["action"] == "visit" else number == 0):
         raise ValueError("Invalid scan reference")
-    return Reply(item["reply"].strip()[:3000], item["action"], tuple(points), number)
+    edits = item.get("edits", [])
+    if (not isinstance(edits, list) or len(edits) > len(SCAN_FIELDS)
+            or bool(edits) != (item["action"] == "edit_scan")):
+        raise ValueError("Invalid edits")
+    parsed = {}
+    for entry in edits:
+        if (not isinstance(entry, dict) or set(entry) != {"field", "value"}
+                or entry["field"] not in SCAN_FIELDS or entry["field"] in parsed
+                or not isinstance(entry["value"], str) or not 1 <= len(entry["value"]) <= 32):
+            raise ValueError("Invalid scan field")
+        parsed[entry["field"]] = entry["value"]
+    return Reply(item["reply"].strip()[:3000], item["action"], tuple(points), number, tuple(parsed.items()))
 
 
 def describe(data):
@@ -119,6 +158,8 @@ def describe(data):
     target = "up to " if scan.get("smart") else ""
     summary = (f"Scan {scan['state']}. {scan['positions']} of {target}{scan['total']} positions. "
                f"{scan['errors']} frame errors. ")
+    if scan.get("skipped_base"):
+        summary += f"Skipped detector checks on {scan['skipped_base']} base frames. "
     if not scan["detectors"]:
         return stage + summary + "No detector was active. " + scan.get("reason", "")
     regions = scan.get("candidate_regions", scan["candidate_frames"])

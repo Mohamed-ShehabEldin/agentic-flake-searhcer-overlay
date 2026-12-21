@@ -36,11 +36,27 @@ to see marked images and local folder links directly in Agent.
 For [spoken or silent flake alerts](docs/AGENT_GUIDE.md#get-flake-alerts), say
 “Tell me when you find a flake” or use **Actions → Flake alerts**.
 
+## Before your first motor scan
+
+In **Agent**, say **“Check motor directions”**. Review each five-step probe
+separately. Report which side shows **new material**, then say “save directions”.
+After changing hardware, say **“Retest motors”**. The previous profile stays
+on disk until you confirm the new one.
+
+Ask **“Go to the top left corner”**, review the chip preview, then ask
+**“Which way will the zigzag start?”** and **“Start a scan from there.”**
+[See the corner setup and experimental tilt correction](docs/AGENT_GUIDE.md#find-a-chip-corner).
+
 ## Try Agent
 
 Start with **Agent → Offline guide**. Type “I want boron nitride”, then “thin”,
 then “5×”. Click the proposed model to load it. Try **Actions** for shortcuts.
 You can also select a provider for open-ended conversation.
+
+Click the choices under chat or say them. Try “list models”, “use number two”
+or “start a scan for graphene gate”. In the scan draft say “X 12 steps, Y 8
+steps and half speed”, “undo”, “redo” or “review plan”.
+[See what can be changed by chat](docs/AGENT_GUIDE.md#edit-a-plan-by-chat).
 
 | Choice | Getting started |
 | --- | --- |
@@ -56,7 +72,7 @@ If an API rejects a setting, try Auto or another model. Changing the chat
 model clears the conversation. Your flake detectors stay loaded.
 
 **Privacy** — Online chat sends your messages, recent turns and a short
-instrument summary to the selected provider. Only **Preview image for AI**
+instrument summary including the current scan draft to the selected provider. Only **Preview image for AI**
 can attach a microscope image, after you approve it. The scan loop never calls
 an AI service. Never put credentials in chat. On a shared PC, **Sign out** in
 Agent and in your browser. Use a separate OS account per operator.

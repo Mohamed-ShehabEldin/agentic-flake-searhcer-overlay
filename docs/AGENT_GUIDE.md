@@ -31,6 +31,97 @@ Chat previews stay in memory. The latest 12 can be enlarged. Clear chat
 removes these links and previews. Detector images and folder paths stay
 local unless you separately share an image or type a path into a message.
 
+## Edit a plan by chat
+
+Type, dictate or use the waveform. Choices below the conversation also
+accept their label or “option two”. “List models” gives a numbered list
+of up to 20 local detectors. Say “use number two” to review the second.
+You can approve a proposed bundled starter, a local detector check, a
+focus measurement or an alert with “yes”. Use the screen for other files,
+camera sharing, stage connections and starting scans. An ordinary “yes”
+cannot start a motor.
+
+Say “Start a scan for graphene gate”, then try these edits.
+
+- “X twelve steps, Y eight steps and half speed”
+- “Wait for two empty frames and X limit 180”
+- “Turn at the edge” or “full frame”
+- “Eight by six” for fixed grid, then “X speed 0.05 and Y speed 0.08”
+- “Undo”, “redo”, “review plan” or “new plan”
+
+Side questions like “scan status” and “show folders” keep the draft.
+The last 20 revisions are available during setup. A start button lasts
+one minute. The draft expires after three minutes without an edit or
+review. Leaving Agent or clearing chat cancels setup. Undo edits the
+draft only. Actual stage moves are separate.
+
+The offline guide handles common phrases locally. A connected model or
+Ollama can interpret more wording and propose several changes together.
+It receives a summary of the draft and previous values, plus the current
+instrument state and recent conversation. Folder paths, local filenames
+and photos are excluded from the draft summary. The app validates all
+fields together. Verify the resulting plan before a run.
+
+## Find a chip corner
+
+Use **Agent → Actions → Motor directions and corners**, or ask in chat.
+Practise first with the stage disconnected. Check clearance in both
+directions and keep the hardware disconnect accessible. A motor command
+already in progress may finish after Stop.
+
+1. Connect the XY stage. Say **“Check motor directions”**. Approve one
+   raw +X movement of 5 steps at 0.05 rev/s. Watch where new material
+   enters. If a fixed speck moves left, **right** is the side to report.
+   Say it or tap the button. Repeat for +Y. The two tests leave the
+   stage at its new position. If the movement is unclear, say “cancel”.
+2. Confirm the two perpendicular directions with **“Save directions”**.
+   The file is `~/Agentic Flake Searcher/stage-directions.json`. On
+   reconnection the app offers the matching profile for confirmation.
+   It uses USB vendor, product and serial when available, or the port
+   name as a fallback. A port name alone cannot identify a stage.
+   Say **“Update motor directions”** or **“Retest motors”** after
+   rewiring, replacing hardware, rotating the camera or flipping the
+   image. This disables the current mapping and repeats both tests.
+   Only confirming the new pair replaces the entry. A different USB
+   identity gets its own entry. No coordinates are saved.
+3. Start inside a single chip with the live view unobstructed. Say
+   **“Go to the top left corner”**, or choose top right, bottom left
+   or bottom right. Open the preview, click bare substrate and check
+   that green covers the chip. Verify the signed motor limits and
+   approve. Agent seeks the top or bottom first, then the side, reading
+   a new frame before each 5-step move. Limits are 100 steps per axis
+   and 60 seconds. Loss of chip, ambiguous edges, identical successive
+   frames or changed capture area can stop the search. Start closer
+   if a limit is reached. Check the returned image in chat. This finds
+   a view containing two edges, not a precision corner coordinate.
+4. Ask **“Which way will the zigzag start?”** and **“Start a scan from
+   there.”** From a left corner the first pass goes right. From a right
+   corner it goes left. Top corners step down and bottom corners step up.
+   The preview lists actual motor commands. Check orientation and the
+   new travel limits before starting. After a trial, return to the scan
+   start and check the corner again before the full scan.
+
+Mapping applies to Agent directional jogs, corner search, and the smart
+plan and its trial in Agent. Manual Stage, fixed grids, paths and the
+standalone Scan tab keep their original motor coordinates. Use the
+Agent plan when scanning with a swapped or reversed motor pair.
+
+### Enhanced smart scan
+
+After finding a corner say **“Enhanced smart scan”** or enable the
+experimental checkbox in **Review travel and saving**. It starts off.
+Use it only with a clear, slightly tilted edge. During the first pass
+the app measures the top or bottom border and can nudge the next field
+by one vertical step. It reuses the offsets by column on later rows.
+The correction is limited to half a row or five steps, whichever is
+smaller. Review the additional clearance behind the starting row.
+The forward travel limit still applies.
+
+Enhanced mode skips detector inference on fields classified as base
+(less than 2% chip). It still visits and saves them. Colour changes or
+irregular edges can hide material. Use ordinary smart scan to check
+uncertain results. There is no automatic jump across unobserved gaps.
+
 ## Try four fields first
 
 1. Say **“Start a scan.”** Agent uses the detector or pair already loaded in

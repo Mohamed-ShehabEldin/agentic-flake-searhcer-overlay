@@ -16,6 +16,7 @@ class ChipPlan:
     tolerance: int = 40
     gap: int = 1
     mirrored: bool = False
+    enhanced: bool = False
 
     def validate(self):
         if self.mode not in ("edge", "base"):
@@ -73,7 +74,7 @@ class ChipRoute:
 
     def observe(self, rgb):
         p = self.plan
-        mask = p.mask(rgb)
+        self.mask = mask = p.mask(rgb)
         fraction = mask.mean()
         present = fraction >= .02
         if not self.row and not self.column and fraction < .08:
@@ -121,3 +122,49 @@ class ChipRoute:
         self.entered = False
         self.last_chip = None
         return tuple(moves)
+
+
+class EnhancedRoute(ChipRoute):
+    """Small first-pass edge corrections, replayed by column on subsequent passes."""
+    def __init__(self, plan):
+        super().__init__(plan)
+        self.baseline = None
+        self.offsets = {0: 0}
+        self.offset = 0
+        self.margin = min(5, abs(plan.dy)//2)
+        self.blank = False
+
+    def observe(self, rgb):
+        from .stage_map import edge_distance
+
+        p = self.plan
+        column_x, previous_row = self.x, self.row
+        moves = super().observe(rgb)
+        self.blank = self.mask.mean() < .02
+        if not moves:
+            return moves
+        if previous_row == 0 and not self.blank:
+            depth = edge_distance(self.mask, "up" if p.dy < 0 else "down")
+            if column_x == 0:
+                if depth is None or not .08 <= depth <= .65:
+                    return self.finish("No clear starting edge for enhanced scan.")
+                self.baseline = depth
+            if self.row == 0 and depth is not None and .02 <= depth <= .7:
+                # A deeper base strip means the view needs to step inward.
+                error = depth - self.baseline
+                nudge = int(error > .035) - int(error < -.035)
+                self.offsets[self.x] = min(self.margin, max(-self.margin, self.offset + nudge))
+        target = self.offsets.get(self.x, self.offset)
+        # Keep the absolute travel inside the reviewed range, even on the last row.
+        target = min(target, p.height - self.row * abs(p.dy))
+        delta = (target-self.offset) * (1 if p.dy > 0 else -1)
+        self.offset = target
+        if delta:
+            # Combine the row change and its correction so intermediate positions
+            # also stay within the approved interval.
+            if moves[-1][0] == "Y":
+                delta += moves[-1][1]
+                moves = moves[:-1]
+            if delta:
+                moves = (*moves, ("Y", delta))
+        return moves

@@ -1,4 +1,5 @@
 """A supervised scan draft. Parsing and preview never move the stage or change Find."""
+from collections import deque
 from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -7,13 +8,21 @@ from time import monotonic
 import re
 from uuid import uuid4
 
-from .agent import STARTERS, starter_path
+from .agent import STARTERS, starter_path, local_motion
 from .agent_actions import ScanPlan, apply_action, state_key
 from .scan_alerts import MODES
 from .lab_guide import MATERIALS, KINDS
 from .library import display_name, library_root
 from .pipeline import AutoScanPipeline
 from .trial import advice
+from .field_dialogue import field_request
+from .scan_memory import navigation
+from .stage_map import Axes, route_description
+from .scan_edits import local_edit, revise, settings, validate_plan
+
+
+class UnknownEdit(ValueError):
+    """A language model may be able to interpret this unrecognized phrasing."""
 
 
 def scan_request(message):
@@ -40,7 +49,14 @@ def new_destination():
 
 @dataclass(frozen=True)
 class QuickScan:
+    axes: Axes | None = None
+    corner: str = ""
+    enhanced: bool = False
     mode: str = "base"
+    boundary: str = "base"
+    gap: int = 1
+    x_limit: int = 200
+    y_limit: int = 100
     trial_only: bool = False
     material: str = ""
     kind: str = ""
@@ -60,8 +76,12 @@ class QuickScan:
         return self.mode == "base" and not self.trial_only
 
     @property
+    def step_x(self):
+        return -self.dx if self.mode == "base" and self.corner.endswith("right") else self.dx
+
+    @property
     def step_y(self):
-        return -self.dy if self.mode == "base" else self.dy
+        return -self.dy if self.mode == "base" and not self.corner.startswith("bottom") else self.dy
 
     def values(self):
         return self.nx, self.dx, self.sx, self.ny, self.dy, self.sy
@@ -75,7 +95,7 @@ class QuickScan:
     def edit(self, message):
         text = message.casefold().strip(" !?.").replace("×", "x").replace("‑", "-")
         if text in ("use defaults", "use default settings", "defaults"):
-            return replace(self, mode="base", trial_only=False, nx=2, ny=2, dx=10, dy=10, sx=.1, sy=.1, zigzag=True)
+            return replace(self, mode="base", boundary="base", gap=1, x_limit=200, y_limit=100, trial_only=False, nx=2, ny=2, dx=10, dy=10, sx=.1, sy=.1, zigzag=True)
         if text in ("slower", "slow down", "a little slower", "slow down a bit"):
             return replace(self, sx=max(.008, round(self.sx*.8, 3)), sy=max(.008, round(self.sy*.8, 3)))
         if text in ("more overlap", "increase overlap"):
@@ -151,7 +171,7 @@ class QuickScan:
                           r"please|instead|grid|objective|frames|fields|flakes?|graphene|speed|"
                           r"good|as|model|i|want|look|find|both|axes)\b", "", text)
         if leftover.strip(" ,") or not changes:
-            raise ValueError("I couldn't apply that change. Try “graphene gate”, “3 by 2”, "
+            raise UnknownEdit("I couldn't apply that change. Try “graphene gate”, “3 by 2”, "
                              "“20 steps”, “0.05 rev/s” or “100x”.")
         return replace(self, **changes).validate()
 
@@ -169,9 +189,9 @@ class QuickScan:
                 material = "Graphene" if key.startswith("gr-") else "hBN"
                 kind = kind or key.split("-")[1].replace("good_for_gate", "gate")
         if not material:
-            return None, "What are you looking for? Try “graphene gate”, “monolayer graphene”, “thin hBN” or “photos only”."
+            return None, "What are you looking for? Choose graphene, hBN or photos only, or name your target."
         if material in ("Graphene", "hBN") and not kind:
-            return None, ("Graphene for a gate, monolayer or few-layer?" if material == "Graphene"
+            return None, ("Monolayer graphene, few-layer or gate?" if material == "Graphene"
                           else "Thin hBN or hBN for a gate?")
         choices = []
         for key, label in STARTERS.items():
@@ -195,16 +215,23 @@ class QuickScan:
             folder = "~/" + self.destination.relative_to(Path.home()).as_posix()
         except ValueError:
             folder = str(self.destination)
+        units = "View " if self.axes else ""
+        orientation = (route_description(self.corner, self.axes, self.step_x, self.step_y) + "\n"
+                       if self.axes else "")
         if self.smart:
-            return (f"{name}\nZigzag · turn after 1 full non-chip frame (<2% chip)\n"
-                    f"X +{self.dx}, Y {self.step_y:+} steps · {self.sx:g} rev/s\n"
-                    "Review limits in the chip preview (X 200, Y 100 steps).\n"
+            if self.enhanced:
+                orientation += "Enhanced · experimental tilt compensation\n"
+            turn = ("at the chip edge" if self.boundary == "edge" else
+                    f"after {self.gap} full non-chip frame{'s' if self.gap > 1 else ''} (<2% chip)")
+            return (f"{name}\n{orientation}Zigzag · turn {turn}\n"
+                    f"{units}X {self.step_x:+}, Y {self.step_y:+} steps · {self.sx:g} rev/s\n"
+                    f"Review limits in the chip preview (X {self.x_limit}, Y {self.y_limit} steps).\n"
                     f"Stage {'ready' if ready else 'required'} · Alerts {alerts}\n"
                     f"Save all frames in {folder}\n"
                     "Check the objective and live view. Pick bare chip in the preview, then confirm travel.")
-        return (f"{name}\n{self.nx} × {self.ny} fields · X first · {'zigzag' if self.zigzag else 'return each row'}\n"
+        return (f"{name}\n{orientation}{self.nx} × {self.ny} fields · X first · {'zigzag' if self.zigzag else 'return each row'}\n"
                 f"{pair(self.dx, self.dy)} steps · {pair(self.sx, self.sy)} rev/s\n"
-                f"Travel from start  X +{(self.nx-1)*self.dx}, Y {(self.ny-1)*self.step_y:+} steps\n"
+                f"{units}travel from start  X {(self.nx-1)*self.step_x:+}, Y {(self.ny-1)*self.step_y:+} steps\n"
                 f"Stage {'ready' if ready else 'required'} · Alerts {alerts}\n"
                 f"Save all frames in {folder}\n"
                 "Verify the objective, live view and clearance. Confirm below or tell me what to change.")
@@ -224,57 +251,130 @@ class ScanConversation:
         self.draft = self.preview = self.operation = self.token = None
         self.full_grid = None
         self.until = 0
+        self.past, self.future = deque(maxlen=20), deque(maxlen=20)
 
     def current_key(self):
         mc = self.scan.mc()
         return (self.panel.view_key(), getattr(mc, "connection_id", None), self.panel.alerts.mode,
-                self.draft, self.operation)
+                self.draft, self.operation, self.panel.axes.active(), self.panel.axes.corner())
+
+    def public_state(self):
+        if not self.draft or monotonic() >= self.until:
+            return None
+        data = settings(self.draft)
+        data.update(can_undo=bool(self.past), can_redo=bool(self.future),
+                    next_step=self.operation, full_grid=self.full_grid)
+        if self.past:
+            before = settings(self.past[-1][0])
+            data["previous_values"] = {k: v for k, v in before.items() if data.get(k) != v}
+        if self.preview and self.preview.active_path:
+            key = Path(self.preview.active_path).name.removesuffix(".flake.json")
+            data["proposed_detector"] = STARTERS.get(key, "custom detector")
+        return data
+
+    def revise(self, edits):
+        try:
+            updated = revise(self.draft or QuickScan(), edits)
+        except ValueError as exc:
+            self.panel.say(f"{exc} Plan unchanged.")
+            return
+        self.prepare(updated=updated)
+
+    def undo(self, redo=False):
+        source, target = (self.future, self.past) if redo else (self.past, self.future)
+        if not self.draft or not source:
+            self.panel.say("No further scan edits in this draft.")
+            return
+        target.append((self.draft, self.full_grid))
+        self.draft, self.full_grid = source.pop()
+        self.prepare()
 
     def handle(self, text):
         phrase = text.lower().strip(" .!?")
         if self.draft and monotonic() >= self.until:
             self.clear()
-        if self.draft and phrase in ("full scan", "use full plan") and self.full_grid:
-            self.draft = replace(self.draft, nx=self.full_grid[0], ny=self.full_grid[1], trial_only=False)
-            self.full_grid = None
-            self.prepare()
+        if phrase in ("enhanced smart scan", "start an enhanced smart scan", "follow tilt",
+                      "enable tilt correction", "turn off tilt correction", "disable tilt correction"):
+            enabled = phrase not in ("turn off tilt correction", "disable tilt correction")
+            if enabled and not self.panel.axes.corner():
+                self.panel.say("Enhanced scan needs a current corner. Ask me to find one first.")
+                self.panel.suggest("Find a corner")
+                return True
+            self.prepare(updated=replace((self.draft or QuickScan()).edit("smart"), enhanced=enabled))
             return True
-        if self.draft and phrase in ("try a tiny scan", "try a small scan", "tiny scan", "try 2x2", "try a trial", "trial scan"):
-            self.trial()
-            return True
-        if not self.draft and self.follow_up(phrase):
-            return True
-        request = scan_request(text)
-        if request is not None:
-            if self.draft and request in ("trial", "tiny", "test", "small"):
+        if self.draft:
+            if phrase in ("cancel", "cancel scan", "cancel plan", "never mind", "forget it", "no"):
+                self.clear()
+                self.panel.say("Plan cancelled. No scan started.")
+                return True
+            if phrase in ("undo", "undo that", "undo last change", "revert", "redo", "redo that"):
+                self.undo(phrase.startswith("redo"))
+                return True
+            if phrase in ("full scan", "use full plan", "back to the full plan") and self.full_grid:
+                self.prepare(updated=replace(self.draft, nx=self.full_grid[0], ny=self.full_grid[1],
+                                             trial_only=False))
+                return True
+            if phrase in ("try a tiny scan", "try a small scan", "tiny scan", "try 2x2", "try a trial",
+                          "trial scan", "try 2 × 2", "try two by two", "try a 2x2"):
                 self.trial()
                 return True
-            if self.draft and request in ("smart", "smart please", "smart zigzag", "regular", "regular please"):
-                self.prepare(request.removesuffix(" please"))
+            if phrase in ("edit", "change folder", "edit plan", "change settings"):
+                self.edit_dialog()
                 return True
-            if self.draft and phrase in ("start scan", "start the scan", "start a scan", "start scanning"):
+            if phrase in ("review", "show plan", "show the plan", "what's the plan", "back to the scan",
+                          "resume scan setup", "what are the settings", "what did we choose"):
                 self.prepare()
                 return True
-            self.clear()
-            self.prepare(request)
+            if phrase in ("why", "why that model", "why this model", "why 5x", "why these settings") and not self.panel.model_ready():
+                self.panel.say("A named target uses the lowest matching starter unless you specify the "
+                               "objective. The step size is a starting estimate. Try a small scan to "
+                               "measure image shift. Say “review plan” to continue.")
+                self.panel.suggest("Review plan", "Try a trial")
+                return True
+        elif self.follow_up(phrase):
             return True
-        if not self.draft:
+        request = scan_request(text)
+        if request is None and not self.draft:
             return False
-        if phrase in ("cancel", "cancel scan", "cancel plan", "never mind", "forget it", "no"):
-            self.clear()
-            self.panel.say("Plan cancelled. No scan started.")
+        if self.draft and request in ("trial", "tiny", "test", "small"):
+            self.trial()
             return True
-        if (re.search(r"\b(?:edge|boundary|status|stop|focus|training|train|move|folders?|list|check|inspect)\b", phrase)
-                or phrase.startswith(("what ", "why ", "how ", "did ", "show "))):
-            self.clear()
+        if request is None and (field_request(text) or navigation(text, bool(self.scan.scan_counts))
+                                or (phrase not in ("slower", "slow down", "slow down a bit", "a little slower")
+                                    and local_motion(text))):
             return False
-        if phrase in ("edit", "change folder", "edit plan", "change settings"):
-            self.edit_dialog()
-        else:
-            self.prepare(phrase)
+        if request is None and re.search(
+                r"\b(?:status|stop|focus|training|train|move|folders?|list|check|inspect|connect|diagnostics|"
+                r"found|alerts|load|test view|return to|missed|tell me|debug|take a look)\b", phrase):
+            # Side questions and unrelated controls don't consume the draft.
+            return False
+        if phrase in ("start over", "new scan", "new plan"):
+            self.clear()
+            self.prepare()
+            return True
+        if request is None and phrase.startswith(("what ", "why ", "how ", "did ", "show ", "explain ")):
+            if not self.panel.model_ready():
+                return False
+            self.panel.history.append({"user": text})
+            self.panel.ask()
+            return True
+        return self.edit_message(phrase if request is None else request, text)
+
+    def edit_message(self, command, text):
+        base = self.draft or QuickScan()
+        try:
+            updated = local_edit(base, command) or base.edit(command)
+        except ValueError as exc:
+            if isinstance(exc, UnknownEdit) and self.panel.model_ready():
+                self.panel.history.append({"user": text})
+                self.panel.ask()
+            else:
+                self.panel.say(str(exc) + (" Say “review plan” to resume." if self.draft else ""))
+            return True
+        self.prepare(updated=updated)
         return True
 
-    def prepare(self, request=""):
+    def prepare(self, *, updated=None, grid=None):
         self.panel.dismiss()
         if self.scan.worker or self.panel.travel.active:
             self.clear()
@@ -282,27 +382,37 @@ class ScanConversation:
             return
         self.until = monotonic() + 180
         self.operation = self.preview = self.token = None
-        if not self.draft:
-            self.draft = QuickScan()
         try:
-            updated = self.draft.edit(request)
-            if self.draft.trial_only and not updated.trial_only:
-                self.full_grid = None
-            self.draft = updated
-            self.preview, name = self.draft.detector(self.window.A_Eye_Tab.pipeline)
-        except ValueError as exc:
-            self.panel.say(str(exc))
+            candidate = validate_plan(updated or self.draft or QuickScan())
+            mapped = candidate.mode == "base"
+            corner = self.panel.axes.corner() if mapped else ""
+            if mapped and candidate.corner and not corner:
+                self.panel.say("This plan began at the " + candidate.corner +
+                               ". Return to the scan start or find the corner again. Say “new plan” to start here.")
+                return
+            candidate = replace(candidate, axes=self.panel.axes.active() if mapped else None,
+                                corner=corner, enhanced=bool(corner and candidate.enhanced))
+            preview, name = candidate.detector(self.window.A_Eye_Tab.pipeline)
+        except (ValueError, OSError) as exc:
+            self.panel.say(str(exc) if isinstance(exc, ValueError) else "Could not read that detector.")
             return
-        except OSError:
-            self.panel.say("Could not read that detector. Choose a different model.")
-            return
-        if self.draft.smart and (self.draft.dx > 200 or self.draft.dy > 100
-                                 or (200//self.draft.dx+1)*(100//self.draft.dy+1) > 10000):
-            self.panel.say("That pitch does not fit the smart travel limits. Try “10 steps” or use Regular.")
-            return
+        if self.draft and candidate != self.draft:
+            self.past.append((self.draft, self.full_grid))
+            self.future.clear()
+        if grid is not None or not candidate.trial_only:
+            self.full_grid = grid
+        self.draft, self.preview = candidate, preview
         if self.preview is None:
             self.operation, button = "load", "Choose a detector…"
             self.panel.say(name)
+            if not self.draft.material:
+                self.panel.suggest("Graphene", "hBN", "Photos only")
+            elif not self.draft.kind and self.draft.material == "Graphene":
+                self.panel.suggest("Monolayer", "Few-layer", "Gate")
+            elif not self.draft.kind and self.draft.material == "hBN":
+                self.panel.suggest("Thin", "Gate")
+            else:
+                self.panel.suggest(*(["Undo"] if self.past else []), "Photos only")
         else:
             self.name = name
             ready = self.scan._controller_ready()
@@ -336,9 +446,8 @@ class ScanConversation:
         if d.trial_only:
             self.prepare()
             return
-        self.full_grid = d.nx, d.ny
-        self.draft = replace(d, trial_only=True, nx=min(2, d.nx), ny=min(2, d.ny))
-        self.prepare()
+        self.prepare(updated=replace(d, trial_only=True, nx=min(2, d.nx), ny=min(2, d.ny)),
+                     grid=(d.nx, d.ny))
 
     def completed(self):
         report = self.scan.trial_report
@@ -347,17 +456,24 @@ class ScanConversation:
             return
         _, draft, grid, _ = self.previous
         note = advice(report, self.scan.scan_counts)
-        if draft.mode == "base":
+        if draft.corner and not self.panel.axes.corner():
+            note += " Return to the scan start and verify the corner before the full scan."
+        elif draft.mode == "base":
             note += " Say “full scan” to preview smart zigzag from here. Reposition first if needed."
         elif grid:
             note += f" Say “full scan” to review {grid[0]} × {grid[1]} from the current position."
         else:
             note += " Say “retry” or change a setting, for example “15 steps”."
         self.panel.line("Trial review", note)
+        if not self.panel.pending and draft.corner and not self.panel.axes.corner():
+            self.panel.suggest("To scan start", "Find a corner")
+        elif not self.panel.pending:
+            options = ["Try suggestion"] if report["suggested_steps"] else []
+            self.panel.suggest(*options, "Retry", "Full scan")
 
     def context(self):
         mc = self.scan.mc()
-        return (getattr(mc, "connection_id", None), self.panel.detector_key(),
+        return (getattr(mc, "connection_id", None), self.panel.detector_key(), self.panel.axes.active(),
                 self.panel.travel.view_key(), mc.get_z() if mc and mc.is_position_valid() else None)
 
     def follow_up(self, phrase):
@@ -386,6 +502,9 @@ class ScanConversation:
                 self.panel.say("No reliable automatic pitch change for this trial. Review the view first.")
                 return True
             draft = replace(draft, dx=steps.get("X", draft.dx), dy=steps.get("Y", draft.dy))
+        if draft.corner and not self.panel.axes.corner():
+            self.panel.say("Return to the scan start or find the corner again before reusing this plan.")
+            return True
         if full and draft.mode == "base":
             draft = replace(draft, trial_only=False, sy=draft.sx, zigzag=True)
         elif full and grid:
@@ -395,7 +514,11 @@ class ScanConversation:
             return True
         self.full_grid = grid if not full else None
         self.draft = replace(draft, destination=draft.destination.parent / new_destination().name)
-        self.prepare("" if full or suggestion or retry else phrase)
+        self.until = monotonic() + 180
+        if full or suggestion or retry:
+            self.prepare()
+        else:
+            self.edit_message(phrase, phrase)
         return True
 
     def edit_dialog(self):
@@ -403,15 +526,16 @@ class ScanConversation:
             self.panel.say("Choose a target first.")
             return
         self.panel.dismiss()
+        updated = None
         dialog = ScanPlan(self.panel, self.scan, self.draft, self.name)
         try:
             if dialog.exec_():
                 nx, dx, sx, ny, dy, sy = [control.value() for _, control in dialog.fields]
-                self.draft = replace(self.draft, nx=nx, dx=dx, sx=sx, ny=ny, dy=dy, sy=sy,
+                updated = replace(self.draft, nx=nx, dx=dx, sx=sx, ny=ny, dy=dy, sy=sy,
                                      zigzag=dialog.zigzag.isChecked(), destination=Path(dialog.destination))
         finally:
             dialog.deleteLater()
-        self.prepare()
+        self.prepare(updated=updated)
 
     def accept(self, key):
         panel = self.panel
@@ -439,7 +563,7 @@ class ScanConversation:
             return
         draft, detector = self.draft, self.preview
         if draft.smart:
-            result = self.scan.smart_scan("base", draft=draft, detector=detector,
+            result = self.scan.smart_scan(draft.boundary, draft=draft, detector=detector,
                                           still_valid=lambda: self.token is not None and
                                           self.token == self.current_key() and panel.isVisible())
             panel.say(result)

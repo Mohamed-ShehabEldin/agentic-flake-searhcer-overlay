@@ -1,0 +1,158 @@
+"""Local stage calibration and camera-guided corner finding in view coordinates."""
+from dataclasses import asdict, dataclass
+import json
+import os
+from tempfile import NamedTemporaryFile
+
+import cv2
+import numpy as np
+from serial.tools import list_ports
+from .library import library_root
+
+DIRECTIONS = ("left", "right", "up", "down")
+CORNERS = ("top left", "top right", "bottom left", "bottom right")
+VECTOR = {"right": (1, 0), "left": (-1, 0), "up": (0, 1), "down": (0, -1)}
+
+
+@dataclass(frozen=True)
+class Axes:
+    """The sides from which new material enters on raw positive X and Y."""
+    x: str
+    y: str
+
+    def __post_init__(self):
+        if (self.x not in DIRECTIONS or self.y not in DIRECTIONS
+                or bool(VECTOR[self.x][0]) == bool(VECTOR[self.y][0])):
+            raise ValueError("The two axes must be perpendicular. Check both motors again.")
+
+    def command(self, axis, count):
+        index = ("X", "Y").index(axis)
+        for raw, side in (("X", self.x), ("Y", self.y)):
+            sign = VECTOR[side][index]
+            if sign:
+                return raw, sign * count
+
+    def logical(self, x, y):
+        return tuple(x*a + y*b for a, b in zip(VECTOR[self.x], VECTOR[self.y]))
+
+    def describe(self):
+        return f"+X reveals {self.x}, +Y reveals {self.y}"
+
+    def travel(self, dx, dy):
+        def label(axis, count):
+            raw, n = self.command(axis, count)
+            return f"{raw} {n:+}"
+        return f"{label('X', dx)} then {label('Y', dy)}"
+
+
+def route_description(corner, axes, dx, dy):
+    across = "right" if dx > 0 else "left"
+    next_row = "up" if dy > 0 else "down"
+    start = corner.capitalize() if corner else "From here"
+    return f"{start} · {across} first, step {next_row}, then reverse. Motors {axes.travel(dx, dy)}."
+
+
+def device_key(mc):
+    try:
+        for port in list_ports.comports():
+            if port.device == mc.com_port and port.serial_number:
+                return f"usb:{port.vid}:{port.pid}:{port.serial_number}"
+    except (AttributeError, OSError):
+        pass
+    return "port:" + str(mc.com_port)
+
+
+def profiles():
+    path = library_root() / "stage-directions.json"
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("devices"), dict):
+        raise ValueError("Unrecognised direction file.")
+    return data["devices"]
+
+
+def saved_mapping(device):
+    try:
+        data = profiles().get(device)
+        return Axes(**data) if isinstance(data, dict) else None
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+def save_mapping(device, axes):
+    devices = profiles()
+    devices[device] = asdict(axes)
+    root = library_root()
+    root.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", dir=root, delete=False, encoding="utf-8") as f:
+        json.dump({"version": 1, "devices": devices}, f, indent=2)
+    os.replace(f.name, root / "stage-directions.json")
+
+
+def edge_distance(mask, side):
+    """Median boundary depth from that side, or None without sustained substrate."""
+    if side in ("left", "right"):
+        mask = mask.T
+    if side in ("down", "right"):
+        mask = mask[::-1]
+    # Use columns containing a substantial run of chip. Reject dark speckles.
+    solid = cv2.morphologyEx(np.ascontiguousarray(mask), cv2.MORPH_OPEN, np.ones((6, 3), np.uint8))
+    valid = solid.mean(axis=0) >= .22
+    if valid.mean() < .25:
+        return None
+    depths = np.argmax(solid[:, valid], axis=0) / len(solid)
+    if np.percentile(depths, 75)-np.percentile(depths, 25) > .2:
+        return None
+    return float(np.median(depths))
+
+
+class CornerSearch:
+    """Inspect a fresh frame before each bounded single-axis movement."""
+    def __init__(self, plan, axes, corner):
+        if corner not in CORNERS or not isinstance(axes, Axes):
+            raise ValueError("Choose a corner and verify both axes.")
+        self.plan = plan.validate()
+        self.axes, self.corner = axes, corner
+        self.vertical = "up" if corner.startswith("top") else "down"
+        self.side = corner.split()[1]
+        self.previous = None
+        self.visits = {"X": 0, "Y": 0}
+
+    def observe(self, rgb):
+        mask = self.plan.mask(rgb)
+        if mask.mean() < .08:
+            raise ValueError("Chip lost. Reposition and sample bare chip again.")
+        if self.previous is not None and np.array_equal(rgb, self.previous):
+            raise ValueError("Identical views. Verify the camera and motor response.")
+        self.previous = rgb.copy()
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+        if count < 2:
+            raise ValueError("No connected chip surface.")
+        largest = 1 + int(stats[1:, -1].argmax())
+        if stats[largest, -1] < .85 * mask.sum():
+            raise ValueError("Several surfaces visible. Isolate one chip.")
+        surface = (labels == largest).astype(np.uint8)
+        for axis, side in (("Y", self.vertical), ("X", self.side)):
+            depth = edge_distance(surface, side)
+            if depth is None or depth > .65:
+                raise ValueError("Unclear chip outline. Review the current view.")
+            if depth >= .08:
+                continue
+            if self.visits[axis] >= 20:
+                raise ValueError(f"{side.capitalize()} search limit reached.")
+            self.visits[axis] += 1
+            sign = 1 if side in ("up", "right") else -1
+            return self.axes.command(axis, sign*5)
+        return None
+
+    def run(self, worker):
+        for index in range(41):
+            worker.halt.wait(.5)
+            worker.guard()
+            move = self.observe(worker.read_frame())
+            if move is None:
+                return f"Both edges visible at the {self.corner}. Check the image before scanning."
+            worker.progress.emit(f"Finding {self.corner} · move {index+1} of 40")
+            worker.move(*move)
+        raise ValueError("Corner search limit reached.")

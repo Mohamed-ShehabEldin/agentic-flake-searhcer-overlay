@@ -3,6 +3,7 @@ from collections import deque
 from html import escape
 from pathlib import Path
 import sys
+import re
 from time import monotonic
 
 import cv2
@@ -23,8 +24,9 @@ from .agent_voice import Voice
 from .travel_controls import Supervisor
 from .lab_guide import LabGuide
 from .quick_scan import ScanConversation
+from .axis_guide import AxisGuide
 from .scan_alerts import MODES, ScanAlerts, alert_request
-from .scan_memory import VoiceReturns, normalize, navigation, smart_request, return_target
+from .scan_memory import VoiceReturns, number_of, normalize, navigation, smart_request, return_target
 
 from .voice_controls import voice_button
 from .provider_controls import API, CHATGPT, OFFLINE, OLLAMA, PROVIDERS, ProviderControls
@@ -101,9 +103,23 @@ class AgentTab(ProviderControls, QWidget):
         self.log.document().setMaximumBlockCount(350)
         self.log.setStyleSheet("QTextBrowser {background:white; border:1px solid #e0e6ee; border-radius:12px; padding:9px; color:#203442}")
         self.layout_box.addWidget(self.log, 1)
+        self.options = ()
+        self.question_key = None
+        self.option_bar = QWidget()
+        options = QHBoxLayout(self.option_bar)
+        options.setContentsMargins(0, 0, 0, 0)
+        options.setSpacing(4)
+        self.option_buttons = []
+        for index in range(4):
+            button = QPushButton()
+            button.clicked.connect(lambda checked=False, i=index: self.choose_option(i))
+            self.option_buttons.append(button)
+            options.addWidget(button, 1)
+        self.layout_box.addWidget(self.option_bar)
         self.apply = QPushButton()
         self.apply.clicked.connect(self.accept)
         self.apply.setObjectName("agentApply")
+        self.axes = AxisGuide(self)
         self.scan_chat = ScanConversation(self)
         self.edit_scan = QPushButton("Edit…")
         self.edit_scan.setToolTip("Edit grid, steps, speeds and save folder")
@@ -137,6 +153,9 @@ class AgentTab(ProviderControls, QWidget):
             local.setCheckable(True)
             local.toggled.connect(self.local_speech)
         menu.addSeparator()
+        setup = menu.addMenu("Motor directions and corners")
+        for label in ("Check motor directions", "Retest motors", "Find a corner", "Which way will the zigzag start?"):
+            setup.addAction(label, lambda checked=False, text=label: self.axis_shortcut(text))
         for title, names in (
             ("Scan", ("smart_base", "smart_edge", "scan", "status", "origin", "slower")),
             ("Stage", ("connect", "left", "right", "up", "down", "repeat", "reverse", "continue")),
@@ -227,6 +246,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def resizeEvent(self, event):
         self.hint.setVisible(bool(self.hint.text()) and self.height() > 360)
+        self.option_bar.setVisible(bool(self.options) and self.height() > 390)
         super().resizeEvent(event)
 
     def showEvent(self, event):
@@ -236,6 +256,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def hideEvent(self, event):
         self.cancel_followup()
+        self.suggest()
         self.returns.clear()
         self.travel.stop()
         self.timer.stop()
@@ -261,6 +282,8 @@ class AgentTab(ProviderControls, QWidget):
         else:
             text = "Stage ready" if scan._controller_ready() else "Stage offline"
         self.live.setText(text)
+        if self.options and monotonic() >= self.options_until:
+            self.suggest()
         if self.pending and (monotonic() > self.pending[2] or self.pending[1] != state_key(self.host)):
             self.dismiss()
 
@@ -455,7 +478,8 @@ class AgentTab(ProviderControls, QWidget):
 
     def cancel_followup(self):
         self.scan_chat.clear()
-        if self.pending and self.pending[0] == "scan":
+        self.axes.cancel()
+        if self.pending and self.pending[0] in ("axis_setup", "scan"):
             self.dismiss()
         self.awaiting_direction = None
         self.check_timer.stop()
@@ -482,7 +506,68 @@ class AgentTab(ProviderControls, QWidget):
         self.dismiss()
         self.line("App", message)
 
+    def model_ready(self):
+        provider = self.provider.currentIndex()
+        return bool((provider == CHATGPT and self.transport.signed_in)
+                    or (provider == OLLAMA and self.model.currentText())
+                    or (provider in API and self.api_key and self.model.currentText()))
+
+    def suggest(self, *options):
+        """These shortcuts send ordinary chat text and can never click Apply."""
+        self.options = tuple(options[:4])
+        self.options_until = monotonic() + 180
+        for index, button in enumerate(self.option_buttons):
+            button.setVisible(index < len(self.options))
+            if index < len(self.options):
+                button.setText(self.options[index])
+                button.setToolTip(f"Say “{self.options[index]}” or “option {index+1}”")
+        self.option_bar.setVisible(bool(self.options) and self.height() > 390)
+
+    def choose_option(self, index):
+        if index >= len(self.options) or self.transport.job or monotonic() >= self.options_until:
+            self.suggest()
+            return
+        if self.entry.text().strip():
+            self.line("App", "Finish your message first or clear it to choose an option.")
+            return
+        self.entry.setText(self.options[index])
+        self.send()
+
+    def resolve_choice(self, message):
+        phrase = normalize(message)
+        if self.options and monotonic() < self.options_until:
+            choice = re.fullmatch(r"(?:(?:use|choose|pick) )?(?:the )?(?:option |number )?(\w+)(?: one| option)?", phrase)
+            index = number_of(choice[1]) if choice else None
+            if self.host.autoscan_tab.scan_counts and "option" not in phrase and not self.scan_chat.draft:
+                return message
+            if index and 1 <= index <= len(self.options):
+                return self.options[index-1]
+        return message
+
+    def approve_in_chat(self, text):
+        if not self.pending:
+            return False
+        action = self.pending[0]
+        phrase = normalize(text)
+        yes = phrase in ("yes", "yes please", "ok", "okay", "go ahead", "do it", "sounds good")
+        if phrase in ("cancel", "cancel that", "no thanks", "never mind"):
+            self.dismiss()
+            self.scan_chat.clear()
+            self.lab.reset()
+            self.axes.cancel()
+            self.say("Cancelled.")
+            return True
+        safe = (action in STARTERS or action in MODES or action in ("inspect", "focus", "diagnose"))
+        if safe and (yes or (action in STARTERS and phrase in ("load it", "load that model", "use that model"))):
+            self.accept()
+            return True
+        if yes and (action != "scan" or self.scan_chat.draft is None):
+            self.say("Use the on-screen button to review this action. Nothing has started.")
+            return True
+        return False
+
     def dismiss(self):
+        self.suggest()
         self.edit_scan.hide()
         self.trial_btn.hide()
         self.pending = None
@@ -527,6 +612,11 @@ class AgentTab(ProviderControls, QWidget):
             return True
         return False
 
+    def axis_shortcut(self, text):
+        self.dismiss()
+        self.line("You", text)
+        self.axes.handle(text)
+
     def shortcut(self, action):
         self.scan_chat.clear()
         self.request_key = state_key(self.host)
@@ -554,11 +644,34 @@ class AgentTab(ProviderControls, QWidget):
             return
         if not text:
             return
-        self.dismiss()
         self.entry.clear()
         self.line("You", text)
+        text = self.resolve_choice(text)
+        if (self.pending and self.pending[0] == "load" and self.pending[2] > monotonic()
+                and self.pending[1] == state_key(self.host)):
+            picked = self.lab.choose_number(text)
+            if picked:
+                self.request_key = state_key(self.host)
+                if self.scan_chat.draft and picked.action in STARTERS:
+                    self.scan_chat.prepare(updated=self.scan_chat.draft.edit(
+                        STARTERS[picked.action].replace(" · ", " ")))
+                else:
+                    self.receive(picked, private=True)
+                return
+        if (self.pending and self.pending[0] == "axis_setup" and self.axes.proposal
+                and normalize(text) in {"save": ("yes", "save directions", "save it"),
+                                        "reuse": ("yes", "use saved directions", "use saved mapping")}
+                .get(self.axes.proposal[0], ())):
+            self.accept()
+            return
+        if self.approve_in_chat(text):
+            return
+        self.dismiss()
         self.request_key = state_key(self.host)
         data = snapshot(self.host)
+        self.axes.proposal = None
+        if self.axes.handle(text):
+            return
         shortcut = self.lab.alias(text)
         if shortcut:
             self.say(shortcut.text)
@@ -566,6 +679,15 @@ class AgentTab(ProviderControls, QWidget):
         phrase = normalize(text)
         if phrase in ("diagnostics", "what went wrong", "debug status", "check the system"):
             self.say(self.diagnostics(data))
+            return
+        if self.awaiting_direction and self.awaiting_direction[0] == self.request_key and monotonic() < self.awaiting_direction[1]:
+            answer = field_request(text, True)
+            if answer and answer.action in CHECK_JOGS:
+                self.awaiting_direction = None
+                self.receive(answer)
+                return
+        if phrase in ("check again", "test again", "recheck") and self.last_check:
+            self.receive(Reply("Check the current view again locally?", "inspect"))
             return
         if self.scan_chat.handle(text):
             return
@@ -631,6 +753,14 @@ class AgentTab(ProviderControls, QWidget):
         data = snapshot(self.host)
         if self.last_check and self.last_check[0] == self.view_key():
             data["local_detector_test"] = self.last_check[1]
+        self.question_key = self.scan_chat.current_key()
+        draft = self.scan_chat.public_state()
+        if draft:
+            data["scan_draft"] = draft
+        data["alerts"] = self.alerts.mode or "off"
+        if self.axes.active():
+            data["view_directions"] = self.axes.active().describe()
+            data["verified_corner"] = self.axes.corner() or None
         query = prompt(self.history, data)
         self.busy(True)
         if self.provider.currentIndex() == CHATGPT and self.transport.signed_in:
@@ -657,6 +787,28 @@ class AgentTab(ProviderControls, QWidget):
         scan = self.host.autoscan_tab
         text = reply.text
         from .agent import TRIAL_REQUESTS
+        if action in ("calibrate_axes", "retest_axes", "scan_direction") or action.startswith("corner_"):
+            if self.request_key != state_key(self.host):
+                self.say("Setup changed. Ask again.")
+            elif action == "scan_direction":
+                self.say(self.axes.direction())
+            else:
+                corner = action[7:].replace("_", " ") if action.startswith("corner_") else None
+                self.axes.begin(corner, force=action == "retest_axes")
+            return
+        if action in ("edit_scan", "preview_trial", "undo_scan", "redo_scan"):
+            if (self.request_key != state_key(self.host) or self.question_key != self.scan_chat.current_key()
+                    or (self.scan_chat.draft and not self.scan_chat.public_state())):
+                self.say("The plan or setup changed. Ask for a fresh review.")
+                return
+            self.question_key = None
+            if action == "edit_scan":
+                self.scan_chat.revise(reply.edits)
+            elif action == "preview_trial":
+                self.scan_chat.trial()
+            else:
+                self.scan_chat.undo(action == "redo_scan")
+            return
         if action in TRIAL_REQUESTS:
             if (self.request_key != state_key(self.host)
                     or not self.scan_chat.follow_up(TRIAL_REQUESTS[action])):
@@ -727,6 +879,8 @@ class AgentTab(ProviderControls, QWidget):
                 text += " Say confirm return to move."
             elif action in STARTERS:
                 text += " " + LABELS[action] + "? Say load that model to accept."
+            elif action in ("inspect", "diagnose", "focus") or action in MODES:
+                text += " Say yes to confirm."
             else:
                 text += " Check the proposed action on screen."
         if self.hands_free.isChecked() and self.voice.listener and not self.dictating:
@@ -734,6 +888,17 @@ class AgentTab(ProviderControls, QWidget):
             self.reset_mic()
         self.say(text, "Guide" if self.provider.currentIndex() == OFFLINE else "Assistant")
         if action not in LABELS:
+            if action == "ask_direction":
+                self.suggest("Left", "Right", "Up", "Down")
+            elif self.scan_chat.draft:
+                self.suggest("Review plan", *(["Undo"] if self.scan_chat.past else []))
+            elif self.lab.material and self.lab.kind and "objective" in text.lower():
+                self.suggest(*re.findall(r"\d+×", text))
+            elif self.lab.material and not self.lab.kind:
+                if self.lab.material == "Graphene":
+                    self.suggest("Monolayer", "Few-layer", "Gate")
+                elif self.lab.material == "hBN":
+                    self.suggest("Thin", "Gate")
             return
         if self.request_key != state_key(self.host):
             self.line("App", "The scan or stage changed. Ask again.")
@@ -751,6 +916,10 @@ class AgentTab(ProviderControls, QWidget):
         if not proposal or proposal[2] < monotonic():
             if spoken:
                 self.say("Return expired. Ask again.")
+            return
+        if proposal[0] == "axis_setup":
+            if not spoken:
+                self.axes.accept(proposal[1])
             return
         if proposal[0] == "scan" and self.scan_chat.draft:
             if not spoken:
@@ -779,11 +948,15 @@ class AgentTab(ProviderControls, QWidget):
             self.reset_mic()
         if result:
             self.say(result)
-        if proposal[0] in STARTERS or proposal[0] in ("load", "second"):
+        if proposal[0] in STARTERS or proposal[0] in ("load", "second", "local_pick"):
             pipeline = self.host.A_Eye_Tab.pipeline
             path = pipeline.second_path if proposal[0] == "second" else pipeline.active_path
             if path:
                 self.log.folder(Path(path).parent, "Active detector folder")
+                if self.scan_chat.draft and proposal[0] == "local_pick" and path == self.lab.selected:
+                    self.scan_chat.prepare(updated=self.scan_chat.draft.edit("current model"))
+                elif not self.scan_chat.draft:
+                    self.suggest("Check view", "Start scan", "List models")
         elif proposal[0] in ("colour", "neural", "review"):
             self.log.folder(library_root(), "Training reviews")
             self.log.folder(library_root() / "models", "Trained detectors")
@@ -922,6 +1095,8 @@ class AgentTab(ProviderControls, QWidget):
             message += " Green is A, magenta is B, yellow is both."
         self.announce(message)
         self.log.picture(image, "Local detector")
+        if not self.pending and not self.transport.job:
+            self.suggest("Check again", "Missed flake", "Review plan" if self.scan_chat.draft else "Start scan")
 
     def inspection_failed(self, message):
         if self.valid_result():

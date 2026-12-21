@@ -19,6 +19,7 @@ LABELS = {
     "diagnose": "Recheck missed flake locally", "connect": "Find and check stage port…", "scan": "Regular grid setup…",
     "vision": "Preview image for AI…", "inspect": "Check view locally",
     "colour": "Choose colour training photos…", "neural": "Choose neural training photos…",
+    "local_pick": "Load selected local detector",
     "review": "Resume training review…", "load": "Choose primary model…",
     "second": "Choose second model…", "stop": "Request stop",
     "path": "Preview stage path…", "continue": "Continue movement…",
@@ -174,11 +175,12 @@ class ScanPlan(QDialog):
     def update_travel(self):
         nx, dx, _, ny, dy, _ = [c.value() for _, c in self.fields]
         if self.draft and self.draft.mode == "base":
-            dy = -dy
+            dx = -dx if self.draft.step_x < 0 else dx
+            dy = -dy if self.draft.step_y < 0 else dy
             if self.draft.smart:
-                self.travel.setText(f"Smart zigzag · X +{dx}, Y {dy} steps · Shared speed")
+                self.travel.setText(f"Smart zigzag · X {dx:+}, Y {dy} steps · Shared speed")
                 return
-        self.travel.setText(f"{nx*ny} positions · Planned travel from start X 0…+{(nx-1)*dx}, Y 0…{(ny-1)*dy:+} steps")
+        self.travel.setText(f"{nx*ny} positions · Planned travel from start X 0…{(nx-1)*dx:+}, Y 0…{(ny-1)*dy:+} steps")
 
     def run_scan(self):
         if not self.destination:
@@ -284,7 +286,11 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False):
         return panel.recheck()
     if action in ("inspect", "vision"):
         return panel.capture(action == "vision")
-    if action in STARTERS:
+    if action == "local_pick":
+        path = panel.lab.selected
+        if path is None or path not in model_files():
+            return "The model list changed. Ask for the list again."
+    elif action in STARTERS:
         path = starter_path(action)
     else:
         entries = list(catalog(model_files()))
