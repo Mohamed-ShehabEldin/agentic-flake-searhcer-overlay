@@ -11,6 +11,8 @@ from .agent import CHECK_JOGS, JOGS, STARTERS, starter_path
 from .library import catalog, display_name, model_files
 
 LABELS = {
+    "alerts_voice": "Enable voice and chat alerts", "alerts_chat": "Enable chat alerts",
+    "alerts_off": "Turn off flake alerts",
     "visit": "Review return to candidate…", "origin": "Review return to scan start…",
     "smart_edge": "Smart scan by edge…", "smart_base": "Smart scan by full frame…",
     "seek_edge": "Find chip edge…", "seek_base": "Find a full base frame…",

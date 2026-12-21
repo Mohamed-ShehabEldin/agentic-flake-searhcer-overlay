@@ -196,6 +196,119 @@ class ConversationTests(unittest.TestCase):
         self.send("Did you find any flakes in this row?")
         self.assertIn("No detector was active", self.p.log.toPlainText())
 
+    def test_common_commands_work_for_all_providers_without_remote_calls(self):
+        from flake_searcher.provider_controls import PROVIDERS
+        p = self.p
+        self.send("graphene gate 5x")
+        p.accept()
+        with patch.object(p, "account_action"), patch.object(p, "ask") as remote, \
+             patch.object(p.voice, "speak", return_value=True) as speak:
+            for index, name in enumerate(PROVIDERS):
+                with self.subTest(provider=name):
+                    p.provider.setCurrentIndex(index)
+                    self.send("Can you check the current window?")
+                    self.assertEqual(p.pending[0], "inspect")
+                    self.send("move and check")
+                    self.send("right")
+                    self.assertEqual(p.pending[0], "check_right")
+                    self.send("Can you check for the end of the row?")
+                    self.assertEqual(p.pending[0], "seek_edge")
+                    self.send("a smart scan please")
+                    self.assertEqual(p.pending[0], "smart_edge")
+                    p.heard("Tell me out loud when you find a flake")
+                    self.assertEqual(p.alerts.mode, "alerts_voice")
+                    self.assertTrue(p.alert_button.isVisible())
+                    self.assertFalse(p.hands_free.isChecked())
+                    self.send("stop alerts")
+                    self.assertFalse(p.alerts.mode)
+                    self.send("Did you find any extra flakes?")
+                    self.send("show folders")
+                    self.assertTrue(p.log.folders)
+            remote.assert_not_called()
+            self.assertEqual(speak.call_count, len(PROVIDERS))
+            self.assertEqual(self.mc.get_x(), 0)
+
+    def test_alerts_group_hits_wait_for_listener_and_expire(self):
+        p = self.p
+        self.send("graphene gate 5x")
+        p.accept()
+        with patch.object(p.voice, "speak", return_value=True) as speak, \
+             patch.object(p, "ask") as remote:
+            self.send("Update me when you find a flake")
+            self.assertEqual(p.alerts.number, self.scan.scan_number+1)
+            self.scan.scan_number += 1
+            counts = dict(state="running", detectors=1, candidate_regions=0, candidate_frames=0,
+                          errors=0, positions=0, total=12)
+            self.scan.scan_counts = counts
+            p.alerts.poll()
+            self.assertNotIn("Flake alert\n", p.log.toPlainText())
+            self.window.tab_widget.setCurrentWidget(self.scan)
+            counts.update(candidate_regions=2, candidate_frames=1, positions=1)
+            self.scan.latest_match = (1, 1, np.zeros((80, 120, 3), np.uint8), 2, 130)
+            p.alerts.poll()
+            self.assertIn("2 new candidates", speak.call_args.args[0])
+            self.assertEqual(len(p.log.images), 1)
+            counts.update(candidate_regions=5, candidate_frames=2, positions=2)
+            p.alerts.poll()
+            self.assertEqual(len(p.log.images), 1)
+            p.alerts.next_update = 0
+            with patch.object(p.voice, "listener", object()):
+                p.alerts.poll()
+                self.assertIn("3 new candidates", p.alerts.pending)
+            p.alerts.poll()
+            self.assertIn("3 new candidates", speak.call_args.args[0])
+            counts["state"] = "finished"
+            self.scan.scan_completed.emit()
+            self.assertIn("5 candidate regions", speak.call_args.args[0])
+            self.assertFalse(p.alerts.mode or p.alerts.timer.isActive())
+            self.assertEqual(len(p.log.images), 2)
+            remote.assert_not_called()
+
+    def test_silent_alerts_while_provider_busy_and_stop_is_independent(self):
+        from PyQt5.QtCore import QProcess
+        p = self.p
+        self.send("graphene gate 5x")
+        p.accept()
+        with TemporaryDirectory() as folder, patch.object(p.voice, "speak") as voice, \
+             patch("flake_searcher.autoscan_tab.SETTLE_S", .15), \
+             patch.object(self.window.image_frame_manager, "get_screenshot",
+                          return_value=np.zeros((64, 80, 3), np.uint8)), \
+             patch.object(self.window.A_Eye_Tab.pipeline, "test",
+                          return_value=(None, None, dict(filtered=60, regions=1))):
+            plan = ScanPlan(p, self.scan)
+            plan.destination = folder
+            plan.fields[0][1].setValue(12)
+            plan.run_scan()
+            job = QProcess(p.transport)
+            p.transport.job = job
+            p.heard("Notify me in chat whenever you find a flake")
+            self.assertEqual(p.alerts.mode, "alerts_chat")
+            self.wait(lambda: "Flake alert" in p.log.toPlainText())
+            self.assertIs(p.transport.job, job)
+            self.send("Stop alerts")
+            self.assertFalse(p.alerts.mode)
+            self.assertEqual(self.scan.scan_counts["state"], "running")
+            p.heard("stop")
+            self.wait(lambda: self.scan.worker is None)
+            self.assertEqual(self.scan.scan_counts["state"], "stopped")
+            voice.assert_not_called()
+
+    def test_remote_alerts_are_proposals_and_speech_falls_back_to_chat(self):
+        from flake_searcher.scan_alerts import alert_request
+        self.assertIsNone(alert_request("Tell me if this is a flake"))
+        self.assertIsNone(alert_request("Don't tell me when you find flakes"))
+        self.assertIsNone(alert_request("When I say alerts you stop"))
+        p = self.p
+        p.request_key = state_key(self.window)
+        p.receive(parse_reply('{"reply":"Alert me?","action":"alerts_voice"}'))
+        self.assertIsNone(p.alerts.mode)
+        with patch.object(p.voice, "speak", return_value=False):
+            p.accept()
+        self.assertEqual(p.alerts.mode, "alerts_chat")
+        self.assertIn("Speech is unavailable", p.log.toPlainText())
+        p.clear_chat()
+        self.assertFalse(p.alerts.mode or p.alerts.timer.isActive())
+
     def test_stop_count_second_third_origin(self):
         self.mc.move_x(13, speed=.1)
         self.send("graphene gate 5x")

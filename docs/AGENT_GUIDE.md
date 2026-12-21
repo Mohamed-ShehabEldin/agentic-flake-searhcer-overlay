@@ -31,6 +31,29 @@ Chat previews stay in memory. The latest 12 can be enlarged. Clear chat
 removes these links and previews. Detector images and folder paths stay
 local unless you separately share an image or type a path into a message.
 
+## Get flake alerts
+
+Load a detector and say “Tell me out loud when you find a flake” or
+“Notify me in chat whenever you find a flake”. You can also use
+**Agent → Actions → Flake alerts**. Voice and chat gives a short spoken
+test, then reads out detections even if you switch to the Scan tab. It
+doesn't turn on the microphone. Choose **Chat only** for silent alerts.
+
+Alerts cover the current scan from now on, or the next scan if idle. They
+end with that scan. The app groups rapid matches over four seconds, posts
+the latest marked view and links the scan folder. Speech waits for the
+microphone or current utterance to finish. For listening only, leave
+hands-free conversation off. A missing voice engine falls back to chat.
+
+Say “Stop alerts” or click the alerts button to silence updates while
+scanning continues. **Stop** alone requests a motion stop. Keep the scan
+supervised and the microscope view clear. Keep the physical disconnect
+accessible. Speech and visual detection can miss events.
+
+All provider choices share these local commands. A connected assistant can
+propose the same actions for other wording. Review proposals on screen.
+Alert images stay local and generating alerts needs no provider request.
+
 ## Return to a detection
 
 1. After a scan finishes or stops, ask “How many flakes were found?”

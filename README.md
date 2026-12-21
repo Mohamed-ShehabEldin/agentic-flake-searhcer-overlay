@@ -29,6 +29,8 @@ open **Agent → Offline models** for local chat setup or **Actions** for shortc
 Hover over the microphone or waveform to see what each does.
 [Check a view, move and check, or ask about a row](docs/AGENT_GUIDE.md#check-and-move-from-agent)
 to see marked images and local folder links directly in Agent.
+For [spoken or silent flake alerts](docs/AGENT_GUIDE.md#get-flake-alerts), say
+“Tell me when you find a flake” or use **Actions → Flake alerts**.
 
 ## Try Agent
 

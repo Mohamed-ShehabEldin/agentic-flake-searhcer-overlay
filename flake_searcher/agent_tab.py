@@ -22,6 +22,7 @@ from .agent_transport import Transport
 from .agent_voice import Voice
 from .travel_controls import Supervisor
 from .lab_guide import LabGuide
+from .scan_alerts import MODES, ScanAlerts, alert_request
 from .scan_memory import VoiceReturns, normalize, navigation, smart_request, return_target
 
 from .voice_controls import voice_button
@@ -91,6 +92,9 @@ class AgentTab(ProviderControls, QWidget):
         self.stop.setProperty("stopAction", True)
         self.stop.clicked.connect(self.stop_scan)
         self.row(self.live, self.stop)
+        self.alert_button = QPushButton()
+        self.layout_box.addWidget(self.alert_button)
+        self.alerts = ScanAlerts(self, self.alert_button)
         self.log = ResultChat()
         self.log.setMinimumHeight(24)
         self.log.document().setMaximumBlockCount(350)
@@ -114,6 +118,9 @@ class AgentTab(ProviderControls, QWidget):
         self.row(self.entry, self.talk, self.hands_free, self.send_btn)
         self.quick = QPushButton("Actions")
         menu = QMenu(self.quick)
+        alert_menu = menu.addMenu("Flake alerts")
+        for mode, label in MODES.items():
+            alert_menu.addAction(label, lambda checked=False, m=mode: self.alerts.configure(m))
         menu.addAction("Voice returns for this scan…", self.arm_returns)
         menu.addAction("Show local folders", self.show_folders)
         menu.addAction("Offline model downloads…", self.downloads)
@@ -251,6 +258,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def clear_chat(self):
         self.cancel()
+        self.alerts.reset()
         self.chat_generation += 1
         self.capture_context = None
         self.count_baseline = None
@@ -338,6 +346,9 @@ class AgentTab(ProviderControls, QWidget):
         return True
 
     def listen_again(self):
+        if self.alerts.pending:
+            self.alerts.speak_pending()
+            return
         if not self.hands_free.isChecked() or not self.isVisible() or self.voice.listener:
             return
         if self.transport.job and not (self.host.autoscan_tab.worker or self.travel.active):
@@ -389,6 +400,9 @@ class AgentTab(ProviderControls, QWidget):
                 self.busy(False)
             return
         if phrase in ("stop listening", "end conversation", "end chat", "mute"):
+            if phrase == "mute":
+                self.alerts.reset()
+                self.speak.setChecked(False)
             self.hands_free.setChecked(False)
             self.say("Listening off.")
             return
@@ -409,7 +423,7 @@ class AgentTab(ProviderControls, QWidget):
             self.say("Cancelled.")
             return
         if self.transport.job:
-            if self.busy_scan_question(text):
+            if self.handle_alert(text) or self.busy_scan_question(text):
                 return
             self.voice_status("Waiting for reply · Listening for stop or scan updates")
             return
@@ -477,6 +491,16 @@ class AgentTab(ProviderControls, QWidget):
         self.line("App", "Stop requested. An in-flight motor command can still finish.")
         self.refresh()
 
+    def handle_alert(self, text):
+        mode = alert_request(text)
+        if not mode:
+            return False
+        if not self.alerts.mode and normalize(text) in ("chat only", "just in chat", "just put it in chat", "voice and chat"):
+            return False
+        self.line("You", text)
+        self.alerts.configure(mode)
+        return True
+
     def busy_scan_question(self, text):
         if not self.host.autoscan_tab.worker:
             return False
@@ -500,6 +524,9 @@ class AgentTab(ProviderControls, QWidget):
             self.entry.clear()
             self.stop_scan()
             self.cancel()
+            return
+        if self.handle_alert(text):
+            self.entry.clear()
             return
         if self.transport.job:
             if self.busy_scan_question(text):
@@ -649,7 +676,7 @@ class AgentTab(ProviderControls, QWidget):
                 action, text = "slower", "Reduce scan speeds by another 20%?"
             elif not moves:
                 action, text = "none", "No recent movement here. Which direction should I move?"
-        if self.travel.active and action in LABELS and action != "stop":
+        if self.travel.active and action in LABELS and action != "stop" and action not in MODES:
             action, text = "none", "Wait for the current movement or say stop."
         if action in ("origin", "visit"):
             try:
@@ -680,7 +707,7 @@ class AgentTab(ProviderControls, QWidget):
         if self.request_key != state_key(self.host):
             self.line("App", "The scan or stage changed. Ask again.")
             return
-        if self.host.autoscan_tab.worker and action not in ("slower", "stop"):
+        if self.host.autoscan_tab.worker and action not in ("slower", "stop") and action not in MODES:
             self.line("App", "Finish the scan first. The current detector stays fixed.")
             return
         self.pending = (action, self.request_key, monotonic() + 60, reply.points, reply.number)
@@ -693,6 +720,10 @@ class AgentTab(ProviderControls, QWidget):
         if not proposal or proposal[2] < monotonic():
             if spoken:
                 self.say("Return expired. Ask again.")
+            return
+        if proposal[0] in MODES:
+            if proposal[1] == state_key(self.host):
+                self.alerts.configure(proposal[0])
             return
         resume = self.hands_free.isChecked()
         if proposal[0] not in STARTERS:
@@ -863,11 +894,15 @@ class AgentTab(ProviderControls, QWidget):
             self.say("Detector check failed. Check the model and capture size.")
 
     def scan_complete(self):
+        alerts = self.alerts.mode is not None
+        if alerts:
+            self.alerts.poll(finished=True)
         if self.isVisible():
             self.refresh()
-            self.report_scan("status", finished=True)
+        if self.isVisible() or alerts:
+            self.report_scan("status", finished=True, quiet=alerts)
 
-    def report_scan(self, action, finished=False):
+    def report_scan(self, action, finished=False, quiet=False):
         scan = self.host.autoscan_tab
         counts = scan.scan_counts
         preview = scan.latest_match or scan.latest_frame
@@ -893,6 +928,9 @@ class AgentTab(ProviderControls, QWidget):
             self.count_baseline = (scan.scan_number, counts.get("candidate_regions", 0))
         if not finished:
             self.history.append({"assistant": text})
+        if quiet:
+            self.line("App", text)
+            return
         self.announce(text)
         if preview and counts.get("detectors"):
             r, field, image, regions, _ = preview
@@ -913,6 +951,7 @@ class AgentTab(ProviderControls, QWidget):
             self.log.folder(path, name)
 
     def shutdown(self):
+        self.alerts.reset()
         self.cancel_followup()
         self.capture_context = None
         self.returns.clear()
