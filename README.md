@@ -1,4 +1,4 @@
-# Agentic Flake Searcher · Experimental preview
+# Agentic Flake Searcher
 
 A microscope overlay with an optional conversational assistant. This is a
 separate project based on [Flake Searcher v0.4.0](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/tag/v0.4.0).
@@ -11,18 +11,28 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-## Open the preview
+## Install on a lab PC
 
 1. Install [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install)
-   if needed. Python comes with it. Allow internet and about 5 GB for setup.
-2. [Download the preview ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/archive/refs/heads/main.zip)
-   and extract the **whole folder**.
-3. Double-click **Start Agentic Flake Searcher.cmd** on Windows x64 or
-   **Start Agentic Flake Searcher.command** on Apple Silicon. Use the file in
-   the top folder. Keep the console open. The first run creates a separate
-   `agentic-flake-searcher` environment. Later launches reuse it.
-4. On Windows, close the app and run **Check Agentic Windows.cmd** to test
-   the five tabs and bundled models on a synthetic image. No hardware moves.
+   if needed. It includes Python. Allow internet and about 5 GB for setup.
+2. [Download the Agentic launcher ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
+   and extract it. Keep the small **deploy** folder together. You can rename
+   the folder **Agentic deploy** to distinguish it from the standard launcher.
+3. Open that folder. Double-click **Start Flake Searcher.cmd** on Windows x64
+   or **Start Flake Searcher.command** on Apple Silicon. Leave the console open.
+   The first run installs Agentic in your user folder and creates its own
+   Conda environment. Use the same shortcut each time. It reopens the selected
+   version offline. **Choose version.cmd** lets you change versions.
+4. On Windows, close the app and run **Check Windows.cmd** from that folder.
+   Look for **PASS**. This checks the tabs and detectors without moving hardware.
+
+**Already tried the source ZIP?** Close the preview and follow the steps above.
+The root **Start Agentic Flake Searcher.cmd** runs the extracted source in place.
+Both modes use the same personal Agentic library for this Windows account.
+Keep any original photos, custom models or scan folders in their current locations.
+[See where files live](#where-are-my-files) and [launcher help](deploy/README.md).
+
+## Start a search
 
 **Scan** and “Start a scan” in **Agent** default to **smart zigzag**. A row
 turns after one full non-chip frame (less than 2% chip), subject to travel
@@ -194,11 +204,26 @@ cannot confirm layer count or gate suitability.
 
 ## Where are my files?
 
-The extracted folder contains `main.py`, `flake_searcher/`, `docs/` and
-`models/` with 8 colour starters and 6 neural networks. Your reviews and
-personal models go in `Agentic Flake Searcher` in your home folder. On Windows,
-press Win + R and enter `%USERPROFILE%\Agentic Flake Searcher` after saving
-your first review. To use an original model, open its file in Find or Agent.
+In **Agent → Actions → Show local folders**, click **Project** to open
+the running installation or **Bundled detectors** to view the included models.
+On Windows, press **Win + R**, enter `%USERPROFILE%\Agentic Flake Searcher`
+and press Enter. On macOS use `~/Agentic Flake Searcher`.
+
+| Inside that folder | Contents |
+|---|---|
+| `app/v0.4.0/` | Installed release, code, README, docs and firmware |
+| `app/v0.4.0/models/` | Eight colour starters and six neural networks |
+| `app/current.txt` | Selected release after the launcher completes |
+| `models/` | Personal detectors shared across Agentic versions |
+| `*.review.json` | Guided reviews with references to original photos |
+| `scans/` | Default Agent scan folders. Custom destinations remain where selected |
+| `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
+
+Personal files appear as you use each feature. Conda manages the separate
+`agentic-flake-searcher-v0.4.0` environment. Its exact location appears as
+`environment_prefix` in `app/v0.4.0/.flake-searcher/install-state.json`.
+The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
+file** to load a trusted model from there or another folder.
 
 ## Use or train a model
 
@@ -240,6 +265,11 @@ Connect in **Stage** before moving. [Check the live view and motion](deploy/READ
 </details>
 
 ## Run from a source checkout
+
+For development, extract the [whole source ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/archive/refs/heads/main.zip)
+and use the top-level **Start Agentic Flake Searcher.cmd** or **.command**.
+This runs in place and leaves the installed release selected. Use the
+top-level **Check Agentic Windows.cmd** for this source mode.
 
 <details>
 <summary>Developer setup and commands</summary>

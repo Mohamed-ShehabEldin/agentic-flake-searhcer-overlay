@@ -138,9 +138,11 @@ exceptions. Keep the original tabs useful for manual work.
 - **Local state.** The home folder `Agentic Flake Searcher` contains personal
   reviews, `models/`, scan outputs by default, `stage-directions.json` and
   `scan-history.jsonl`. Clearing chat leaves saved runs and calibration
-  intact. Custom outputs can live elsewhere. Start with
-  `Start Agentic Flake Searcher.cmd` or the Mac `.command` in the extracted
-  source. Use `Check Agentic Windows.cmd` after setup.
+  intact. Custom outputs can live elsewhere. For deployment distribute
+  the Agentic release's `Flake-Searcher-Deploy.zip`. Its `Start Flake Searcher.cmd`
+  installs to `app/<tag>` under this home folder. Run `Check Windows.cmd`.
+  The source ZIP's top-level `Start Agentic Flake Searcher.cmd` and
+  `Check Agentic Windows.cmd` run in place. Never present source as Deploy.
 
 ## Current evidence and next work
 

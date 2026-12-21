@@ -1,14 +1,26 @@
 # Agentic launcher
 
-For this preview, extract the entire repository and use **Start Agentic
-Flake Searcher.cmd** or **Start Agentic Flake Searcher.command** one folder
-above this one. These files pass `--source` to the launcher to install and run
-the extracted code. The standalone version picker is reserved for future
-packaged releases of the agentic project.
+**Windows** — extract the [Agentic Deploy ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
+and double-click **Start Flake Searcher.cmd** inside **deploy**.
+Keep the folder together. Miniconda includes Python. The first launch needs
+internet. On Apple Silicon use **Start Flake Searcher.command**.
+
+The launcher installs under `%USERPROFILE%\Agentic Flake Searcher\app\`
+with a folder and Conda environment per version. Launch again to use that
+version offline. The standard Flake Searcher installation stays separate.
+Press **Win + R** and enter `%USERPROFILE%\Agentic Flake Searcher`
+for personal models, reviews, scan history and default Agent scans.
+Use **Agent → Actions → Show local folders → Project** for the installed
+code, docs and bundled models.
+
+If you previously opened the source preview, close it first. The release
+uses your existing personal Agentic library. External photos, custom save
+folders and files inside an extracted source checkout stay where they are.
+Keep them in place. The top-level source shortcut runs that checkout only.
 
 ## Check a Windows installation
 
-After the first launch, close Flake Searcher and double-click **Check Agentic Windows.cmd**.
+After the first launch, close Flake Searcher and double-click **Check Windows.cmd**.
 It uses the selected version offline, opens all five tabs, loads all 14 included
 models and checks dual detection on a synthetic image. Look for **PASS** in the
 console. It does not operate the stage, take screenshots of the microscope,
@@ -20,7 +32,7 @@ compare **Check microscope view** with the same field on screen. Confirm the
 capture area and objective before filtering scans. Check serial drivers,
 stage directions and motion on the actual hardware following your lab procedure.
 
-## Packaged releases only
+## Choose a version
 
 On Windows double-click **Choose version.cmd**. For other systems, run `python launcher.py --choose` from this folder using your Conda base Python. Pick a number to install or switch. The list requires packaged stable releases on this repository. If offline, previously downloaded versions are available. You can always reopen one by tag. Earlier GitHub versions use their original setup instructions.
 
