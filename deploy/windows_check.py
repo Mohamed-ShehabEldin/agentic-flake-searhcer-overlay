@@ -1,11 +1,13 @@
 """Exercise the installed app using real Windows widgets and a synthetic frame."""
 
+import faulthandler
 from pathlib import Path
 import sys
 import os
 import subprocess
 
 import numpy as np
+from PyQt5.QtCore import QEvent
 from PyQt5.QtWidgets import QApplication
 
 from flake_searcher.main_window import MainWindow
@@ -14,6 +16,7 @@ from flake_searcher.paths import PROJECT_ROOT, MODELS_ROOT
 
 
 def main():
+    faulthandler.enable()
     assert sys.platform == "win32" and sys.maxsize > 2**32
     assert PROJECT_ROOT == Path(sys.argv[1]).resolve(), PROJECT_ROOT
     print("Checking the installed application in", PROJECT_ROOT, flush=True)
@@ -76,6 +79,7 @@ def main():
         assert plan.canvas.geometry().bottom() < plan.legend.y()
         assert plan.moves and not plan.canvas.pixmap().isNull() and not plan.run.isEnabled()
         plan.reject()
+        plan.deleteLater()
         print("Voice buttons, six providers and disconnected path preview passed.", flush=True)
         bar = window.tab_widget.tabBar()
         assert all(bar.rect().contains(bar.tabRect(i)) for i in range(bar.count()))
@@ -100,6 +104,7 @@ def main():
         plan.confirm.setChecked(True)
         assert plan.start.isEnabled()
         plan.reject()
+        plan.deleteLater()
         print("Chip calibration and travel confirmation passed.", flush=True)
         find = window.A_Eye_Tab
         window.tab_widget.setCurrentWidget(find)
@@ -121,7 +126,10 @@ def main():
         print("No hardware was connected. Camera capture and stage movement still require lab checks.")
     finally:
         window.close()
+        window.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
         app.processEvents()
+        print("Closed native Qt windows.", flush=True)
 
 
 if __name__ == "__main__":

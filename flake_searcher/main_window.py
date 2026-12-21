@@ -295,6 +295,8 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     window = MainWindow()
+    # Release native windows while Qt can still process deferred deletes.
+    app.aboutToQuit.connect(window.deleteLater)
     sys.exit(app.exec_())
 
 

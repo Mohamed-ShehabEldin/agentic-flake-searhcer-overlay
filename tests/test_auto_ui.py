@@ -3,7 +3,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtCore import QEvent, QSize, Qt
 from PyQt5.QtWidgets import QApplication
 
 from flake_searcher.main_window import MainWindow
@@ -22,6 +22,8 @@ class AutoTabUiTests(unittest.TestCase):
 
     def tearDown(self):
         self.window.close()
+        self.window.deleteLater()
+        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
         self.app.processEvents()
 
     def test_smart_mode_hides_grid_and_previews_without_motion(self):
@@ -57,6 +59,8 @@ class AutoTabUiTests(unittest.TestCase):
             tab.start_btn.click()
             capture.assert_called_once()
             self.assertEqual(len(seen), 2)
+            self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+            self.assertFalse(tab.findChildren(ChipDialog))
             start.assert_not_called()
             tab.regular_btn.click()
             self.assertTrue(tab.x_multible.isVisibleTo(tab))

@@ -383,7 +383,7 @@ class ReviewDialog(QDialog):
         self.add_more.setEnabled(self.background or (bool(self.xy) and self.yes.isEnabled()))
         self.skip.setText("Skip background" if self.background else "Skip photo")
         if self.adding:
-            self.skip.setText("Done adding")
+            self.skip.setText("Cancel addition" if self.xy else "Done adding")
         if self.expert or self.neural:
             self.reject.setVisible(not self.background)
             self.reject.setEnabled(bool(self.xy) and not saved_point)

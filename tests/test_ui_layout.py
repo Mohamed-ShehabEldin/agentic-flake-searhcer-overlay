@@ -26,6 +26,8 @@ class ResponsiveMainWindowTests(unittest.TestCase):
 
     def tearDown(self):
         self.window.close()
+        self.window.deleteLater()
+        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
         self.app.processEvents()
 
     def test_window_keeps_overlay_flags_and_explicit_capture_size(self):
@@ -222,7 +224,7 @@ class ResponsiveMainWindowTests(unittest.TestCase):
     def test_layout_contract_at_common_display_scale_factors(self):
         project_root = Path(__file__).resolve().parents[1]
         script = r"""
-from PyQt5.QtCore import QPoint, QSize
+from PyQt5.QtCore import QEvent, QPoint, QSize
 from PyQt5.QtWidgets import QApplication
 from flake_searcher.main_window import MainWindow
 app = QApplication([])
@@ -254,6 +256,8 @@ assert all(widget.isVisibleTo(auto) for widget in (
     auto.start_btn, auto.stop_btn,
 ))
 window.close()
+window.deleteLater()
+app.sendPostedEvents(None, QEvent.DeferredDelete)
 """
         for factor in ("1", "1.25", "1.5", "2"):
             with self.subTest(scale=factor):

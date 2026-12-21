@@ -413,7 +413,11 @@ class AutoScan(QWidget):
     def example(self):
         from .chip_dialog import ChipDialog, example_frame
         mode = ("edge", "base")[self.boundary.currentIndex()]
-        ChipDialog(self, example_frame(), mode=mode, example=True).exec_()
+        dialog = ChipDialog(self, example_frame(), mode=mode, example=True)
+        try:
+            dialog.exec_()
+        finally:
+            dialog.deleteLater()
 
     def show_detector(self):
         pipeline = self.worker.pipeline if self.worker else self.a_eye_tab.pipeline
@@ -668,15 +672,20 @@ class AutoScan(QWidget):
         except Exception:
             self._set_scan_status("Check microscope capture permissions.", "error")
             return self.scan_info.text()
-        dialog = ChipDialog(self, frame, self.saving_folder_lineEdit.text().strip(), mode, single, connected=mc is not None)
-        if not dialog.exec_() or mc is None or not dialog.start.isEnabled():
-            return "Smart scan cancelled."
+        dialog = ChipDialog(self, frame, self.saving_folder_lineEdit.text().strip(),
+                            mode, single, connected=mc is not None)
+        try:
+            if not dialog.exec_() or mc is None or not dialog.start.isEnabled():
+                return "Smart scan cancelled."
+            folder, plan, speed = dialog.folder, dialog.plan, dialog.speed.value()
+        finally:
+            dialog.deleteLater()
         if (self.mc() is not mc or not self._controller_ready() or mc.revision != revision
                 or self.image_frame_manager.region() != region):
             self._set_scan_status("Stage or view changed. Review the scan again.", "warning")
             return self.scan_info.text()
-        self.saving_folder_lineEdit.setText(dialog.folder)
-        self.start_scan(smart=dialog.plan, speed=dialog.speed.value())
+        self.saving_folder_lineEdit.setText(folder)
+        self.start_scan(smart=plan, speed=speed)
         return self.scan_info.text()
 
     def start_scan(self, checked=False, *, smart=None, speed=None):
