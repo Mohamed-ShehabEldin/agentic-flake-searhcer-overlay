@@ -33,6 +33,7 @@ class Voice(QObject):
         self.building = False
         self.last_error = ""
         self.engine = None
+        self.local_only = False
         self.limit = QTimer(self)
         self.limit.setSingleShot(True)
         self.limit.timeout.connect(self.finish)
@@ -60,7 +61,7 @@ class Voice(QObject):
             build = HERE / "build.py"
             self.building = (not BINARY.is_file() or
                              BINARY.stat().st_mtime < max(source.stat().st_mtime, build.stat().st_mtime))
-            program, args = (sys.executable, ["-I", str(build)]) if self.building else (str(BINARY), [])
+            program, args = (sys.executable, ["-I", str(build)]) if self.building else (str(BINARY), ["--local-only"] if self.local_only else [])
         elif sys.platform == "win32":
             path = Path(os.environ.get("SystemRoot", "C:/Windows"))
             program = str(path / "System32/WindowsPowerShell/v1.0/powershell.exe")
@@ -99,6 +100,7 @@ class Voice(QObject):
                     3: "Allow Speech Recognition in System Settings → Privacy & Security.",
                     4: "Speech recognition unavailable. Check the Mac language and network.",
                     5: "Check the selected microphone in Sound settings.",
+                    9: "On-device recognition unavailable for this language. Check Mac speech downloads or type instead.",
                 }.get(code, "Could not hear a complete phrase. Check Mac speech and microphone access.")
             self.failed.emit()
         else:

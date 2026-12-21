@@ -77,6 +77,20 @@ def main():
         print("Voice buttons, six providers and disconnected path preview passed.", flush=True)
         bar = window.tab_widget.tabBar()
         assert all(bar.rect().contains(bar.tabRect(i)) for i in range(bar.count()))
+        from flake_searcher.chip_dialog import ChipDialog
+        from PyQt5.QtTest import QTest
+        from PyQt5.QtCore import Qt
+        edge = np.full((128, 240, 3), [200, 110, 152], np.uint8)
+        edge[:, :50] = 10
+        plan = ChipDialog(window, edge, "test")
+        plan.show()
+        app.processEvents()
+        QTest.mouseClick(plan.image, Qt.LeftButton)
+        assert plan.plan and not plan.start.isEnabled()
+        plan.confirm.setChecked(True)
+        assert plan.start.isEnabled()
+        plan.reject()
+        print("Chip calibration and travel confirmation passed.", flush=True)
         find = window.A_Eye_Tab
         window.tab_widget.setCurrentWidget(find)
         for slot, target in enumerate(("gr-monolayer-5x", "gr-good_for_gate-5x")):

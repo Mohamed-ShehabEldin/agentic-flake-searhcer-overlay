@@ -95,6 +95,7 @@ class MotionController:
         self.absolute_y = 0
         self.absolute_z = 0
         self.revision = 0
+        self.connection_id = None
         self.ser = None
         self.position_valid = False
         self.position_error = "Not connected"
@@ -127,6 +128,7 @@ class MotionController:
                     self.absolute_x = 0
                     self.absolute_y = 0
                     self.absolute_z = 0
+                    self.connection_id = object()
                     self.revision += 1
                     self._step_delay_us = DEFAULT_STEP_DELAY_US
                     self.position_valid = True

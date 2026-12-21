@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QWidget, QFileDialog, QLabel
+from PyQt5.QtWidgets import QWidget, QFileDialog, QLabel, QPushButton
 from PyQt5.QtCore import QThread, pyqtSignal, QTimer, Qt
 from PyQt5 import uic
 import os
@@ -8,6 +8,7 @@ from threading import Lock
 from collections import deque
 from copy import copy
 
+from .chip_scan import ChipRoute
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
@@ -59,6 +60,10 @@ class ScanWorker(QThread):
         self.zigzag              = zigzag
         self.owner               = owner
         self._stop               = False
+        self.route = None
+        self.capture_region = None
+        self.reason = ""
+        self.heartbeat = None
         self._speed_lock = Lock()
 
     def speeds(self):
@@ -101,6 +106,22 @@ class ScanWorker(QThread):
         else:
             mc.move_x(self.slow_angle, speed=speed, owner=self.owner)
 
+    def motion_cancelled(self):
+        if self.route and self.heartbeat is not None and time.monotonic() > self.heartbeat:
+            self.reason = "UI timeout."
+            self.stop()
+        return self._stop
+
+    def _smart_move(self, moves):
+        for axis, delta in moves:
+            command = self.mc.move_x if axis == "X" else self.mc.move_y
+            while delta:
+                if self.motion_cancelled():
+                    return
+                chunk = max(-50, min(50, delta))
+                command(chunk, speed=self.speeds()[int(axis == "Y")], owner=self.owner)
+                delta -= chunk
+
     def run(self):
         mc    = self.mc
         total = self.slow_n * self.fast_n
@@ -119,19 +140,26 @@ class ScanWorker(QThread):
 
                     # screenshot at current position first (no pre-move)
                     time.sleep(SETTLE_S)
-                    if self._stop:
+                    if self.motion_cancelled():
                         return
                     if not mc.is_connected() or not mc.is_position_valid():
                         raise MotionError("Stage disconnected or its position became unknown.")
                     x, y, z = mc.get_x(), mc.get_y(), mc.get_z()
 
                     try:
-                        rgb = self.image_frame_manager.get_screenshot()
+                        grab = self.image_frame_manager.get_screenshot
+                        rgb = grab(self.capture_region) if self.capture_region else grab()
+                        if self.route:
+                            moves = self.route.observe(rgb)
                         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
                     except Exception as e:
                         self.step_done.emit({'error': str(e), 'done': done, 'total': total,
                                              'slow_i': slow_i, 'fast_j': fast_j,
                                              'x': x, 'y': y, 'z': z})
+                        if self.route:
+                            self.reason = "Image check failed. Check live capture."
+                            self.stop()
+                            return
                         done += 1
                         if fast_j < self.fast_n - 1:
                             self._move_fast(mc, direction * self.fast_angle)
@@ -139,11 +167,12 @@ class ScanWorker(QThread):
 
                     # AI inference — always run if model is loaded (to get flake_size)
                     tag = ""
+                    regions = 0
                     flake_found = False
                     flake_size  = 0
                     if self.pipeline._model is not None:
                         try:
-                            _, _, stats = self.pipeline.test(
+                            mask, _, stats = self.pipeline.test(
                                 bgr,
                                 ratio=self.ratio,
                                 batch_size=self.batch_size,
@@ -151,12 +180,22 @@ class ScanWorker(QThread):
                             )
                             flake_size  = stats['filtered']
                             flake_found = flake_size > 0
+                            if flake_found:
+                                regions = stats.get("regions")
+                                if regions is None:
+                                    regions = (cv2.connectedComponents(mask.astype("uint8"))[0] - 1
+                                               if mask is not None else 1)
                             if stats.get("matches"):
                                 tag = "_" + stats["matches"]
                         except Exception as e:
                             self.step_done.emit({'error': f"Inference: {e}", 'done': done,
                                                   'total': total, 'slow_i': slow_i,
                                                   'fast_j': fast_j, 'x': x, 'y': y, 'z': z})
+
+                            if self.route:
+                                self.reason = "Detector failed."
+                                self.stop()
+                                return
 
                     if self.save_all or flake_found:
                         stem = f"s{flake_size:03d}{tag}_x{x}_y{y}_z{z}"
@@ -177,7 +216,17 @@ class ScanWorker(QThread):
                         'slow_i': slow_i, 'fast_j': fast_j,
                         'x': x, 'y': y, 'z': z,
                         'flake_found': flake_found, 'flake_size': flake_size,
+                        'regions': int(regions),
                     })
+
+                    if self.route:
+                        if not moves:
+                            self.reason = self.route.reason
+                            return
+                        self._smart_move(moves)
+                        if self.route.row != slow_i:
+                            break
+                        continue
 
                     # move to next position (not after the last frame in the row)
                     if fast_j < self.fast_n - 1:
@@ -186,13 +235,14 @@ class ScanWorker(QThread):
                 if self._stop:
                     break
 
-                if slow_i < self.slow_n - 1:
+                if not self.route and slow_i < self.slow_n - 1:
                     self._move_slow(mc)
                     if not self.zigzag:
                         # return fast axis to row start
                         self._move_fast(mc, -(self.fast_n - 1) * self.fast_angle)
         except MotionError as e:
-            self.stage_failed.emit(str(e))
+            if not self._stop or not mc.is_position_valid():
+                self.stage_failed.emit(str(e))
 
 
 class AutoScan(QWidget):
@@ -206,6 +256,15 @@ class AutoScan(QWidget):
         self.worker              = None
         self.scan_number = 0
         self.scan_counts = {}
+        self.candidates = []
+        self.scan_start = self.scan_controller = None
+        self.smart_btn = QPushButton("Smart scan…")
+        self.smart_btn.setToolTip("Trace a chip edge or wait for a full frame of microscope base.")
+        self.smart_btn.clicked.connect(lambda: self.smart_scan())
+        self.auto_content_layout.insertWidget(0, self.smart_btn)
+        self.guard_timer = QTimer(self)
+        self.guard_timer.setInterval(250)
+        self.guard_timer.timeout.connect(self.guard_smart_scan)
         self._workers            = []   # strong refs — prevent GC while thread runs
         self._move_queue         = deque()
         self._worker_busy        = False
@@ -491,7 +550,39 @@ class AutoScan(QWidget):
 
     # ── scan ────────────────────────────────────────────────────────────────
 
-    def start_scan(self):
+    def guard_smart_scan(self):
+        job = self.worker
+        if job and job.route and not job.motion_cancelled():
+            if self.window().isMinimized() or self.image_frame_manager.region() != job.capture_region:
+                job.reason = "Capture area changed."
+                self.stop_scan()
+            else:
+                job.heartbeat = time.monotonic() + 2
+
+    def smart_scan(self, mode="edge", single=False):
+        from .chip_dialog import ChipDialog
+        mc = self._require_controller()
+        if mc is None or self.worker or self.manual_tab.has_active_motion() or self.has_active_jogging():
+            return "Connect an idle stage with a known position first."
+        region = self.image_frame_manager.region()
+        revision = mc.revision
+        try:
+            frame = self.image_frame_manager.get_screenshot(region)
+        except Exception:
+            self._set_scan_status("Check microscope capture permissions.", "error")
+            return self.scan_info.text()
+        dialog = ChipDialog(self, frame, self.saving_folder_lineEdit.text().strip(), mode, single)
+        if not dialog.exec_() or not dialog.start.isEnabled():
+            return "Smart scan cancelled."
+        if (self.mc() is not mc or not self._controller_ready() or mc.revision != revision
+                or self.image_frame_manager.region() != region):
+            self._set_scan_status("Stage or view changed. Review the scan again.", "warning")
+            return self.scan_info.text()
+        self.saving_folder_lineEdit.setText(dialog.folder)
+        self.start_scan(smart=dialog.plan, speed=dialog.speed.value())
+        return self.scan_info.text()
+
+    def start_scan(self, checked=False, *, smart=None, speed=None):
         mc = self._require_controller()
         if mc is None:
             report("[AutoScan] No live motion controller — connect from the Stage tab first.")
@@ -531,23 +622,39 @@ class AutoScan(QWidget):
 
         zigzag = self.zigizag_chkbx.isChecked()
 
-        owner = object()
+        route = None
+        if smart:
+            route = ChipRoute(smart)
+            fast_axis, fast_n, slow_n = "x", smart.cols, smart.rows
+            fast_angle, slow_angle = smart.dx, smart.dy
+            fast_speed = slow_speed = speed
+            zigzag = save_all = True
+        job = ScanWorker(mc, self.image_frame_manager, self.a_eye_tab.pipeline,
+                         fast_axis, fast_n, fast_angle, fast_speed, slow_n, slow_angle, slow_speed,
+                         save_all, save_folder, ratio, batch_size, radius, zigzag, None)
+        job.route = route
+        if route:
+            job.capture_region = self.image_frame_manager.region()
+            job.heartbeat = time.monotonic() + 2
+        owner = job
+        job.owner = owner
         if not mc.acquire_exclusive(owner):
             self._set_scan_status("Stage is busy or its position is unknown.", "unknown")
             return
 
         self._scan_owner = owner
         self._scan_error = None
-        self.worker = ScanWorker(
-            mc, self.image_frame_manager, self.a_eye_tab.pipeline,
-            fast_axis, fast_n, fast_angle, fast_speed,
-            slow_n, slow_angle, slow_speed,
-            save_all, save_folder,
-            ratio, batch_size, radius, zigzag, owner,
-        )
+        self.worker = job
+        self.scan_controller = mc
+        self.scan_connection = mc.connection_id
+        self.scan_start = mc.get_x(), mc.get_y(), mc.get_z()
+        self.candidates = []
+        self.smart_btn.setEnabled(False)
+        if route:
+            self.guard_timer.start()
         self.scan_number += 1
         self.scan_counts = dict(state="running", positions=0, total=slow_n * fast_n,
-                                candidate_frames=0, errors=0,
+                                candidate_frames=0, candidate_regions=0, errors=0, smart=bool(route),
                                 detectors=1 + int(bool(self.worker.pipeline.second_path))
                                 if self.worker.pipeline._model is not None else 0)
         self.worker.step_done.connect(self.on_step_done)
@@ -590,8 +697,12 @@ class AutoScan(QWidget):
     def on_step_done(self, info):
         if self.scan_counts:
             # A failed inference also emits a normal progress event for this position.
-            visited = info["slow_i"] * self.worker.fast_n + info["fast_j"] + 1
+            visited = info["done"] + int("error" in info)
             self.scan_counts["positions"] = visited
+            if info.get("flake_found"):
+                regions = max(1, info.get("regions", 1))
+                self.scan_counts["candidate_regions"] += regions
+                self.candidates.append((info["x"], info["y"], info["z"], regions))
             self.scan_counts["errors"] += int("error" in info)
             self.scan_counts["candidate_frames"] += int(bool(info.get("flake_found")))
         self._set_progress(info.get('done', 0), info.get('total', 1))
@@ -608,12 +719,18 @@ class AutoScan(QWidget):
         )
 
     def on_finished(self):
+        self.guard_timer.stop()
+        self.smart_btn.setEnabled(True)
+        reason = self.worker.reason
+        if reason:
+            self.scan_counts["reason"] = reason
         if self.scan_counts.get("state") in ("running", "stopping"):
             self.scan_counts["state"] = "stopped" if self.worker._stop else "finished"
         mc = self.mc()
         if mc is not None and self._scan_owner is not None:
             mc.release_exclusive(self._scan_owner)
         self._scan_owner = None
+        self.worker.owner = None
         self.worker = None
         self.show_detector()
         self.manual_tab.set_scan_active(False)
@@ -621,5 +738,6 @@ class AutoScan(QWidget):
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         if self._scan_error is None:
-            self._set_scan_status("Scan finished.", "connected")
+            state = "Scan stopped." if self.scan_counts["state"] == "stopped" else "Scan finished."
+            self._set_scan_status(f"{state} {reason}".strip(), "connected")
             report("[AutoScan] Scan finished.")

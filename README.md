@@ -21,6 +21,12 @@ Stage, Find, Scan and Train still run without an AI service.
 4. On Windows, close the app and run **Check Agentic Windows.cmd** to test
    the five tabs and bundled models on a synthetic image. No hardware moves.
 
+See [Smart scan and calibrated contours](docs/SMART_SCAN.md) for the
+optional edge and full-frame modes, and how to compare colour detectors.
+
+For [returning to scan results, stop phrases, offline downloads and training help](docs/AGENT_GUIDE.md),
+start with **Agent → Actions**.
+
 ## Try Agent
 
 Start with **Agent → Offline guide**. Type “I want boron nitride”, then “thin”,
@@ -54,17 +60,19 @@ Agent and in your browser. Use a separate OS account per operator.
    then talk. The app sends the transcript, reads the reply and listens again.
    Try “hBN”, “thin”, “5x”, then “load that model”. You can accept a proposed
    bundled detector this way. Confirm motion and image sharing on screen.
+   The supervised voice return mode is the only motion exception.
 3. Say **stop listening** or click the waveform again to end voice chat.
    Leaving Agent stops listening. **Speak replies** alone only reads answers.
 
 On Mac, allow Microphone and Speech Recognition when prompted. The first
 use builds a small helper with Apple Command Line Tools. If needed run
 `xcode-select --install` once. Recognition runs on device where supported.
-Apple may process audio otherwise, even with Offline guide. On Windows,
+Apple may process audio otherwise, even with Offline guide. Choose
+**Actions → Require on-device speech** to refuse that fallback. On Windows,
 enable desktop microphone access and install a compatible Windows speech
 language. The chat provider receives text. The app does not save audio.
 
-Speech is turn-based. The mic pauses while waiting for a reply, speaking
+Speech is turn-based. The mic pauses while speaking
 or reviewing motion. Background speech can be transcribed. Use a headset.
 **Never rely on voice for an emergency stop.**
 

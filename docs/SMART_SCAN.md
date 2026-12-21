@@ -1,0 +1,55 @@
+# Scan a chip by appearance
+
+Try a photo and a disconnected stage first. Check the live view, motor orientation,
+camera refresh, physical limits and clearance before any movement. Keep the
+physical disconnect accessible. Stop requests can leave a command in flight.
+
+1. Open **Scan → Smart scan** with an idle connected stage. Start on a side or
+   corner with at least 8% of the chip visible. Keep the microscope view clear.
+2. Click a representative pink or violet substrate patch away from flakes.
+   Green shading should cover the chip and leave the base clear. Adjust colour
+   tolerance. Try another patch if the base also turns green.
+3. Choose **Turn at chip edge** for one chip. The algorithm looks at the side
+   entering the view, so a dark strip behind the scan does not cause a turn.
+   Choose **Wait for full base frame** to continue across partial gaps. A frame
+   with less than 2% chip counts as empty. Select 2 or more consecutive empty
+   frames to bridge a narrow gap. A wider gap still ends that row.
+4. Enter the signed X and Y pitch in motor steps. Start with a small movement
+   and check which side comes into view for positive X. Tick the orientation
+   option if it reveals the left side. Negative Y often means down. Verify
+   this on your own instrument. Set Y travel to zero for a single pass.
+5. Set maximum travel from the starting point, choose an output folder and
+   review the limits. Smart scan saves all frames and uses the current Find
+   detector(s) if selected. The regular fixed grid is still available.
+
+The stage starts with a capture, follows X, steps along Y and reverses X.
+After reaching the base it backs up to the last chip field before stepping
+along Y. The start line bounds return passes. An empty row, unresolved outward
+boundary at the travel limit, capture failure, moved overlay, time limit
+(one hour) or frame limit (10,000) ends the scan. Progress is relative to
+the maximum. Camera lag, shadows, a frozen image, changes in white balance
+or a base close in colour to the chip can make boundaries unreliable.
+Software limits are relative to the start. They cannot sense a physical stop.
+
+## Compare detectors
+
+In **Train**, choose the colour model and review one target at one objective.
+Confirm at least two different photos and select **Compare methods**. Each
+photo is held out in turn. Look for the selected point in the largest region
+and inspect extra regions on blank fields. They may be real flakes.
+Pick **RGB colour**, **Border contrast** or **Calibrated contours** and
+choose **Train and save**. New versions are separate .flake.json files.
+Use **Use in Find** when ready. The original .h5 network is still available
+for training with confirmed positive and negative patches.
+
+The contour method segments the whole image relative to its border colour before grid
+sampling. It filters by shape (default area ≥ 1,000 px², longest-to-shortest
+side ≤ 10). Expert mode offers area, aspect and calibrated width/height
+controls. A partly visible chip can distort the border reference. Train and
+test with representative edge views. No method certifies thickness or quality.
+
+[Flinder2](https://github.com/ClementCollignon/Flinder2) inspired the separation
+of chip finding and flake classification. Its public quick scan uses brightness
+and contours to identify wafers. Its AI and calibration panels do not provide
+a trained detector to import. The colour sampling, boundary and shape filters
+here are independent implementations. No Flinder2 model or code is bundled.

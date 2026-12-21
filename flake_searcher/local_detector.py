@@ -45,7 +45,8 @@ def largest_region(mask):
 
 class LocalDetector:
     def __init__(self, data):
-        modes = {"flake-color-v1": ("rgb", "contrast"),
+        modes = {"flake-contour-v1": ("contour",),
+                 "flake-color-v1": ("rgb", "contrast"),
                  "flake-color-v2": ("local", "radial-gr", "radial-bn")}
         if not isinstance(data, dict) or data.get("format") not in modes:
             raise ValueError("Select a local .flake.json model, not a review file.")
@@ -68,6 +69,11 @@ class LocalDetector:
                 raise ValueError("Invalid dimensions")
         if (data["min_width_um"] or data["min_height_um"]) and not data["um_per_pixel"]:
             raise ValueError("Set micrometres per pixel before filtering by size.")
+        if data["mode"] == "contour":
+            for key, low, high in (("min_area_px", 1, 1e9), ("max_aspect", 1, 1000)):
+                value = data.get(key)
+                if type(value) not in (int, float) or not low <= value <= high:
+                    raise ValueError("Invalid contour shape filter")
         self.data = data
 
     @classmethod
@@ -80,7 +86,7 @@ class LocalDetector:
 
     def classify(self, rgb, bg):
         features = rgb.astype(np.int16, copy=False)
-        if self.data["mode"] == "contrast":
+        if self.data["mode"] in ("contrast", "contour"):
             features = features - np.array(bg, dtype=np.int16)
         mask = np.zeros(features.shape[:2], np.uint8)
         for key, label in (("include", 1), ("exclude", 0)):
@@ -90,10 +96,36 @@ class LocalDetector:
                 cv2.copyTo(value, inside, mask)
         return mask
 
+    def contours(self, bgr, ratio, bg):
+        # Segment before sampling so coarse grids do not change the shape tests.
+        data = self.data
+        raw = self.classify(cv2.medianBlur(bgr, 3)[:, :, ::-1], bg)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        clean = cv2.morphologyEx(raw, cv2.MORPH_OPEN, kernel)
+        clean = cv2.morphologyEx(clean, cv2.MORPH_CLOSE, kernel, iterations=2)
+        mask = np.zeros_like(raw)
+        contours, _ = cv2.findContours(clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        scale = data["um_per_pixel"]
+        for contour in contours:
+            if cv2.contourArea(contour) < data["min_area_px"]:
+                continue
+            _, (a, b), _ = cv2.minAreaRect(contour)
+            if min(a, b) <= 0 or max(a, b) > data["max_aspect"] * min(a, b):
+                continue
+            _, _, w, h = cv2.boundingRect(contour)
+            if w*scale >= data["min_width_um"] and h*scale >= data["min_height_um"]:
+                cv2.drawContours(mask, [contour], -1, 1, cv2.FILLED)
+        mask &= clean
+        grid = mask[ratio//2::ratio, ratio//2::ratio].copy()
+        count = cv2.connectedComponents(grid)[0] - 1
+        return grid, bg, int(raw[ratio//2::ratio, ratio//2::ratio].sum()), count
+
     def regions(self, bgr, ratio):
         if ratio < 1 or ratio > min(bgr.shape[:2]):
             raise ValueError("Grid ratio must fit the image")
         bg = reference_rgb(bgr)
+        if self.data["mode"] == "contour":
+            return self.contours(bgr, ratio, bg)
         if self.data["format"] == "flake-color-v2":
             from .starter_features import contrast_grid
             grid = contrast_grid(bgr, ratio, self.data["mode"])

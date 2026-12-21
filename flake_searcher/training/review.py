@@ -166,7 +166,8 @@ def save_review(path, project):
     os.replace(tmp.name, path)
 
 
-def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=0):
+def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=0,
+        min_area_px=1000, max_aspect=10):
     include, exclude = [], []
     hashes = set()
     for row in project["images"]:
@@ -181,11 +182,13 @@ def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=
             if positive and magnitude < 4:
                 raise ValueError(f"{row['name']} has very low contrast. Check the flake and background.")
             tolerance = max(3, min(42, round(.45*magnitude))) if positive else 4
-            prototype = (delta.tolist() if mode == "contrast" else list(rgb)) + [tolerance]
+            prototype = (delta.tolist() if mode in ("contrast", "contour") else list(rgb)) + [tolerance]
             (include if positive else exclude).append(prototype)
     if not hashes:
         raise ValueError("Confirm at least one target to train a model.")
-    return LocalDetector(dict(format="flake-color-v1", target=project["target"], mode=mode,
+    extra = dict(min_area_px=min_area_px, max_aspect=max_aspect) if mode == "contour" else {}
+    fmt = "flake-contour-v1" if extra else "flake-color-v1"
+    return LocalDetector(dict(format=fmt, target=project["target"], mode=mode, **extra,
                               examples=len(hashes), include=include, exclude=exclude,
                               um_per_pixel=um_per_pixel, min_width_um=min_width_um,
                               min_height_um=min_height_um))
@@ -215,7 +218,7 @@ def compare(project, progress=None):
         image = read_record(project, row)
         others = [r for r in project["images"] if r["sha256"] != row["sha256"]]
         result = {"name": row["name"], "sha256": row["sha256"]}
-        for mode in ("rgb", "contrast"):
+        for mode in ("rgb", "contrast", "contour"):
             model = fit(dict(project, images=others), mode)
             mask, _, _, count = model.regions(image, 5)
             largest, _ = largest_region(mask)

@@ -135,7 +135,7 @@ def open_review(parent, create, name=None):
                 return
             target, ok = QInputDialog.getText(
                 parent, "Name your model", "Material, layers and objective (e.g. Few-layer graphene 5×)",
-                text=Path(source).name)
+                text=getattr(parent, "requested_target", "") or Path(source).name)
             if not ok:
                 return
             folder = library_root()
@@ -168,6 +168,9 @@ def open_review(parent, create, name=None):
                 save_review(path, project)
         review = ReviewDialog(path, project, parent, expert=parent.expert, neural=parent.neural)
         review.exec_()
+        if review.agent is not None:
+            from .training_guide import summary
+            review.agent.training_summary = summary(review)
         review.deleteLater()
         return review.selected_model
     except InterruptedError:
@@ -206,6 +209,10 @@ class ReviewDialog(QDialog):
         heading = QLabel("Neural network · .h5" if neural else "Colour model · .flake.json")
         heading.setObjectName("reviewTitle")
         title.addWidget(heading)
+        self.agent = getattr(parent.window(), "agent", None) if parent else None
+        if self.agent is not None:
+            from .training_guide import coach
+            title.addWidget(button("Training help", lambda: coach(self, self.agent)))
         title.addStretch()
         self.adapt = QCheckBox("Adapt suggestions")
         self.adapt.setToolTip("Use confirmed colours relative to the substrate in this review only.")
@@ -260,10 +267,15 @@ class ReviewDialog(QDialog):
         actions.addWidget(self.status)
         tools = QHBoxLayout()
         root.addLayout(tools)
+        self.method = QComboBox()
+        self.method.setAccessibleName("Colour detector method")
+        self.method.addItems(["RGB colour", "Border contrast", "Calibrated contours"])
+        self.method.setToolTip("Contours check colour relative to the substrate, then area and aspect ratio.")
+        if not neural:
+            tools.addWidget(self.method)
+            tools.addWidget(button("Compare methods", self.compare_methods))
         if expert:
             tools.addWidget(button("Suggest for pending…", self.suggest))
-            if not neural:
-                tools.addWidget(button("Compare methods", self.compare_methods))
         self.train_button = button("Train new version…" if expert else "Train and save", self.train)
         if neural:
             self.train_button.setText("Train and save .h5")
@@ -420,6 +432,7 @@ class ReviewDialog(QDialog):
             self.advance()
 
     def commit(self, new):
+        self.last_comparison = None
         records = self.rows.copy()
         records[self.index] = new
         try:
@@ -455,6 +468,7 @@ class ReviewDialog(QDialog):
             self.advance()
 
     def refresh_folder(self):
+        self.last_comparison = None
         try:
             current = self.project
             updated = run_job(self, "Checking original photos and proposing new ones…",
@@ -493,9 +507,11 @@ class ReviewDialog(QDialog):
             results = run_job(self, "Leaving one confirmed image out per test…",
                               lambda progress: compare(self.project, progress))
             lines = []
-            for mode in ("rgb", "contrast"):
+            self.last_comparison = {}
+            for mode in ("rgb", "contrast", "contour"):
                 hits = sum(row[mode]["largest_hit"] for row in results)
                 regions = sum(row[mode]["regions"] for row in results)
+                self.last_comparison[mode] = dict(hits=hits, regions=regions)
                 lines.append(f"{mode.upper()}   {hits}/{len(results)} largest-region hits, {regions} total regions")
             self.info.setText("   •   ".join(lines) + "\nHeld out by photo at grid 5, without size filters. "
                               "Other regions are unreviewed. This cannot establish accuracy.")
@@ -518,16 +534,15 @@ class ReviewDialog(QDialog):
             except Exception as exc:
                 QMessageBox.warning(self, "Could not train network", str(exc))
             return
+        choice = ("rgb", "contrast", "contour")[self.method.currentIndex()]
         if not self.expert:
-            self.train_version("rgb", 0, 0, 0)
+            self.train_version(choice, 0, 0, 0)
             return
         dialog = QDialog(self)
         dialog.setWindowTitle("New local model version")
         form = QFormLayout(dialog)
         form.addRow("Target", QLabel(self.project["target"]))
-        mode = QComboBox()
-        mode.addItems(["RGB", "Contrast relative to frame border"])
-        form.addRow("Colour features", mode)
+        form.addRow("Method", QLabel(self.method.currentText()))
         note = QLabel("Optional size filter on region bounding boxes. Leave at zero to disable. "
                       "Use calibration for the actual image or capture resolution.")
         note.setWordWrap(True)
@@ -539,17 +554,25 @@ class ReviewDialog(QDialog):
             spin.setRange(0, 1e6)
             form.addRow(name, spin)
             sizes.append(spin)
+        if choice == "contour":
+            for label, default, maximum in (("Minimum area (px²)", 1000, 1e9),
+                                            ("Maximum aspect ratio", 10, 1000)):
+                field = QDoubleSpinBox()
+                field.setRange(1, maximum)
+                field.setValue(default)
+                form.addRow(label, field)
+                sizes.append(field)
         form.addRow(button("Cancel", dialog.reject), button("Train and save", dialog.accept))
         if dialog.exec_() != QDialog.Accepted:
             dialog.deleteLater()
             return
-        self.train_version(("rgb", "contrast")[mode.currentIndex()], *(s.value() for s in sizes))
+        self.train_version(choice, *(s.value() for s in sizes))
         dialog.deleteLater()
 
-    def train_version(self, mode, calibration, width, height):
+    def train_version(self, mode, calibration, width, height, *shape):
         try:
             run_job(self, "Verifying source photos…", lambda progress: verify_samples(self.project, progress))
-            model = fit(self.project, mode, calibration, width, height)
+            model = fit(self.project, mode, calibration, width, height, *shape)
             root = self.path.parent if self.expert else library_root()
             path = save_model(root / "models", self.project, model)
             self.saved(path)

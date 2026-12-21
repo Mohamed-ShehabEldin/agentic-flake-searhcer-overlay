@@ -16,10 +16,10 @@ STARTERS = {
     for objective in (5, 100)
 }
 JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
-ACTIONS = (*JOGS, "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan", "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
+ACTIONS = (*JOGS, "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base", "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan", "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
 SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["reply", "action", "points"],
-    "properties": {"points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
+    "type": "object", "additionalProperties": False, "required": ["reply", "action", "points", "number"],
+    "properties": {"number": {"type": "integer"}, "points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
                    "reply": {"type": "string"}, "action": {"type": "string", "enum": list(ACTIONS)}}
 }
 SYSTEM = """You advise a microscope operator. You have only the supplied, point-in-time
@@ -32,7 +32,11 @@ for visual advice. For an attached image, answer only, action none. Use left/rig
 for a small jog of 10 motor steps only. Use scan for opening scan setup, connect for a stage
 connection, load or second for a local model picker. Never run commands.
 Answer briefly in the user's language. Return exactly one JSON object with reply (text)
-and action (one allowed ID), plus points (empty array unless action=path).
+and action (one allowed ID), plus points (empty array unless action=path) and number
+(0 except for visit). For the Nth detected region use visit with integer number N
+starting at 1, for the beginning of the scan use origin. Do not guess coordinates.
+For an edge-guided raster use smart_edge. For whole frames of base use smart_base.
+To seek in X only use seek_edge or seek_base. Ask if the direction is unclear.
 For an arbitrary shape, letter, polygon or explicit X/Y trajectory, propose a path as
 2 to 128 ordered [x,y] integer points, starting at [0,0]. Each point is relative to
 the original stage position in motor steps, right +X, up +Y. Use a 100-step span by
@@ -44,7 +48,7 @@ that anything ran. Local confirmation is required. For a search, ask about ambig
 dictation, material, intended use and objective until one exact starter fits. Boron nitride
 means hBN. Few-layer graphene is not monolayer. Never infer gate suitability or layer
 count from colour. Offer colour or neural for new training, review to resume. Use status
-for counts. Only candidate frames are counted, never verified flakes or false positives.
+for counts. Counts are candidate regions and frames, not unique flakes. Adjacent fields may overlap.
 A stage connection cannot establish that a motor works. Do not suggest unsupervised motion,
 bypassing safeguards or arbitrary code execution. slower proposes 20% lower speed on
 both axes for future moves of the current scan. stop requests an orderly stop.
@@ -56,6 +60,7 @@ class Reply:
     text: str
     action: str = "none"
     points: tuple = ()
+    number: int = 0
 
 
 def starter_path(key):
@@ -68,7 +73,8 @@ def parse_reply(raw):
     if not isinstance(raw, str) or len(raw) > 16000:
         raise ValueError("Invalid response size")
     item = json.loads(raw)
-    if (not isinstance(item, dict) or set(item) not in ({"action", "reply"}, {"action", "reply", "points"})
+    if (not isinstance(item, dict) or set(item) - {"action", "reply", "points", "number"}
+            or not {"action", "reply"} <= set(item)
             or not isinstance(item["reply"], str) or not item["reply"].strip()
             or item["action"] not in ACTIONS):
         raise ValueError("Unknown response")
@@ -77,7 +83,10 @@ def parse_reply(raw):
         points = validate_points(points)
     elif points != []:
         raise ValueError("Unexpected path data")
-    return Reply(item["reply"].strip()[:3000], item["action"], tuple(points))
+    number = item.get("number", 0)
+    if type(number) is not int or not (1 <= number <= 9999999 if item["action"] == "visit" else number == 0):
+        raise ValueError("Invalid scan reference")
+    return Reply(item["reply"].strip()[:3000], item["action"], tuple(points), number)
 
 
 def describe(data):
@@ -86,12 +95,14 @@ def describe(data):
     if not scan:
         names = ", ".join(data.get("models", [])) or "No detector selected"
         return stage + names + ". No scan yet in this session."
-    summary = (f"Scan {scan['state']}. {scan['positions']} of {scan['total']} positions. "
+    target = "up to " if scan.get("smart") else ""
+    summary = (f"Scan {scan['state']}. {scan['positions']} of {target}{scan['total']} positions. "
                f"{scan['errors']} frame errors. ")
     if not scan["detectors"]:
-        return stage + summary + "No detector was active."
-    return (stage + summary + f"{scan['candidate_frames']} candidate frames. "
-            "Flake count and quality are unverified.")
+        return stage + summary + "No detector was active. " + scan.get("reason", "")
+    regions = scan.get("candidate_regions", scan["candidate_frames"])
+    return (f"{regions} candidate regions in {scan['candidate_frames']} candidate frames. "
+            + summary + "Overlapping fields can repeat a flake. " + scan.get("reason", ""))
 
 
 def prompt(history, snapshot):

@@ -172,8 +172,10 @@ class Transport(QObject):
         request.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.ManualRedirectPolicy)
         if text:
             request.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
-            data = dict(model=model, stream=False, format=SCHEMA, options={"num_predict": 800},
+            data = dict(model=model, stream=False, format=SCHEMA, options={"num_predict": 1600, "num_ctx": 8192},
                         messages=[{"role": "user", "content": text}])
+            if model.startswith("qwen3:"):
+                data["think"] = False
             if image:
                 data["messages"][0]["images"] = [base64.b64encode(image).decode("ascii")]
             job = self.network.post(request, json.dumps(data).encode())

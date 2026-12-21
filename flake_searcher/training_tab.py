@@ -82,7 +82,7 @@ class TrainingAiTab(QWidget):
         self.review_note.setText(
             "Confirm the flake, then a background patch. The network learns the difference."
             if self.neural else
-            "Confirm flakes at one magnification. The model learns their colours.")
+            "Confirm flakes at one magnification. Compare colour, contrast and calibrated contours in the review.")
         for control in (self.workspace_group, self.samples_group, self.data_settings_group,
                         self.training_settings_group, self.train_btn, self.save_model_btn):
             control.setVisible(manual)

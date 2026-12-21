@@ -39,13 +39,14 @@ def preview(points):
 
 
 class PlanDialog(QDialog):
-    def __init__(self, parent, *, moves=(), points=(), direction=None, z=False, connected=True):
+    def __init__(self, parent, *, moves=(), points=(), direction=None, z=False, connected=True, destination=""):
         super().__init__(parent)
         self.setWindowTitle("Review Z focus sweep" if z else "Review stage path")
         self.setMinimumWidth(396)
         self.original, self.points, self.direction, self.z = moves, points, direction, z
         self.moves, self.sweep = (), None
         self.connected = connected
+        self.destination = destination
         outer = QVBoxLayout(self)
         self.scroll = QScrollArea()
         self.scroll.setFrameShape(QScrollArea.NoFrame)
@@ -73,7 +74,7 @@ class PlanDialog(QDialog):
         self.speed.setDecimals(3)
         self.speed.setSingleStep(.005)
         self.speed.setRange(.008, .1)
-        self.speed.setValue(.01 if z else .02 if direction else .05)
+        self.speed.setValue(.1 if destination else .01 if z else .02 if direction else .05)
         if points:
             form.addRow("Size (%)", self.scale)
         if direction:
@@ -130,7 +131,7 @@ class PlanDialog(QDialog):
                     axis, sign = self.direction
                     distance = self.distance.value()
                     moves = tuple((axis, sign * min(10, distance-i)) for i in range(0, distance, 10))
-                pix, extent = preview(trace(moves))
+                pix, extent = preview(trace(moves, 20000) if self.destination else trace(moves))
                 self.canvas.setPixmap(pix)
                 self.moves = moves
                 duration = 5 if self.direction else 60
@@ -139,7 +140,7 @@ class PlanDialog(QDialog):
         except ValueError as error:
             self.canvas.clear()
             msg = str(error)
-        self.summary.setText(msg)
+        self.summary.setText(self.destination + msg)
         # Never squeeze the route to fit the desktop. Scroll the details on small
         # displays, keeping confirmation and cancellation outside the viewport.
         layout = self.content.layout()
@@ -248,10 +249,43 @@ class Supervisor(QObject):
             if not plan.exec_() or not plan.run.isEnabled():
                 return "Movement cancelled."
             moves, sweep, speed = plan.moves, plan.sweep, plan.speed.value()
+        return self.start(key, current_key, moves, speed, continuous, sweep)
+
+    def revisit(self, key, number, current_key, spoken):
+        from .scan_memory import return_target
+        scan = self.host.autoscan_tab
+        try:
+            (x, y), (dx, dy) = return_target(scan, number)
+        except ValueError as error:
+            return str(error)
+        label = f"Candidate {number}" if number else "Scan start"
+        if not dx and not dy:
+            return f"Already at {label}, X {x}, Y {y}."
+        if abs(dx)+abs(dy) > 20000:
+            return "Return exceeds 20,000 steps. Reposition closer under manual supervision."
+        moves = tuple((axis, (1 if n > 0 else -1)*min(10, abs(n)-i))
+                      for axis, n in (("X", dx), ("Y", dy)) for i in range(0, abs(n), 10))
+        if spoken:
+            if not self.panel.returns.allowed(scan):
+                return "Voice returns expired. Review the move on screen."
+            speed = .1
+        else:
+            plan = PlanDialog(self.panel, moves=moves,
+                              destination=f"{label} · X {x}, Y {y}. X first, then Y. ")
+            if not plan.exec_() or not plan.run.isEnabled():
+                return "Return cancelled."
+            speed = plan.speed.value()
+        return self.start(key, current_key, moves, speed, destination=(label, x, y, number), spoken=spoken)
+
+    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False):
+        scan, stage = self.host.autoscan_tab, self.host.manual_tab
+        mc = scan.mc()
         if (not mc or not scan._controller_ready() or stage.has_active_motion() or
                 scan.worker or scan.has_active_jogging() or self.active or key != current_key()):
             return "Stage changed. Movement cancelled."
-        job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep)
+        job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep, returning=bool(destination))
+        job.destination = destination
+        job.spoken = spoken
         if not job.arm():
             return "Stage unavailable. Check the connection and axis capabilities."
         self.active = job
@@ -293,8 +327,18 @@ class Supervisor(QObject):
         stage.show_coords()
         scan._set_jogging_enabled(True)
         scan.start_btn.setEnabled(True)
-        if job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
+        if job.destination:
+            label, x, y, number = job.destination
+            if (job.ok and job.mc is scan.mc() and job.mc.is_position_valid()
+                    and (job.mc.get_x(), job.mc.get_y()) == (x, y)):
+                self.panel.last_visit = (state_key(self.host), number) if number else None
+                job.result = f"Ready. {label} field at X {x}, Y {y}."
+                if job.spoken and self.panel.returns.binding and self.panel.hands_free.isChecked():
+                    self.panel.returns.binding = (scan.scan_number, job.mc.connection_id, job.mc.revision)
+            else:
+                self.panel.returns.clear()
+        elif job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
             self.remember(state_key(self.host), "travel", tuple(job.executed))
-        self.panel.say(job.result)
+        self.panel.announce(job.result)
         self.panel.refresh()
         job.deleteLater()

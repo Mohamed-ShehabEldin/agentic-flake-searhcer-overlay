@@ -56,6 +56,8 @@ def display_name(path):
             material = {"bn": "hBN", "gr": "Graphene"}[material]
             target = {"good_for_gate": "gate", "monolayer": "monolayer", "thin": "thin"}[target]
             name = f"{material} {target} · {objective}×"
+        if data.get("format") == "flake-contour-v1":
+            name += " · Contours"
         if data.get("format") == "flake-color-v1":
             name += " · " + {"rgb": "RGB", "contrast": "Contrast"}[data["mode"]]
         return name

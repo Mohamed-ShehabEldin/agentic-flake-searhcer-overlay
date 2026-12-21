@@ -110,7 +110,7 @@ class ProviderControls:
             self.line("App", "App session cleared. Sign out in the browser too.")
 
     def list_models(self, names):
-        self.catalog_ready([dict(id=name, effort=[], vision=True) for name in names])
+        self.catalog_ready([dict(id=name, effort=[], vision=not name.startswith("qwen3:")) for name in names])
 
     def catalog_ready(self, entries):
         self.busy(False)

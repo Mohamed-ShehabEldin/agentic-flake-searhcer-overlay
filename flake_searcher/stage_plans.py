@@ -57,7 +57,7 @@ def line_steps(points, scale=100):
     return tuple(moves)
 
 
-def trace(moves):
+def trace(moves, limit=MAX_EXTENT):
     x = y = 0
     points = [(0, 0)]
     for axis, count in moves:
@@ -65,7 +65,7 @@ def trace(moves):
             raise ValueError("Invalid motor step")
         x += count if axis == "X" else 0
         y += count if axis == "Y" else 0
-        if max(abs(x), abs(y)) > MAX_EXTENT:
+        if max(abs(x), abs(y)) > limit:
             raise ValueError("Travel outside the preview envelope.")
         points.append((x, y))
     return points
@@ -104,11 +104,12 @@ class Travel(QThread):
     capture = pyqtSignal()
     progress = pyqtSignal(str)
 
-    def __init__(self, mc, moves, speed, *, continuous=False, sweep=None):
+    def __init__(self, mc, moves, speed, *, continuous=False, sweep=None, returning=False):
         super().__init__()
         self.mc = mc
         self.moves = tuple(moves)
         self.continuous = continuous
+        self.returning = returning
         self.sweep = sweep
         self.speed = speed
         self.halt = Event()
@@ -129,8 +130,8 @@ class Travel(QThread):
             if not self.mc.supports_axis("Z") or self.moves or self.continuous:
                 return False
         else:
-            trace(self.moves)
-            if (not self.moves or sum(abs(n) for _, n in self.moves) > MAX_TRAVEL
+            trace(self.moves, 20000 if self.returning else MAX_EXTENT)
+            if (not self.moves or sum(abs(n) for _, n in self.moves) > (20000 if self.returning else MAX_TRAVEL)
                     or any(not self.mc.supports_axis(axis) for axis, _ in self.moves)):
                 return False
         if not 0 < self.speed <= .1:

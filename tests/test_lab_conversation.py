@@ -1,0 +1,172 @@
+"""Offline dialogue through real Qt signals and a simulated, acknowledging stage."""
+import json
+import os
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from types import SimpleNamespace
+import numpy as np
+from PyQt5.QtWidgets import QApplication
+from PyQt5.QtTest import QTest
+
+from flake_searcher.agent import Reply, parse_reply
+from flake_searcher.agent_actions import ScanPlan, state_key
+from flake_searcher.lab_guide import LabGuide
+from flake_searcher.main_window import MainWindow
+from flake_searcher.scan_memory import navigation, smart_request, field_at, return_target
+from flake_searcher.offline_models import Downloads
+from flake_searcher.training_guide import advice
+from test_motion_controller import controller_with, DynamicSerial
+
+
+class ConversationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.window = MainWindow()
+        self.p = self.window.agent
+        self.scan = self.window.autoscan_tab
+        self.device = DynamicSerial()
+        self.mc = controller_with(self.device)
+        self.window.manual_tab.motion_controller = self.mc
+        self.window.tab_widget.setCurrentWidget(self.p)
+        self.app.processEvents()
+
+    def wait(self, condition):
+        for _ in range(500):
+            if condition():
+                return
+            QTest.qWait(10)
+        self.fail("Worker did not finish")
+
+    def tearDown(self):
+        self.p.travel.stop()
+        if self.scan.worker:
+            self.scan.stop_scan()
+        self.wait(lambda: self.p.travel.active is None and self.scan.worker is None)
+        self.window.close()
+        self.app.processEvents()
+
+    def send(self, message):
+        self.p.entry.setText(message)
+        self.p.send()
+
+    def test_stop_count_second_third_origin(self):
+        self.mc.move_x(13, speed=.1)
+        self.send("graphene gate 5x")
+        self.p.accept()
+        with TemporaryDirectory() as folder, patch("flake_searcher.autoscan_tab.SETTLE_S", .065), \
+                patch.object(self.window.image_frame_manager, "get_screenshot",
+                             return_value=np.zeros((64,80,3), np.uint8)), \
+                patch.object(self.window.A_Eye_Tab.pipeline, "test",
+                             return_value=(None,None,dict(filtered=40, regions=1))):
+            plan = ScanPlan(self.p, self.scan)
+            plan.fields[0][1].setValue(10)
+            plan.destination = folder
+            plan.run_scan()
+            self.wait(lambda: len(self.scan.candidates)>=3)
+            self.send("stop")
+            self.wait(lambda: self.scan.worker is None)
+        self.assertEqual(self.scan.scan_counts["state"], "stopped")
+        self.send("how many flakes were found?")
+        self.assertIn("candidate regions",self.p.log.toPlainText())
+        self.assertEqual(field_at(self.scan,2), (23,0,0))
+        with patch.object(self.p.voice,"listen"), patch.object(self.p.voice,"speak",return_value=True), \
+                patch("flake_searcher.agent_actions.confirm", return_value=True):
+            self.p.hands_free.setChecked(True)
+            self.p.arm_returns()
+            self.assertTrue(self.p.returns.allowed(self.scan))
+            for message, expected in [("can you go to the second found flake?",23),
+                                      ("now the third!",33),("to where the scan began",13)]:
+                before = self.mc.get_x()
+                self.p.heard(message)
+                self.assertEqual(self.mc.get_x(), before)
+                if before != expected:
+                    self.assertTrue(self.p.pending, self.p.log.toPlainText())
+                    self.p.heard("confirm return")
+                    self.wait(lambda:self.p.travel.active is None)
+                    self.assertIn("Ready.",self.p.log.toPlainText())
+                self.assertEqual(self.mc.get_x(),expected)
+            self.p.heard("go to the first flake")
+            self.p.heard("next one")
+            self.assertEqual(self.p.pending[4],2)
+            self.p.dismiss()
+            self.mc.move_x(1,speed=.1)
+            self.assertFalse(self.p.returns.allowed(self.scan))
+            self.mc.connect_device()
+            with self.assertRaises(ValueError):
+                return_target(self.scan,1)
+
+    def test_unarmed_stale_and_out_of_range_returns_never_move(self):
+        self.scan.scan_start = (0,0,0)
+        self.scan.candidates = [(10,0,0,2),(20,0,0,1)]
+        self.scan.scan_controller = self.mc
+        self.scan.scan_connection = self.mc.connection_id
+        self.scan.scan_counts = dict(candidate_regions=3, state="stopped", positions=2,
+                                     total=2,detectors=1,candidate_frames=2,errors=0)
+        self.assertEqual(field_at(self.scan,1),field_at(self.scan,2))
+        self.send("go to the fourth flake")
+        self.assertIsNone(self.p.pending)
+        self.send("go to the third flake")
+        self.p.accept(spoken=True)
+        self.assertFalse(self.device.writes)
+        self.p.returns.arm(self.scan)
+        self.send("go to the first flake")
+        self.scan.scan_number += 1
+        self.p.accept(spoken=True)
+        self.assertFalse(self.device.writes)
+
+    def test_local_stop_alias_and_smart_requests(self):
+        self.send('when I say "oh shit" you stop')
+        with patch.object(self.p,"stop_scan") as stop:
+            self.p.heard("Oh, shit!")
+            stop.assert_called_once()
+            self.send("clear stop phrases")
+            self.send("oh shit")
+            stop.assert_called_once()
+        self.assertEqual(smart_request("Keep moving until you find the edge of the chip").action,"seek_edge")
+        self.assertEqual(smart_request("smart scan by full frame").action,"smart_base")
+        self.assertIsNone(navigation("don't go to the third flake",True))
+        self.assertEqual(navigation("now number 11",True).number,11)
+        self.assertEqual(parse_reply(json.dumps(dict(reply="review", action="visit",number=3,points=[]))).number,3)
+        for bad in (True, 0, -3, "3", 2.5):
+            with self.assertRaises(ValueError):
+                parse_reply(json.dumps(dict(reply="no", action="visit", number=bad)))
+
+    def test_model_missing_and_follow_up(self):
+        guide = LabGuide()
+        with patch("flake_searcher.lab_guide.model_files",return_value=[]):
+            self.assertIn("elsewhere",guide.models("Find monolayer graphene").text)
+            self.assertEqual(guide.models("no, I don't have that").action,"colour")
+            self.assertEqual(guide.target,"Graphene monolayer")
+            guide.models("MoSe2 monolayer 20x")
+            self.assertEqual(guide.models("yes").action,"load")
+        self.assertIn("objective",guide.models("monolayer graphene").text)
+        self.assertEqual(guide.models("5x").action,"gr-monolayer-5x")
+
+    def test_training_advice_never_executes_actions(self):
+        p = self.p
+        p.request_key = state_key(self.window)
+        messages = []
+        p.training_answer = messages.append
+        p.receive(Reply("Advice", "right"))
+        self.assertEqual(messages,["Advice"])
+        self.assertFalse(p.pending)
+        self.assertIn("non-target",advice(dict(confirmed=1,negatives=0,method="neural")))
+        self.assertIn("rgb",advice(dict(confirmed=3,negatives=0,saved=False,method="RGB",
+            comparison={"rgb":dict(hits=3,regions=4),"contour":dict(hits=3,regions=6)})))
+
+    def test_download_requires_explicit_start_and_tracks_progress(self):
+        dialog = Downloads(self.p)
+        self.assertIsNone(dialog.job)
+        lines = [b'{"total":100,"completed":50}\n', b'{"status":"success"}\n']
+        job = SimpleNamespace(bytesAvailable=lambda:80, canReadLine=lambda:bool(lines),
+            readLine=lambda:lines.pop(0),isRunning=lambda:False,deleteLater=lambda:None)
+        dialog.job = job
+        dialog.read(job)
+        self.assertEqual(dialog.progress.value(),100)
+        self.assertIsNone(dialog.job)
+        dialog.close()

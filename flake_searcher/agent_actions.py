@@ -11,6 +11,9 @@ from .agent import JOGS, STARTERS, starter_path
 from .library import catalog, display_name, model_files
 
 LABELS = {
+    "visit": "Review return to candidate…", "origin": "Review return to scan start…",
+    "smart_edge": "Smart scan by edge…", "smart_base": "Smart scan by full frame…",
+    "seek_edge": "Find chip edge…", "seek_base": "Find a full base frame…",
     "diagnose": "Recheck missed flake locally", "connect": "Find and check stage port…", "scan": "Set up scan…",
     "vision": "Preview image for AI…", "inspect": "Check view locally",
     "colour": "Choose colour training photos…", "neural": "Choose neural training photos…",
@@ -57,6 +60,8 @@ def snapshot(window):
             data["recent_action"] = action
             if moves:
                 data["recent_xy_displacement"] = [sum(n for a, n in moves if a == axis) for axis in "XY"]
+    if getattr(window.agent, "training_summary", None):
+        data["training_review"] = window.agent.training_summary
     if scan.worker:
         data["fast_axis"] = scan.worker.fast_axis
         data["fast_and_slow_rev_s"] = scan.worker.speeds()
@@ -154,7 +159,7 @@ class ScanPlan(QDialog):
         self.scan.start_scan()
 
 
-def apply_action(panel, action, key, points=()):
+def apply_action(panel, action, key, points=(), number=0, spoken=False):
     window = panel.host
     scan, stage, find = window.autoscan_tab, window.manual_tab, window.A_Eye_Tab
 
@@ -210,6 +215,11 @@ def apply_action(panel, action, key, points=()):
         stage._refresh_connection_controls()
         stage.show_coords()
         return "Firmware greeting verified. Coordinates start at zero. No motion tested."
+    if action in ("visit", "origin"):
+        return panel.travel.revisit(key, number, lambda: state_key(window), spoken)
+    if action in ("smart_edge", "smart_base", "seek_edge", "seek_base"):
+        kind, mode = action.split("_")
+        return scan.smart_scan(mode, kind == "seek")
     if action in JOGS or action in ("path", "continue", "repeat", "reverse", "focus", "autofocus"):
         return panel.travel.action(action, key, points, lambda: state_key(window), confirm)
     if action == "scan":
@@ -226,7 +236,11 @@ def apply_action(panel, action, key, points=()):
             return "Training is busy."
         if action != "review":
             train.training_method.setCurrentIndex(int(action == "neural"))
-        train.review(action != "review")
+        train.requested_target = panel.lab.target if action != "review" else ""
+        try:
+            train.review(action != "review")
+        finally:
+            train.requested_target = ""
         return "Review closed."
     if action == "diagnose":
         return panel.recheck()

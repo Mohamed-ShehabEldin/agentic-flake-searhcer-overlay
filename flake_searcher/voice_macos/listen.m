@@ -10,6 +10,7 @@ static SFSpeechRecognitionTask *task;
 static NSString *words = @"";
 static int revision = 0;
 static BOOL finished = NO;
+static BOOL localOnly = NO;
 
 static void finish(int status) {
     if (finished) return;
@@ -34,6 +35,7 @@ static void later(double seconds, dispatch_block_t block) {
 
 static void listenForPhrase(void) {
     recognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale currentLocale]];
+    if (localOnly && !recognizer.supportsOnDeviceRecognition) finish(9);
     if (!recognizer.available) finish(4);
     request = [SFSpeechAudioBufferRecognitionRequest new];
     request.shouldReportPartialResults = YES;
@@ -77,6 +79,7 @@ int main(int argc, const char *argv[]) {
             return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSSpeechRecognitionUsageDescription"]
                 && [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"] ? 0 : 8;
         }
+        localOnly = argc == 2 && strcmp(argv[1], "--local-only") == 0;
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL allowed) {
