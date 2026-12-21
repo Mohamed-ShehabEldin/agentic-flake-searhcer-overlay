@@ -1,12 +1,36 @@
+QFrame#control_panel, QDialog#offlineModels, QDialog#chipPreview {
+    background: #f3f6fa;
+    color: #183048;
+    font-size: 13px;
+}
+QDialog#offlineModels QLabel, QDialog#chipPreview QLabel,
+QDialog#chipPreview QCheckBox, QFrame#control_panel QCheckBox, QFrame#control_panel QRadioButton {
+    color: #273f55;
+}
+QFrame#control_panel QTabBar {
+    background: white;
+}
+QFrame#control_panel QPushButton:hover:enabled {
+    background: #e8f6f7;
+    border-color: #73b8bd;
+}
+QFrame#control_panel QPushButton:disabled {
+    background: #e9eef4;
+    border-color: #e0e7ef;
+}
+QFrame#control_panel QPushButton:focus, QFrame#control_panel QLineEdit:focus,
+QFrame#control_panel QComboBox:focus {
+    border-color: #338894;
+}
 QFrame#control_panel {
-    background: #f3f5f7;
+    background: #f3f6fa;
     color: #1f2933;
-    border-left: 1px solid #aeb8c2;
+    border-left: 1px solid #e1e7ef;
 }
 
 QWidget#window_header {
-    background: #dfe5ea;
-    border-bottom: 1px solid #aeb8c2;
+    background: #ffffff;
+    border-bottom: 1px solid #e1e7ef;
 }
 
 QLabel#window_title_label {
@@ -25,9 +49,9 @@ QFrame#control_panel QPushButton#agentSend,
 QFrame#control_panel QPushButton#agentApply,
 QFrame#control_panel QPushButton#new_review_btn,
 QFrame#control_panel QPushButton#check_an_img_btn:enabled {
-    background: #135d84;
+    background: #066875;
     color: white;
-    border-radius: 4px;
+    border-radius: 9px;
     padding: 5px 8px;
 }
 
@@ -54,7 +78,7 @@ QPushButton#close_btn:hover {
 }
 
 QFrame#control_panel QTabWidget::pane {
-    background: #f3f5f7;
+    background: #f3f6fa;
     border: 0;
 }
 
@@ -62,34 +86,36 @@ QFrame#control_panel QTabBar::tab {
     min-width: 46px;
     padding: 7px 4px;
     color: #33424f;
-    background: #dfe5ea;
+    background: #ffffff;
     border: 0;
-    border-right: 1px solid #c1c9d0;
+    border-right: 1px solid transparent;
 }
 
 QFrame#control_panel QTabBar::tab:selected {
-    color: #123f65;
+    color: #046875;
     background: #ffffff;
-    border-bottom: 2px solid #1769aa;
+    border-bottom: 3px solid #036c78;
+    font-weight: 600;
 }
 
 QFrame#control_panel QScrollArea,
 QFrame#control_panel QScrollArea > QWidget > QWidget {
-    background: #f3f5f7;
+    background: #f3f6fa;
 }
 
 QFrame#control_panel QGroupBox {
-    margin-top: 10px;
-    padding-top: 8px;
+    margin-top: 2px;
+    padding-top: 22px;
     font-weight: 600;
-    border: 1px solid #c7ced6;
-    border-radius: 4px;
+    border: 1px solid #e1e8f0;
+    border-radius: 9px;
     background: #ffffff;
 }
 
 QFrame#control_panel QGroupBox::title {
-    subcontrol-origin: margin;
-    left: 8px;
+    subcontrol-origin: padding;
+    top: 7px;
+    left: 7px;
     padding: 0 4px;
     color: #33424f;
 }
@@ -108,7 +134,7 @@ QFrame#control_panel QLabel[statusState="connected"] {
 }
 
 QFrame#control_panel QLabel[statusState="busy"] {
-    color: #1769aa;
+    color: #036c78;
     font-weight: 600;
 }
 
@@ -124,8 +150,12 @@ QFrame#control_panel QLabel[statusState="unknown"] {
 }
 
 QFrame#control_panel QPushButton {
-    min-height: 26px;
-    padding: 3px 8px;
+    min-height: 24px;
+    padding: 4px 7px;
+    color: #1a374c;
+    background: white;
+    border: 1px solid #d5dee8;
+    border-radius: 8px;
 }
 
 QFrame#control_panel QPushButton[safety="true"] {
@@ -151,10 +181,78 @@ QFrame#control_panel QLineEdit,
 QFrame#control_panel QComboBox,
 QFrame#control_panel QSpinBox,
 QFrame#control_panel QDoubleSpinBox {
-    min-height: 24px;
-    background: white;
+    min-height: 26px;
+    padding: 2px 4px;
+    background: #ffffff;
+    color: #1a3041;
+    border: 1px solid #d5dfe9;
+    border-radius: 7px;
 }
 
 QFrame#control_panel QWidget:disabled {
     color: #7a828a;
+}
+
+QFrame#control_panel QPushButton[segment="true"]:checked,
+QFrame#control_panel QPushButton[primary="true"]:enabled,
+QDialog#chipPreview QPushButton[primary="true"]:enabled,
+QDialog#offlineModels QPushButton[primary="true"]:enabled {
+    background: #066875;
+    color: white;
+    border: 1px solid #066875;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 5px 8px;
+}
+QFrame#control_panel QLabel[heading="true"], QLabel#method_label {
+    color: #112e44;
+    font-size: 15px;
+    font-weight: 600;
+}
+QDialog#chipPreview QLabel[heading="true"], QDialog#offlineModels QLabel[heading="true"] {
+    font-weight: 600;
+    font-size: 20px;
+    color: #142e44;
+}
+QFrame#control_panel QProgressBar {
+    border-radius: 5px;
+    background: #dee7ee;
+    text-align: center;
+    color: #142e44;
+}
+QFrame#control_panel QProgressBar::chunk {
+    background: #7fd2c7;
+    border-radius: 5px;
+}
+QFrame#control_panel QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+}
+QFrame#control_panel QScrollBar::handle:vertical {
+    background: #bccbd9;
+    min-height: 24px;
+    border-radius: 4px;
+}
+QFrame#control_panel QScrollBar::add-line:vertical,
+QFrame#control_panel QScrollBar::sub-line:vertical { height: 0; }
+QFrame#control_panel QScrollBar::add-page:vertical,
+QFrame#control_panel QScrollBar::sub-page:vertical { background: transparent; }
+
+QFrame#control_panel QLabel, QFrame#control_panel QCheckBox, QFrame#control_panel QRadioButton,
+QFrame#control_panel QPushButton, QFrame#control_panel QComboBox, QFrame#control_panel QSpinBox,
+QFrame#control_panel QDoubleSpinBox, QFrame#control_panel QLineEdit, QFrame#control_panel QTextBrowser,
+QFrame#control_panel QGroupBox, QFrame#control_panel QTabBar::tab {
+    font-size: 13px;
+}
+QFrame#control_panel QGroupBox {
+    padding-top: 23px;
+    padding-bottom: 5px;
+}
+QFrame#control_panel QGroupBox::title {
+    top: 8px;
+}
+QFrame#control_panel QPushButton[primary="true"]:enabled:hover,
+QFrame#control_panel QPushButton#new_review_btn:enabled:hover {
+    background: #035c69;
+    color: white;
 }

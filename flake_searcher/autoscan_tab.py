@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QWidget, QFileDialog, QLabel, QPushButton
+from PyQt5.QtWidgets import QWidget, QFileDialog, QLabel, QPushButton, QButtonGroup, QHBoxLayout, QVBoxLayout, QGroupBox, QComboBox, QGridLayout
 from PyQt5.QtCore import QThread, pyqtSignal, QTimer, Qt
 from PyQt5 import uic
 import os
@@ -258,10 +258,7 @@ class AutoScan(QWidget):
         self.scan_counts = {}
         self.candidates = []
         self.scan_start = self.scan_controller = None
-        self.smart_btn = QPushButton("Smart scan…")
-        self.smart_btn.setToolTip("Trace a chip edge or wait for a full frame of microscope base.")
-        self.smart_btn.clicked.connect(lambda: self.smart_scan())
-        self.auto_content_layout.insertWidget(0, self.smart_btn)
+        self.setup_modes()
         self.guard_timer = QTimer(self)
         self.guard_timer.setInterval(250)
         self.guard_timer.timeout.connect(self.guard_smart_scan)
@@ -312,7 +309,7 @@ class AutoScan(QWidget):
         self.ymmm.clicked.connect(self.ymmmf)
 
         # scan
-        self.start_btn.clicked.connect(self.start_scan)
+        self.start_btn.clicked.connect(self.run_selected)
         self.stop_btn.clicked.connect(self.stop_scan)
         self.stop_btn.setEnabled(False)
         self.scan_progress.setRange(0, 1)
@@ -322,15 +319,113 @@ class AutoScan(QWidget):
         self.detector_label.setTextFormat(Qt.PlainText)
         self.output_layout.addWidget(self.detector_label, 2, 0, 1, 2)
 
+    def setup_modes(self):
+        self.modes = QButtonGroup(self)
+        bar = QHBoxLayout()
+        for index, title in enumerate(("Regular", "Smart")):
+            button = QPushButton(title)
+            button.setProperty("segment", True)
+            button.setCheckable(True)
+            self.modes.addButton(button, index)
+            bar.addWidget(button)
+        self.auto_root_layout.insertLayout(0, bar)
+        self.regular_btn, self.smart_btn = self.modes.buttons()
+        self.start_btn.setProperty("primary", True)
+        self.scan_progress.setFormat("Idle")
+        self._set_scan_status("Set the frame counts and choose an output folder.")
+        self.scan_actions_layout.setStretch(0, 2)
+        self.scan_actions_layout.setStretch(1, 1)
+        self.grid_box = QGroupBox("Scan area")
+        grid = QGridLayout(self.grid_box)
+        for column, axis in enumerate(("x", "y"), 1):
+            grid.addWidget(QLabel(axis.upper()), 0, column)
+            for i, (label, suffix) in enumerate((("Frames", "multible"), ("Steps", "angle_bx"),
+                                                 ("Rev/s", "speed_bx")), 1):
+                if column == 1:
+                    grid.addWidget(QLabel(label), i, 0)
+                field = getattr(self, axis + "_" + suffix)
+                field.setAccessibleName(axis.upper() + " " + label)
+                grid.addWidget(field, i, column)
+            for label in ("speed", "step", "count"):
+                getattr(self, axis + "_" + label + "_label").hide()
+        self.auto_content_layout.insertWidget(0, self.grid_box)
+        self.smart_box = QGroupBox("When should the stage turn?")
+        content = QVBoxLayout(self.smart_box)
+        content.setSpacing(10)
+        self.boundary = QComboBox()
+        self.boundary.addItems(["At the chip edge", "After a full frame of base"])
+        content.addWidget(self.boundary)
+        def paragraph(text):
+            label = QLabel(text)
+            label.setWordWrap(True)
+            content.addWidget(label)
+            return label
+        description = paragraph("")
+        def explain(index):
+            description.setText(("Turn when the leading side leaves the chip.",
+                                 "Cross small gaps. Turn when almost no chip is visible.")[index])
+        self.boundary.currentIndexChanged.connect(explain)
+        explain(0)
+        paragraph("Set up a preview").setProperty("heading", True)
+        paragraph("1   Position the view at a chip corner.")
+        paragraph("2   Open Preview chip and click bare substrate. Check the green area.")
+        paragraph("3   Review travel limits and where to save frames before starting.")
+        self.example_btn = QPushButton("Try an example without a stage")
+        self.example_btn.clicked.connect(self.example)
+        content.addWidget(self.example_btn)
+        self.auto_content_layout.insertWidget(0, self.smart_box)
+        self.smart_detector = QLabel()
+        self.smart_detector.setWordWrap(True)
+        self.smart_detector.setTextFormat(Qt.PlainText)
+        self.smart_detector.setProperty("secondary", True)
+        self.auto_content_layout.insertWidget(1, self.smart_detector)
+        self.expert = False
+        self.regular_btn.setChecked(True)
+        self.smart_btn.toggled.connect(self.mode_changed)
+        self.update_mode()
+
+    def mode_changed(self, smart):
+        self.update_mode()
+        if not self.worker:
+            self.scan_progress.setVisible(not smart)
+            self.scan_progress.setFormat("Idle")
+            self._set_progress(0, 1)
+            self._set_scan_status("Preview first. No movement until you confirm." if smart else
+                                  "Set the frame counts and choose an output folder.")
+
+    def update_mode(self):
+        smart = self.smart_btn.isChecked()
+        for group in (self.grid_box, self.output_group, self.fast_axis_grp, self.saving_grp):
+            group.setVisible(not smart)
+        for group in (self.x_axis_group, self.y_axis_group):
+            group.setVisible(self.expert and not smart)
+        self.smart_box.setVisible(smart)
+        self.smart_detector.setVisible(smart)
+        self.start_btn.setText("Preview chip…" if smart else "Start regular scan")
+        self.auto_scroll_area.verticalScrollBar().setValue(0)
+
+    def run_selected(self):
+        if self.smart_btn.isChecked():
+            self.smart_scan(("edge", "base")[self.boundary.currentIndex()])
+        else:
+            self.start_scan()
+
+    def example(self):
+        from .chip_dialog import ChipDialog, example_frame
+        mode = ("edge", "base")[self.boundary.currentIndex()]
+        ChipDialog(self, example_frame(), mode=mode, example=True).exec_()
+
     def show_detector(self):
         pipeline = self.worker.pipeline if self.worker else self.a_eye_tab.pipeline
         path = pipeline.active_path
         if pipeline.second_path:
+            self.smart_detector.setText(f"Save all frames · {display_name(path)} + {display_name(pipeline.second_path)}")
             self.detector_label.setText(
                 f"A · {display_name(path)}\nB · {display_name(pipeline.second_path)}\n"
                 "Either model counts as a match.")
             self.detector_label.setToolTip(f"{path}\n{pipeline.second_path}")
             return
+        self.smart_detector.setText("Save all frames · " + (display_name(path) if path else "No flake detector loaded"))
         self.detector_label.setText(
             f"Model · {display_name(path)}" if path else
             "No model selected. All frames will be saved. Select a model in Find to filter.")
@@ -340,6 +435,8 @@ class AutoScan(QWidget):
         set_status(self.scan_info, text, state)
 
     def _set_progress(self, done, total):
+        if done and self.scan_progress.format() == "Idle":
+            self.scan_progress.setFormat("%v / %m frames")
         total = max(1, int(total))
         self.scan_progress.setRange(0, total)
         self.scan_progress.setValue(min(total, max(0, int(done))))
@@ -524,12 +621,7 @@ class AutoScan(QWidget):
     def _update_coords(self):
         mc = self.mc()
         if mc is None:
-            z = "?" if self._supports_axis('Z') else "unavailable"
-            set_status(
-                self.coord_display,
-                f"X: ?, Y: ?, Z: {z} — not connected",
-                "unknown",
-            )
+            set_status(self.coord_display, "Stage not connected", "neutral")
         elif not mc.is_position_valid():
             z = "?" if mc.supports_axis('Z') else "unavailable"
             set_status(
@@ -561,18 +653,23 @@ class AutoScan(QWidget):
 
     def smart_scan(self, mode="edge", single=False):
         from .chip_dialog import ChipDialog
-        mc = self._require_controller()
-        if mc is None or self.worker or self.manual_tab.has_active_motion() or self.has_active_jogging():
-            return "Connect an idle stage with a known position first."
+        if self.worker or self.manual_tab.has_active_motion() or self.has_active_jogging():
+            self._set_scan_status("Wait for motion to finish first.", "warning")
+            return self.scan_info.text()
+        self.smart_btn.setChecked(True)
+        self.boundary.setCurrentIndex(int(mode == "base"))
+        mc = self.mc() if self._controller_ready() else None
         region = self.image_frame_manager.region()
-        revision = mc.revision
+        revision = mc.revision if mc else None
         try:
             frame = self.image_frame_manager.get_screenshot(region)
+            if frame.ndim != 3 or frame.shape[2] != 3 or min(frame.shape[:2]) < 32:
+                raise ValueError("Invalid capture")
         except Exception:
             self._set_scan_status("Check microscope capture permissions.", "error")
             return self.scan_info.text()
-        dialog = ChipDialog(self, frame, self.saving_folder_lineEdit.text().strip(), mode, single)
-        if not dialog.exec_() or not dialog.start.isEnabled():
+        dialog = ChipDialog(self, frame, self.saving_folder_lineEdit.text().strip(), mode, single, connected=mc is not None)
+        if not dialog.exec_() or mc is None or not dialog.start.isEnabled():
             return "Smart scan cancelled."
         if (self.mc() is not mc or not self._controller_ready() or mc.revision != revision
                 or self.image_frame_manager.region() != region):
@@ -649,7 +746,10 @@ class AutoScan(QWidget):
         self.scan_connection = mc.connection_id
         self.scan_start = mc.get_x(), mc.get_y(), mc.get_z()
         self.candidates = []
+        (self.smart_btn if smart else self.regular_btn).setChecked(True)
+        self.regular_btn.setEnabled(False)
         self.smart_btn.setEnabled(False)
+        self.auto_scroll_area.setEnabled(False)
         if route:
             self.guard_timer.start()
         self.scan_number += 1
@@ -666,8 +766,11 @@ class AutoScan(QWidget):
         self._set_jogging_enabled(False)
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
+        self.scan_progress.show()
+        self.scan_progress.setFormat("%v frames · limit %m" if route else "%v / %m frames")
         self._set_progress(0, slow_n * fast_n)
         self._set_scan_status(
+            "Smart scan running. Press Stop to interrupt." if route else
             f"Scanning {slow_n} × {fast_n} positions — press Stop to interrupt.",
             "busy",
         )
@@ -720,7 +823,9 @@ class AutoScan(QWidget):
 
     def on_finished(self):
         self.guard_timer.stop()
+        self.regular_btn.setEnabled(True)
         self.smart_btn.setEnabled(True)
+        self.auto_scroll_area.setEnabled(True)
         reason = self.worker.reason
         if reason:
             self.scan_counts["reason"] = reason

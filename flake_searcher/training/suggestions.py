@@ -3,13 +3,18 @@
 import cv2
 import numpy as np
 
-from .review import fit
+from .review import fit, positives
 
 
 def examples(project):
     """Ignore indistinguishable positives without blocking further review."""
-    return [row for row in project["images"] if row["decision"] == "yes"
-            and max(abs(x-y) for x, y in zip(row["rgb"], row["bg"])) >= 4]
+    rows = []
+    for row in project["images"]:
+        usable = [p for p in positives(row)
+                  if max(abs(x-y) for x, y in zip(p["rgb"], row["bg"])) >= 4]
+        if usable:
+            rows.append(dict(row, rgb=usable[0]["rgb"], xy=usable[0]["xy"], additional=usable[1:]))
+    return rows
 
 
 def suggest_flake(project, row, image):
@@ -54,8 +59,9 @@ def suggest_background(image, row):
     grid = image[::step, ::step]
     b, g, r = row["bg"][::-1]
     mask = cv2.inRange(grid, (b-5, g-5, r-5), (b+5, g+5, r+5))
-    x, y = row["xy"]
-    cv2.circle(mask, (x//step, y//step), max(4, min(mask.shape)//10), 0, -1)
+    for p in [row, *row.get("additional", [])]:
+        x, y = p["xy"]
+        cv2.circle(mask, (x//step, y//step), max(4, min(mask.shape)//10), 0, -1)
     depth = cv2.distanceTransform(np.pad(mask, 1), cv2.DIST_L2, 5)
     _, radius, _, (x, y) = cv2.minMaxLoc(depth)
     if radius < 3:

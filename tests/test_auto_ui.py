@@ -24,6 +24,47 @@ class AutoTabUiTests(unittest.TestCase):
         self.window.close()
         self.app.processEvents()
 
+    def test_smart_mode_hides_grid_and_previews_without_motion(self):
+        from unittest.mock import patch
+        from flake_searcher.chip_dialog import ChipDialog, example_frame
+        from PyQt5.QtTest import QTest
+        tab = self.tab
+        tab.x_multible.setValue(17)
+        tab.smart_btn.click()
+        self.app.processEvents()
+        self.assertFalse(tab.regular_btn.isChecked())
+        self.assertFalse(tab.x_multible.isVisibleTo(tab))
+        self.assertFalse(tab.scan_progress.isVisibleTo(tab))
+        self.assertTrue(tab.boundary.isVisibleTo(tab))
+        self.assertIn("Preview", tab.start_btn.text())
+        tab.boundary.setCurrentIndex(1)
+        seen = []
+
+        def preview(d):
+            seen.append(d)
+            self.assertFalse(d.connected)
+            self.assertEqual(d.mode.currentIndex(), 1)
+            QTest.mouseClick(d.image, Qt.LeftButton)
+            self.assertTrue(d.plan)
+            d.confirm.setChecked(True)
+            self.assertFalse(d.start.isEnabled())
+            return 1
+        with patch.object(ChipDialog, "exec_", new=preview), \
+             patch.object(tab.image_frame_manager, "get_screenshot", return_value=example_frame()) as capture, \
+             patch.object(tab, "start_scan") as start:
+            tab.example_btn.click()
+            capture.assert_not_called()
+            tab.start_btn.click()
+            capture.assert_called_once()
+            self.assertEqual(len(seen), 2)
+            start.assert_not_called()
+            tab.regular_btn.click()
+            self.assertTrue(tab.x_multible.isVisibleTo(tab))
+            self.assertEqual(tab.x_multible.value(), 17)
+            self.assertFalse(tab.smart_box.isVisibleTo(tab))
+            tab.start_btn.click()
+            start.assert_called_once_with()
+
     def test_defaults_and_scan_geometry_inputs_are_preserved(self):
         self.assertAlmostEqual(self.tab.x_speed_bx.value(), 0.4)
         self.assertAlmostEqual(self.tab.y_speed_bx.value(), 0.4)

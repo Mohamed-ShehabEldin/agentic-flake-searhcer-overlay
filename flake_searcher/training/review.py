@@ -166,6 +166,13 @@ def save_review(path, project):
     os.replace(tmp.name, path)
 
 
+def positives(row):
+    """Keep the first target in the original review fields for older reviews."""
+    if row["decision"] != "yes":
+        return []
+    return [row, *row.get("additional", [])]
+
+
 def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=0,
         min_area_px=1000, max_aspect=10):
     include, exclude = [], []
@@ -174,7 +181,7 @@ def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=
         bg = np.array(row["bg"], dtype=int)
         samples = [(point["rgb"], False) for point in row["rejected"]]
         if row["decision"] == "yes":
-            samples.append((row["rgb"], True))
+            samples.extend((p["rgb"], True) for p in positives(row))
             hashes.add(row["sha256"])
         for rgb, positive in samples:
             delta = np.array(rgb, dtype=int) - bg
@@ -222,10 +229,12 @@ def compare(project, progress=None):
             model = fit(dict(project, images=others), mode)
             mask, _, _, count = model.regions(image, 5)
             largest, _ = largest_region(mask)
-            x, y = row["xy"]
-            point = (min(y//5, mask.shape[0]-1), min(x//5, mask.shape[1]-1))
+            points = [(min(y//5, mask.shape[0]-1), min(x//5, mask.shape[1]-1))
+                      for x, y in (p["xy"] for p in positives(row))]
+            point = points[0]
             first = largest is not None and bool(largest[point])
             result[mode] = dict(regions=count, hit=bool(mask[point]), largest_hit=first,
+                                hits=sum(bool(mask[pt]) for pt in points), targets=len(points),
                                 coverage=float(mask.mean()))
         results.append(result)
     return results

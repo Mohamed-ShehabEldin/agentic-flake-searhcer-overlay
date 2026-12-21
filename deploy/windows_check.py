@@ -64,6 +64,8 @@ def main():
         assert window.agent.transport.job is None
         panel = window.agent
         assert panel.provider.count() == 6
+        assert panel.offline_btn.isVisible() and not panel.hint.isVisible()
+        assert panel.talk.toolTip() and panel.hands_free.toolTip()
         assert panel.talk.isVisible() and panel.hands_free.isVisible()
         panel.entry.setText("draw an N")
         panel.send()
@@ -82,11 +84,19 @@ def main():
         from PyQt5.QtCore import Qt
         edge = np.full((128, 240, 3), [200, 110, 152], np.uint8)
         edge[:, :50] = 10
+        scan = window.autoscan_tab
+        window.tab_widget.setCurrentWidget(scan)
+        scan.smart_btn.click()
+        app.processEvents()
+        assert scan.boundary.isVisibleTo(scan) and not scan.x_multible.isVisibleTo(scan)
+        scan.regular_btn.click()
+        assert scan.x_multible.isVisibleTo(scan) and not scan.smart_box.isVisibleTo(scan)
         plan = ChipDialog(window, edge, "test")
         plan.show()
         app.processEvents()
         QTest.mouseClick(plan.image, Qt.LeftButton)
         assert plan.plan and not plan.start.isEnabled()
+        plan.review.click()
         plan.confirm.setChecked(True)
         assert plan.start.isEnabled()
         plan.reject()

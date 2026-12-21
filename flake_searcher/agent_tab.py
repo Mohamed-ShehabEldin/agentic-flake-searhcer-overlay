@@ -59,6 +59,10 @@ class AgentTab(ProviderControls, QWidget):
         self.clear = QPushButton("Clear")
         self.clear.clicked.connect(self.clear_chat)
         self.row(self.provider, self.account, self.clear)
+        self.offline_btn = QPushButton("Offline models…")
+        self.offline_btn.setToolTip("Set up a local chat model with Ollama")
+        self.offline_btn.clicked.connect(self.downloads)
+        self.layout_box.addWidget(self.offline_btn)
         self.model = QComboBox()
         self.model.setAccessibleName("Assistant model")
         self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -79,7 +83,7 @@ class AgentTab(ProviderControls, QWidget):
         self.log.setMinimumHeight(24)
         self.log.setOpenLinks(False)
         self.log.document().setMaximumBlockCount(350)
-        self.log.setStyleSheet("QTextBrowser {background:white; border:1px solid #c8d5dc; padding:5px; color:#203442}")
+        self.log.setStyleSheet("QTextBrowser {background:white; border:1px solid #e0e6ee; border-radius:12px; padding:9px; color:#203442}")
         self.layout_box.addWidget(self.log, 1)
         self.apply = QPushButton()
         self.apply.clicked.connect(self.accept)
@@ -106,10 +110,15 @@ class AgentTab(ProviderControls, QWidget):
             local.setCheckable(True)
             local.toggled.connect(self.local_speech)
         menu.addSeparator()
-        for name in ("smart_edge", "smart_base", "origin", "status", "connect", "load", "second", "inspect", "diagnose", "vision", "scan", "slower",
-                     "left", "right", "up", "down", "repeat", "reverse", "continue",
-                     "focus", "autofocus", "colour", "neural", "review"):
-            menu.addAction(LABELS.get(name, "Scan status"), lambda checked=False, k=name: self.shortcut(k))
+        for title, names in (
+            ("Scan", ("scan", "smart_edge", "smart_base", "status", "origin", "slower")),
+            ("Stage", ("connect", "left", "right", "up", "down", "repeat", "reverse", "continue")),
+            ("Find and focus", ("load", "second", "inspect", "diagnose", "vision", "focus", "autofocus")),
+            ("Train", ("colour", "neural", "review")),
+        ):
+            group = menu.addMenu(title)
+            for name in names:
+                group.addAction(LABELS.get(name, "Scan status"), lambda checked=False, k=name: self.shortcut(k))
         self.quick.setMenu(menu)
         self.talk.clicked.connect(self.listen)
         self.speak = QCheckBox("Speak replies", self)
@@ -120,7 +129,7 @@ class AgentTab(ProviderControls, QWidget):
         self.hint.setProperty("secondary", True)
         self.hint.setWordWrap(True)
         self.layout_box.addWidget(self.hint)
-        self.voice.status.connect(self.hint.setText)
+        self.voice.status.connect(self.voice_status)
         self.transport.catalog.connect(self.catalog_ready)
         self.model.currentIndexChanged.connect(self.select_efforts)
         self.transport.result.connect(self.receive)
@@ -184,8 +193,12 @@ class AgentTab(ProviderControls, QWidget):
             row.addWidget(widget, int(not i))
         self.layout_box.addLayout(row)
 
+    def voice_status(self, message):
+        self.hint.setText(message)
+        self.hint.setVisible(bool(message) and self.height() > 360)
+
     def resizeEvent(self, event):
-        self.hint.setVisible(self.height() > 360)
+        self.hint.setVisible(bool(self.hint.text()) and self.height() > 360)
         super().resizeEvent(event)
 
     def showEvent(self, event):
@@ -238,7 +251,7 @@ class AgentTab(ProviderControls, QWidget):
         self.log.clear()
         self.entry.clear()
         provider = self.provider.currentIndex()
-        text = ["Try “I want hBN” or “smart scan”. For offline chat, open Actions → Offline model downloads.",
+        text = ["Try “List models” or “Smart scan”. For local AI chat, choose Offline models above.",
                 "ChatGPT uses Codex. Sign in in your browser. Messages and scan summaries go to OpenAI. "
                 "Sign out here and in the browser before leaving a shared PC.",
                 "Ollama receives messages and scan summaries on this PC. Choose a local model."][provider] if provider not in API else (
@@ -250,7 +263,7 @@ class AgentTab(ProviderControls, QWidget):
     def reset_mic(self):
         self.dictating = False
         self.talk.setChecked(False)
-        self.hint.setText("Voice chat on" if self.hands_free.isChecked() else "Mic to dictate  ·  Waveform to chat")
+        self.voice_status("Voice chat on" if self.hands_free.isChecked() else "")
 
     def line(self, who, text):
         color = "#95531b" if who == "You" else "#096584"
@@ -381,7 +394,7 @@ class AgentTab(ProviderControls, QWidget):
             self.say("Cancelled.")
             return
         if self.transport.job:
-            self.hint.setText("Waiting for reply · Listening for stop only")
+            self.voice_status("Waiting for reply · Listening for stop only")
             return
         if self.entry.text():
             self.line("App", "Voice input skipped to keep your draft.")
@@ -395,7 +408,7 @@ class AgentTab(ProviderControls, QWidget):
             widget.setEnabled(not value)
         self.talk.setEnabled(not value and not self.hands_free.isChecked())
         if value:
-            self.hint.setText("Waiting…")
+            self.voice_status("Waiting…")
         elif not self.voice.listener:
             self.reset_mic()
         self.entry.setPlaceholderText("Waiting…" if value else "Ask or dictate…")

@@ -29,8 +29,7 @@ delays make voice unsuitable as a physical emergency stop.
 The **Offline guide** knows stage controls, numbered candidates, inventory
 and training help. Say “list models”, “diagnostics”, “find the edge of the
 chip” or “smart scan by full frame”. No download or account is needed for
-these rules. For open-ended conversation use **Actions → Offline model
-downloads** while online. Install and start [Ollama](https://ollama.com/download),
+these rules. For open-ended conversation use **Agent → Offline models** while online. Install and start [Ollama](https://ollama.com/download),
 then download one model. Try [Qwen3-VL 4B](https://ollama.com/library/qwen3-vl:4b)
 for text and approved photos. A smaller text-only option and larger vision
 option are also available. Select Ollama in Agent and click Reload. Test

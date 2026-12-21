@@ -4,9 +4,18 @@ Try a photo and a disconnected stage first. Check the live view, motor orientati
 camera refresh, physical limits and clearance before any movement. Keep the
 physical disconnect accessible. Stop requests can leave a command in flight.
 
-1. Open **Scan → Smart scan** with an idle connected stage. Start on a side or
-   corner with at least 8% of the chip visible. Keep the microscope view clear.
-2. Click a representative pink or violet substrate patch away from flakes.
+In **Scan**, choose one mode at the top. **Regular** uses X and Y frame
+counts. **Smart** ignores those counts and turns based on the camera image.
+Try **Smart → Try an example without a stage** to practise on a simulated chip.
+It cannot start a motor. Expert mode is optional.
+
+1. For your own image, place the overlay on the microscope view near a chip
+   corner. Keep at least 8% of the chip visible. Choose **Smart → Preview chip**.
+   With no stage connected, you can still try the preview. For movement,
+   connect and initialise the stage first, then reopen the preview.
+2. Click bare substrate once, for example a pink or violet area away from
+   flakes. This samples one colour for the scan. No training data is saved
+   and no second click on the background is required.
    Green shading should cover the chip and leave the base clear. Adjust colour
    tolerance. Try another patch if the base also turns green.
 3. Choose **Turn at chip edge** for one chip. The algorithm looks at the side
@@ -14,7 +23,7 @@ physical disconnect accessible. Stop requests can leave a command in flight.
    Choose **Wait for full base frame** to continue across partial gaps. A frame
    with less than 2% chip counts as empty. Select 2 or more consecutive empty
    frames to bridge a narrow gap. A wider gap still ends that row.
-4. Enter the signed X and Y pitch in motor steps. Start with a small movement
+4. Choose **Review travel and saving**. Enter signed X and Y pitch in steps. Start with a small movement
    and check which side comes into view for positive X. Tick the orientation
    option if it reveals the left side. Negative Y often means down. Verify
    this on your own instrument. Set Y travel to zero for a single pass.
@@ -33,12 +42,18 @@ Software limits are relative to the start. They cannot sense a physical stop.
 
 ## Compare detectors
 
-In **Train**, choose the colour model and review one target at one objective.
-Confirm at least two different photos and select **Compare methods**. Each
-photo is held out in turn. Look for the selected point in the largest region
-and inspect extra regions on blank fields. They may be real flakes.
-Pick **RGB colour**, **Border contrast** or **Calibrated contours** and
-choose **Train and save**. New versions are separate .flake.json files.
+Choose **Train → Colour model → Calibrated contours → Choose training photos**.
+Use one target and magnification. You can switch the colour method in the
+review before saving. There is no need to train RGB first.
+
+For two targets in one photo, click the first, choose **+ Add another**, click
+the second and choose **Confirm flake**. Repeat **+ Add another** for more.
+Green markers show saved points. **Clear photo labels** resets this photo.
+When training a neural network, also confirm a separate non-target patch.
+
+Confirm at least two different photos for adaptive suggestions and **Compare
+methods**. Comparison holds out entire photos and scores every selected point.
+Inspect extra regions on blank fields. Choose **Train and save**. New versions are separate .flake.json files.
 Use **Use in Find** when ready. The original .h5 network is still available
 for training with confirmed positive and negative patches.
 

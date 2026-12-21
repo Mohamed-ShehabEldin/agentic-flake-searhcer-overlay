@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+from PyQt5.QtWidgets import (QSizePolicy, QGroupBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QFileDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
 from .chip_scan import ChipPlan
 
@@ -17,38 +17,72 @@ def spin(low, high, value):
 
 def row(*widgets):
     box = QHBoxLayout()
+    box.setSpacing(6)
     for widget in widgets:
         box.addWidget(widget)
     return box
 
 
+def example_frame():
+    frame = np.full((240, 480, 3), (38, 40, 54), np.uint8)
+    cv2.fillConvexPoly(frame, np.array([[92, 40], [479, 18], [479, 239], [104, 239]]),
+                       (212, 146, 188))
+    for x, y in ((185, 127), (368, 181)):
+        cv2.fillConvexPoly(frame, np.array([[x-15, y], [x, y-12], [x+24, y+4], [x-2, y+11]]),
+                           (103, 115, 188))
+    return frame
+
+
 class ChipDialog(QDialog):
-    def __init__(self, parent, frame, folder="", mode="edge", single=False):
+    def __init__(self, parent, frame, folder="", mode="edge", single=False, *, connected=True, example=False):
         super().__init__(parent)
         self.setWindowTitle("Find boundary" if single else "Smart scan")
+        self.setObjectName("chipPreview")
+        self.setMinimumWidth(500)
+        self.connected = connected and not example
         self.frame = frame
         self.reference = None
+        self.sample_xy = None
         self.folder = folder
         self.plan = None
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Click bare chip in this view. Green shading shows the chip."))
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+        self.resize(520, 520)
+        title = QLabel("Practice on a sample chip" if example else "Pick the chip colour")
+        title.setProperty("heading", True)
+        layout.addWidget(title)
+        guide = QLabel("Click bare substrate, such as pink or violet silicon. Avoid flakes and the base. "
+                       "This sets the colour for this scan only.")
+        guide.setWordWrap(True)
+        layout.addWidget(guide)
         self.image = QLabel()
         self.image.setAlignment(Qt.AlignCenter)
         self.image.setCursor(Qt.CrossCursor)
         self.image.mousePressEvent = self.pick
         layout.addWidget(self.image, 0, Qt.AlignHCenter)
         form = QFormLayout()
-        layout.addLayout(form)
+        form.setContentsMargins(10, 10, 10, 14)
+        form.setVerticalSpacing(10)
+        form.setRowWrapPolicy(QFormLayout.DontWrapRows)
+        self.settings = QGroupBox("Travel and saving")
+        self.settings.setLayout(form)
+        self.settings.setSizePolicy(self.settings.sizePolicy().horizontalPolicy(), QSizePolicy.Minimum)
         self.mode = QComboBox()
         self.mode.addItems(["Turn at chip edge", "Wait for full base frame"])
         self.mode.setCurrentIndex(int(mode == "base"))
         self.gap = spin(1, 5, 1)
         self.gap.setSuffix(" empty")
         self.gap.setToolTip("Consecutive base frames needed. Increase to bridge a narrow gap between chips.")
-        form.addRow("Boundary", row(self.mode, self.gap))
+        layout.addLayout(row(self.mode, self.gap))
         self.tolerance = spin(10, 90, 40)
         self.mirror = QCheckBox("Positive X reveals the left side")
-        form.addRow("Colour tolerance", row(self.tolerance, self.mirror))
+        self.adjust = QCheckBox("Adjust colour tolerance")
+        layout.addLayout(row(self.adjust, self.tolerance))
+        self.tolerance.hide()
+        self.adjust.toggled.connect(self.tolerance.setVisible)
+        self.adjust.toggled.connect(self.fit_content)
+        form.addRow(self.mirror)
         self.dx, self.dy = spin(-1000, 1000, 10), spin(-1000, 1000, -10)
         self.width_limit, self.height_limit = spin(1, 20000, 200), spin(0, 20000, 0 if single else 100)
         self.dy.setEnabled(not single)
@@ -67,22 +101,55 @@ class ChipDialog(QDialog):
         self.note = QLabel()
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
+        self.review = QPushButton("Review travel and saving…")
+        self.review.setProperty("primary", True)
+        self.review.setVisible(self.connected)
+        self.review.clicked.connect(self.review_travel)
+        layout.addWidget(self.review)
+        layout.addWidget(self.settings)
+        self.settings.hide()
+        if not self.connected:
+            notice = QLabel("Practice only. No hardware will move." if example else
+                            "Preview only. Connect and initialise the stage in Stage, then reopen this preview.")
+            notice.setWordWrap(True)
+            layout.addWidget(notice)
         self.confirm = QCheckBox("I checked orientation, clearance, limits and live capture")
         layout.addWidget(self.confirm)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel | QDialogButtonBox.Ok)
-        self.start = buttons.button(QDialogButtonBox.Ok)
+        self.confirm.hide()
+        self.start = QPushButton(self)
         self.start.setText("Find boundary" if single else "Start smart scan")
         self.start.setAutoDefault(False)
-        buttons.button(QDialogButtonBox.Cancel).setDefault(True)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        self.start.hide()
+        self.start.setProperty("primary", True)
+        close = QPushButton("Cancel" if self.connected else "Done")
+        close.setDefault(True)
+        self.start.clicked.connect(self.accept)
+        close.clicked.connect(self.reject)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        buttons.addWidget(close)
+        buttons.addWidget(self.start)
+        layout.addLayout(buttons)
         self.confirm.toggled.connect(self.enable)
         for field in (self.gap, self.tolerance, self.dx, self.dy, self.width_limit, self.height_limit, self.speed):
             field.valueChanged.connect(self.refresh)
         self.mode.currentIndexChanged.connect(self.refresh)
         self.mirror.toggled.connect(self.refresh)
         self.refresh()
+
+    def review_travel(self):
+        if self.connected and self.plan:
+            self.settings.show()
+            self.adjust.setChecked(False)
+            self.confirm.show()
+            self.start.show()
+            self.review.hide()
+            self.refresh()
+
+    def fit_content(self):
+        self.layout().invalidate()
+        self.layout().activate()
+        self.resize(self.width(), max(self.sizeHint().height(), self.layout().totalHeightForWidth(self.width())) + 12)
 
     def choose(self):
         path = QFileDialog.getExistingDirectory(self, "Save all smart scan frames", self.folder)
@@ -97,20 +164,22 @@ class ChipDialog(QDialog):
         x, y = int(event.x()*w/self.image.width()), int(event.y()*h/self.image.height())
         patch = self.frame[max(0,y-3):y+4, max(0,x-3):x+4]
         if patch.size:
+            self.sample_xy = (x, y)
             self.reference = tuple(map(int, np.median(patch, axis=(0, 1))))
             self.refresh()
 
     def enable(self):
-        self.start.setEnabled(bool(self.plan and self.folder and self.confirm.isChecked()))
+        ready = self.connected and not self.settings.isHidden() and self.plan and self.folder
+        self.start.setEnabled(bool(ready and self.confirm.isChecked()))
 
     def refresh(self):
         self.confirm.setChecked(False)
-        self.gap.setEnabled(bool(self.mode.currentIndex()))
+        self.gap.setVisible(bool(self.mode.currentIndex()))
         self.plan = None
         h, w = self.frame.shape[:2]
-        scale = min(406/w, 156/h)
+        scale = min(444/w, (110 if not self.settings.isHidden() else 216)/h)
         view = cv2.resize(self.frame, (max(1, round(w*scale)), max(1, round(h*scale))))
-        message = "Select the chip, then check the shaded area. Start at a side or corner."
+        message = "Green will show where the software sees chip material."
         if self.reference:
             try:
                 plan = ChipPlan(self.reference, ("edge", "base")[self.mode.currentIndex()],
@@ -123,13 +192,24 @@ class ChipDialog(QDialog):
                 if mask.mean() < .08:
                     raise ValueError("Less than 8% chip. Select a representative substrate patch.")
                 self.plan = plan
-                message = (f"{mask.mean():.0%} chip · From here X {(plan.cols-1)*plan.dx:+} and "
+                message = (f"Green covers {mask.mean():.0%} of this view. Check it follows the chip. "
+                           "Click again to change the sample.")
+                if not self.settings.isHidden():
+                    message = (f"{mask.mean():.0%} chip · From here X {(plan.cols-1)*plan.dx:+} and "
                            f"Y {(plan.rows-1)*plan.dy:+} steps max. Save all frames, up to "
                            f"{plan.cols*plan.rows}. Stop at limits even if no edge appears.")
             except ValueError as exc:
                 message = str(exc)
+        if self.sample_xy:
+            x, y = self.sample_xy
+            centre = (round(x * scale), round(y * scale))
+            cv2.circle(view, centre, 7, (15, 35, 46), 4, cv2.LINE_AA)
+            cv2.circle(view, centre, 7, (255, 255, 255), 2, cv2.LINE_AA)
         q = QImage(view.data, view.shape[1], view.shape[0], view.strides[0], QImage.Format_RGB888)
         self.image.setFixedSize(q.size())
         self.image.setPixmap(QPixmap.fromImage(q))
+        self.review.setEnabled(bool(self.connected and self.plan))
         self.note.setText(message)
         self.enable()
+        if self.isVisible():
+            self.fit_content()

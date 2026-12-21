@@ -8,7 +8,7 @@ import numpy as np
 
 from ..detector import compute_background_color
 from ..local_detector import version_name
-from .review import check_destination, read_record, short_name
+from .review import positives, check_destination, read_record, short_name
 
 
 def training_examples(project, progress):
@@ -21,8 +21,7 @@ def training_examples(project, progress):
         # Match the exact per-channel mode used by test_grid_batched.
         bg = compute_background_color(rgb)
         points = [(0, p["xy"]) for p in row["rejected"]]
-        if row["decision"] == "yes":
-            points.append((1, row["xy"]))
+        points.extend((1, p["xy"]) for p in positives(row))
         for label, (x, y) in points:
             if not (0 <= x < rgb.shape[1] and 0 <= y < rgb.shape[0]):
                 raise ValueError("A labelled point lies outside its photo.")

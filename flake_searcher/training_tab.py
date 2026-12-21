@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QWidget, QFileDialog
+from PyQt5.QtWidgets import QWidget, QFileDialog, QComboBox, QLabel
 from PyQt5.QtCore import QEvent, QThread, Qt, pyqtSignal
 from PyQt5 import uic
 import shutil
@@ -58,6 +58,15 @@ class TrainingAiTab(QWidget):
         self.new_review_btn.clicked.connect(lambda: self.review(True))
         self.open_review_btn.clicked.connect(lambda: self.review(False))
         self.reviews.installEventFilter(self)
+        self.colour_label = QLabel("Colour method")
+        self.colour_method = QComboBox()
+        self.colour_method.addItems(["RGB colour", "Border contrast", "Calibrated contours"])
+        self.colour_method.setAccessibleName("Colour method")
+        self.training_content_layout.insertWidget(2, self.colour_label)
+        self.training_content_layout.insertWidget(3, self.colour_method)
+        self.colour_method.installEventFilter(self)
+        self.colour_method.currentIndexChanged.connect(self.update_method)
+        self.adapt_note.setText("Suggestions adapt after two confirmed photos. You approve each point.")
         self.training_method.installEventFilter(self)
         self.training_method.currentIndexChanged.connect(self.update_method)
         self.reviews.activated.connect(self.resume)
@@ -77,12 +86,17 @@ class TrainingAiTab(QWidget):
     def update_method(self):
         self.neural = self.training_method.currentIndex() == 1
         manual = self.expert and self.training_method.currentIndex() == 2
+        self.colour_label.setVisible(not manual and not self.neural)
+        self.colour_method.setVisible(not manual and not self.neural)
         self.review_group.setVisible(not manual)
         self.continue_group.setVisible(not manual)
         self.review_note.setText(
             "Confirm the flake, then a background patch. The network learns the difference."
             if self.neural else
-            "Confirm flakes at one magnification. Compare colour, contrast and calibrated contours in the review.")
+            ("Match the colours of flakes you mark. Use photos at one magnification.",
+             "Match each flake’s colour difference from the image border.",
+             "Match colour contrast, then filter regions by area and shape. Use one magnification."
+             )[self.colour_method.currentIndex()])
         for control in (self.workspace_group, self.samples_group, self.data_settings_group,
                         self.training_settings_group, self.train_btn, self.save_model_btn):
             control.setVisible(manual)
@@ -96,7 +110,7 @@ class TrainingAiTab(QWidget):
         self.training_status.setToolTip("" if self.expert else str(library_root() / "models"))
 
     def eventFilter(self, obj, event):
-        if obj in (self.reviews, self.training_method) and event.type() == QEvent.Wheel:
+        if obj in (self.reviews, self.training_method, self.colour_method) and event.type() == QEvent.Wheel:
             event.ignore()
             return True
         return super().eventFilter(obj, event)

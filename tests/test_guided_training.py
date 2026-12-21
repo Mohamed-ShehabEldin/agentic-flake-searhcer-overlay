@@ -46,6 +46,49 @@ class GuidedReviewTests(unittest.TestCase):
         self.addCleanup(dlg.close)
         return dlg
 
+    def test_multiple_targets_persist_and_stay_together_in_validation(self):
+        from flake_searcher.training.review import positives, fit, compare
+        tab = TrainingAiTab()
+        self.addCleanup(tab.close)
+        tab.colour_method.setCurrentIndex(2)
+        dlg = ReviewDialog(self.path, self.project, tab)
+        self.assertEqual(dlg.method.currentText(), "Calibrated contours")
+        for i in range(2):
+            dlg.select([45, 80])
+            dlg.add_more.click()
+            self.assertEqual(dlg.index, i)
+            self.assertFalse(dlg.yes.isEnabled())
+            dlg.select([45, 80])
+            self.assertFalse(dlg.yes.isEnabled())
+            dlg.select([180, 110])
+            dlg.yes.click()
+        saved = json.loads(self.path.read_text())
+        self.assertEqual([p["xy"] for p in positives(saved["images"][0])], [[45, 80], [180, 110]])
+        self.assertEqual(len(fit(saved, "contour").data["include"]), 4)
+        result = compare(saved)
+        self.assertEqual(len(result), 2)
+        self.assertTrue(all(row["contrast"]["hits"] == 2 for row in result))
+        dlg.go(0)
+        dlg.clear_labels()
+        self.assertFalse(positives(dlg.row))
+        self.assertFalse(dlg.row["additional"])
+
+    def test_neural_uses_both_targets_and_separate_background(self):
+        dlg = self.dialog(neural=True)
+        dlg.select([45, 80])
+        dlg.add_more.click()
+        dlg.select([180, 110])
+        dlg.yes.click()
+        self.assertTrue(dlg.background)
+        dlg.select([180, 110])
+        self.assertFalse(dlg.yes.isEnabled())
+        dlg.select([300, 180])
+        dlg.yes.click()
+        saved = json.loads(self.path.read_text())
+        negative, positive = training_examples(saved, lambda *args: None)
+        self.assertEqual((len(negative), len(positive)), (25, 50))
+        self.assertEqual(len(np.unique(positive, axis=0)), 2)
+
     def test_beginner_can_use_both_methods_and_expert_keeps_manual(self):
         tab = TrainingAiTab()
         self.addCleanup(tab.close)

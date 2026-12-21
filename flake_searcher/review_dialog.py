@@ -15,6 +15,7 @@ from .local_detector import LocalDetector, version_name
 from .library import library_root, display_name
 from .training.suggestions import examples, suggest_flake, suggest_background
 from .training.review import (
+    positives,
     check_destination, compare, fit, make_review, outline, read_record,
     sample, save_model, save_review, short_name, suggest_pending, verify_samples,
 )
@@ -256,6 +257,9 @@ class ReviewDialog(QDialog):
         self.yes = button("Confirm flake", self.confirm)
         self.yes.setObjectName("confirm")
         actions.addWidget(self.yes)
+        self.add_more = button("+ Add another", self.add_another)
+        self.add_more.setToolTip("Save the selected flake and stay on this photo to mark another.")
+        actions.addWidget(self.add_more)
         if expert or neural:
             self.reject = button("Mark non-target", lambda: self.decide("no"))
             actions.addWidget(self.reject)
@@ -272,6 +276,9 @@ class ReviewDialog(QDialog):
         self.method.addItems(["RGB colour", "Border contrast", "Calibrated contours"])
         self.method.setToolTip("Contours check colour relative to the substrate, then area and aspect ratio.")
         if not neural:
+            if hasattr(parent, "colour_method"):
+                self.method.setCurrentIndex(parent.colour_method.currentIndex())
+                self.method.currentIndexChanged.connect(parent.colour_method.setCurrentIndex)
             tools.addWidget(self.method)
             tools.addWidget(button("Compare methods", self.compare_methods))
         if expert:
@@ -318,6 +325,7 @@ class ReviewDialog(QDialog):
         self.files.setCurrentIndex(index)
         h, w = bgr.shape[:2]
         self.image = QImage(bgr.data, w, h, bgr.strides[0], QImage.Format_BGR888)
+        self.adding = False
         self.manual = False
         self.background = self.neural and record["decision"] == "yes" and self.needs_review(record)
         self.refresh_suggestion()
@@ -353,8 +361,7 @@ class ReviewDialog(QDialog):
         points = outline(self.bgr, xy, self.row["bg"]) if xy and not self.background else []
         saved = []
         if self.marks.isChecked():
-            if self.row["decision"] == "yes":
-                saved.append((self.row["xy"], "#3bffc0"))
+            saved.extend((p["xy"], "#3bffc0") for p in positives(self.row))
             saved.extend((p["xy"], "#ffbc40") for p in self.row["rejected"] if "xy" in p)
         self.field.display(self.image, QRectF(0, 0, w, h), xy, points, saved)
         size = max(1, min(w, h)//5)
@@ -363,7 +370,7 @@ class ReviewDialog(QDialog):
         self.detail.display(self.image, detail, xy, points, saved)
         rgb = sample(self.bgr, self.xy) if self.xy else "—"
         self.colors.setText(f"Patch RGB {rgb}    Border RGB {self.row['bg']}")
-        yes = sum(r["decision"] == "yes" for r in self.rows)
+        yes = sum(len(positives(r)) for r in self.rows)
         negatives = sum(len(r["rejected"]) for r in self.rows)
         count = len(examples(self.project))
         state = self.row["decision"]
@@ -371,11 +378,15 @@ class ReviewDialog(QDialog):
                   "pending": "Awaiting review"}
         changed = self.manual and self.xy != self.row["xy"]
         self.yes.setText("Confirm non-target" if self.background else "Confirm flake")
-        self.yes.setEnabled(bool(self.xy) and (not self.background or self.xy != self.row["xy"]))
+        saved_point = any(p["xy"] == self.xy for p in positives(self.row))
+        self.yes.setEnabled(bool(self.xy) and not (saved_point and (self.background or self.adding)))
+        self.add_more.setEnabled(self.background or (bool(self.xy) and self.yes.isEnabled()))
         self.skip.setText("Skip background" if self.background else "Skip photo")
+        if self.adding:
+            self.skip.setText("Done adding")
         if self.expert or self.neural:
             self.reject.setVisible(not self.background)
-            self.reject.setEnabled(self.row["decision"] != "yes" or changed)
+            self.reject.setEnabled(bool(self.xy) and not saved_point)
         if self.background:
             hint = "Step 2 of 2 · Green marks your flake. Move the white point to bare substrate if needed."
             if not self.xy:
@@ -383,7 +394,7 @@ class ReviewDialog(QDialog):
             status = "Flake saved"
         else:
             prefix = "Step 1 of 2 · " if self.neural else ""
-            hint = prefix + "Click inside the target flake to move the point. The outline is approximate."
+            hint = prefix + "Click the flake, then confirm it. For multiple flakes, use + Add another after each except the last."
             status = "Confirm this change" if changed else labels[state]
             if state == "yes" and not changed and self.neural:
                 hint = "Green marks the confirmed flake. Gold marks non-targets. Click to select another point."
@@ -391,12 +402,15 @@ class ReviewDialog(QDialog):
                 if count < 2:
                     status = f"{count} / 2 examples to adapt"
                 elif self.suggested:
-                    status = f"Suggested from {count} flakes"
+                    status = f"Suggested from {count} photos"
                 else:
                     status = "No close match"
                     hint = prefix + "Check the original suggestion. Click the intended flake or skip this photo."
         if self.neural and state == "yes" and not self.background and not negatives:
             hint = "Select a background patch and choose Mark non-target to provide a contrasting example."
+        if self.adding:
+            hint = "Click another flake. Confirm to finish, or use + Add another to keep marking this photo."
+            status = f"{len(positives(self.row))} saved here"
         self.note.setText(hint)
         self.status.setText(status)
         ready = yes > 0 and (not self.neural or negatives > 0)
@@ -415,17 +429,30 @@ class ReviewDialog(QDialog):
         elif self.neural:
             self.info.setText("Training needs both a confirmed flake and a confirmed non-target patch.")
 
+    def add_another(self):
+        if not self.background and not self.decide("yes", stay=True):
+            return
+        self.background = False
+        self.manual = self.adding = True
+        self.xy = None
+        self.render()
+
     def confirm(self):
         if not self.background:
             self.decide("yes")
             return
-        if not self.xy or self.xy == self.row["xy"]:
+        if not self.xy or any(p["xy"] == self.xy for p in positives(self.row)):
             return
         point = dict(xy=self.xy, rgb=sample(self.bgr, self.xy))
         if self.commit(dict(self.row, rejected=self.row["rejected"] + [point])):
             self.advance()
 
     def skip_step(self):
+        if self.adding or (not self.background and positives(self.row)):
+            self.load(self.index)
+            if not self.background:
+                self.advance()
+            return
         if not self.background:
             self.decide("unsure")
         elif self.commit(dict(self.row, background_skipped=True)):
@@ -445,15 +472,22 @@ class ReviewDialog(QDialog):
             self.saved_model = None
             self.use_button.hide()
             self.info.setText("Review updated. Train again to include these changes in a new model.")
+        self.adding = False
         self.manual = False
         self.background = self.neural and new["decision"] == "yes" and self.needs_review(new)
         self.refresh_suggestion()
         return True
 
     def clear_labels(self):
-        self.commit(dict(self.row, decision="pending", rejected=[], background_skipped=False))
+        self.commit(dict(self.row, decision="pending", additional=[], rejected=[], background_skipped=False))
 
-    def decide(self, decision):
+    def decide(self, decision, stay=False):
+        if self.xy is None:
+            return False
+        saved = positives(self.row)
+        duplicate = any(p["xy"] == self.xy for p in saved)
+        if duplicate and decision == "no":
+            return False
         rgb = sample(self.bgr, self.xy)
         rejected = [p for p in self.row["rejected"] if p["xy"] != self.xy]
         if decision == "no":
@@ -463,9 +497,17 @@ class ReviewDialog(QDialog):
             new = dict(self.row, rejected=rejected)
             self.xy = self.row["xy"]
         if decision == "yes":
+            if saved:
+                extra = list(self.row.get("additional", []))
+                if not duplicate:
+                    extra.append(dict(xy=self.xy, rgb=rgb))
+                new = dict(self.row, additional=extra, rejected=rejected)
             new.pop("background_skipped", None)
-        if self.commit(new) and decision != "no" and not self.background:
+        if not self.commit(new):
+            return False
+        if not stay and decision != "no" and not self.background:
             self.advance()
+        return True
 
     def refresh_folder(self):
         self.last_comparison = None
@@ -509,10 +551,11 @@ class ReviewDialog(QDialog):
             lines = []
             self.last_comparison = {}
             for mode in ("rgb", "contrast", "contour"):
-                hits = sum(row[mode]["largest_hit"] for row in results)
+                hits = sum(row[mode]["hits"] for row in results)
+                total = sum(row[mode]["targets"] for row in results)
                 regions = sum(row[mode]["regions"] for row in results)
-                self.last_comparison[mode] = dict(hits=hits, regions=regions)
-                lines.append(f"{mode.upper()}   {hits}/{len(results)} largest-region hits, {regions} total regions")
+                self.last_comparison[mode] = dict(hits=hits, targets=total, regions=regions)
+                lines.append(f"{mode.upper()}   {hits}/{total} points found, {regions} total regions")
             self.info.setText("   •   ".join(lines) + "\nHeld out by photo at grid 5, without size filters. "
                               "Other regions are unreviewed. This cannot establish accuracy.")
         except InterruptedError:

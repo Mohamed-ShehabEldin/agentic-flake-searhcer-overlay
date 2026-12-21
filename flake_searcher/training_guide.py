@@ -26,8 +26,9 @@ def advice(data):
     scores = data.get("comparison")
     if data["method"] != "neural" and scores:
         best = max(scores, key=lambda k: (scores[k]["hits"], -scores[k]["regions"]))
-        return (f"Try {best} first. It located {scores[best]['hits']} of {n} chosen points in the largest "
-                "region. Ties favour fewer regions to review. Check the extra detections manually.")
+        n = scores[best].get("targets", n)
+        return (f"Try {best} first. It located {scores[best]['hits']} of {n} chosen points "
+                "in held-out photos. Ties favour fewer regions to review. Check the extra detections manually.")
     if data["method"] != "neural":
         return "Use Compare methods. Look for high held-out hits, then check the extra detections on blank fields."
     return "Check the labels, train a separate .h5 version and test it on independent photos and blanks."

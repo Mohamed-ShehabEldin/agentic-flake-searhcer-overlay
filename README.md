@@ -25,7 +25,8 @@ See [Smart scan and calibrated contours](docs/SMART_SCAN.md) for the
 optional edge and full-frame modes, and how to compare colour detectors.
 
 For [returning to scan results, stop phrases, offline downloads and training help](docs/AGENT_GUIDE.md),
-start with **Agent → Actions**.
+open **Agent → Offline models** for local chat setup or **Actions** for shortcuts.
+Hover over the microphone or waveform to see what each does.
 
 ## Try Agent
 
