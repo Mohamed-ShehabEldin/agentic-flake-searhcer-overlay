@@ -69,10 +69,11 @@ class Record:
             text += f"\nEnded {end.strftime(fmt)}"
         text += f"\n{'Duration' if self.ended else 'Elapsed'} {duration(self.seconds)}"
         if self.stop_at is not None:
-            text += f" · Stop requested after {duration(self.stop_at)}"
-        text += f"\n{self.fields} fields"
+            text += (" · Stop requested in the first second" if self.stop_at < 1
+                     else f" · Stop requested after {duration(self.stop_at)}")
+        text += f"\n{self.fields} field{'s' if self.fields != 1 else ''}"
         if self.detectors:
-            text += f" · {self.regions} candidate regions"
+            text += f" · {self.regions} candidate region{'s' if self.regions != 1 else ''}"
         if self.reason:
             text += f"\n{self.reason}"
         return text
@@ -245,10 +246,11 @@ class HistoryChat:
                                              r"that one|how many did it find|was it stopped)\b", text))):
             return False
         current = bool(re.search(r"\b(?:current|running|now|this scan)\b", text))
-        if historical and not filters and not listing and not past and not current:
+        live = self.scan.journal.read(self.scan.scan_counts)
+        if (historical and not filters and not listing and not past and not current
+                and not (live and re.search(r"\b(?:the scan|the search|the run)\b", text))):
             self.show(self.matches[self.index])
             return True
-        live = self.scan.journal.read(self.scan.scan_counts)
         if current and time_query and not past and (live is None or not live.matches(filters)):
             self.panel.say("There is no matching active scan. Ask for the last scan to see its duration.")
             return True

@@ -116,8 +116,11 @@ class HistoryTests(unittest.TestCase):
                               route=None, trial_frames=[])
         with patch("flake_searcher.scan_history.monotonic", return_value=50) as clock:
             self.scan.journal.start(job, self.root)
-            self.scan.scan_counts = dict(state="running", positions=3, candidate_regions=0)
+            self.scan.scan_counts = dict(state="running", positions=1, candidate_regions=0)
             clock.return_value = 85
+            result = self.send("How long has the scan taken?")
+            self.assertIn("1 field", result)
+            self.assertNotIn("1 fields", result)
             result = self.send("How long has this scan been running?")
             self.assertIn("Elapsed 35 seconds", result)
         self.assertEqual(duration(3662), "1 hour 1 minute 2 seconds")
