@@ -90,7 +90,7 @@ def main():
         edge[:, :50] = 10
         scan = window.autoscan_tab
         window.tab_widget.setCurrentWidget(scan)
-        scan.smart_btn.click()
+        assert scan.smart_btn.isChecked() and scan.boundary.currentIndex() == 1
         app.processEvents()
         assert scan.boundary.isVisibleTo(scan) and not scan.x_multible.isVisibleTo(scan)
         scan.regular_btn.click()
@@ -99,7 +99,7 @@ def main():
         plan.show()
         app.processEvents()
         QTest.mouseClick(plan.image, Qt.LeftButton)
-        assert plan.plan and not plan.start.isEnabled()
+        assert plan.plan and plan.plan.mode == "base" and plan.plan.gap == 1 and not plan.start.isEnabled()
         plan.review.click()
         plan.confirm.setChecked(True)
         assert plan.start.isEnabled()
@@ -131,6 +131,16 @@ def main():
         panel.clear_chat()
         assert not panel.log.images and not panel.log.folders
         print("In-chat detector overlay and local folder links passed.", flush=True)
+        panel.entry.setText("Start a scan for graphene gate")
+        panel.send()
+        app.processEvents()
+        assert panel.scan_chat.draft.smart and panel.scan_chat.operation == "connect"
+        assert panel.trial_btn.isVisible() and panel.edit_scan.isVisible()
+        panel.trial_btn.click()
+        assert panel.scan_chat.draft.trial_only and panel.scan_chat.draft.step_y == -10
+        assert scan.worker is None
+        panel.clear_chat()
+        print("Smart zigzag defaults and a disconnected trial preview passed.", flush=True)
         print("PASS - All five tabs opened and both graphene detectors matched the test image.")
         print("No hardware was connected. Camera capture and stage movement still require lab checks.")
     finally:

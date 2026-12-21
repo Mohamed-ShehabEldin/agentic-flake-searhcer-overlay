@@ -32,7 +32,8 @@ class AutoTabUiTests(unittest.TestCase):
         from PyQt5.QtTest import QTest
         tab = self.tab
         tab.x_multible.setValue(17)
-        tab.smart_btn.click()
+        self.assertTrue(tab.smart_btn.isChecked())
+        self.assertEqual(tab.boundary.currentIndex(), 1)
         self.app.processEvents()
         self.assertFalse(tab.regular_btn.isChecked())
         self.assertFalse(tab.x_multible.isVisibleTo(tab))
@@ -83,12 +84,15 @@ class AutoTabUiTests(unittest.TestCase):
         self.assertFalse(self.tab.zigizag_chkbx.isChecked())
 
     def test_auto_settings_scroll_vertically_without_horizontal_overflow(self):
+        self.tab.regular_btn.click()
+        self.app.processEvents()
         scroll = self.tab.auto_scroll_area
         self.assertEqual(scroll.horizontalScrollBarPolicy(), Qt.ScrollBarAlwaysOff)
         self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
         self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
 
     def test_safety_and_status_controls_remain_visible_at_small_capture_height(self):
+        self.tab.regular_btn.click()
         self.window.resize_capture_frame(QSize(320, 240))
         self.app.processEvents()
 

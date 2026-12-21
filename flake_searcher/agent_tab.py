@@ -22,6 +22,7 @@ from .agent_transport import Transport
 from .agent_voice import Voice
 from .travel_controls import Supervisor
 from .lab_guide import LabGuide
+from .quick_scan import ScanConversation
 from .scan_alerts import MODES, ScanAlerts, alert_request
 from .scan_memory import VoiceReturns, normalize, navigation, smart_request, return_target
 
@@ -103,7 +104,14 @@ class AgentTab(ProviderControls, QWidget):
         self.apply = QPushButton()
         self.apply.clicked.connect(self.accept)
         self.apply.setObjectName("agentApply")
-        self.layout_box.addWidget(self.apply)
+        self.scan_chat = ScanConversation(self)
+        self.edit_scan = QPushButton("Edit…")
+        self.edit_scan.setToolTip("Edit grid, steps, speeds and save folder")
+        self.edit_scan.clicked.connect(self.scan_chat.edit_dialog)
+        self.trial_btn = QPushButton("Try 2 × 2")
+        self.trial_btn.setToolTip("Preview a small trial before the full scan")
+        self.trial_btn.clicked.connect(self.scan_chat.trial)
+        self.row(self.apply, self.trial_btn, self.edit_scan)
         self.entry = QLineEdit()
         self.entry.setMaxLength(2000)
         self.entry.setPlaceholderText("Ask or dictate…")
@@ -130,7 +138,7 @@ class AgentTab(ProviderControls, QWidget):
             local.toggled.connect(self.local_speech)
         menu.addSeparator()
         for title, names in (
-            ("Scan", ("scan", "smart_edge", "smart_base", "status", "origin", "slower")),
+            ("Scan", ("smart_base", "smart_edge", "scan", "status", "origin", "slower")),
             ("Stage", ("connect", "left", "right", "up", "down", "repeat", "reverse", "continue")),
             ("Find and focus", ("load", "second", "inspect", "diagnose", "vision", "focus", "autofocus")),
             ("Train", ("colour", "neural", "review")),
@@ -259,6 +267,7 @@ class AgentTab(ProviderControls, QWidget):
     def clear_chat(self):
         self.cancel()
         self.alerts.reset()
+        self.scan_chat.previous = None
         self.chat_generation += 1
         self.capture_context = None
         self.count_baseline = None
@@ -445,6 +454,9 @@ class AgentTab(ProviderControls, QWidget):
         self.entry.setPlaceholderText("Waiting…" if value else "Ask or dictate…")
 
     def cancel_followup(self):
+        self.scan_chat.clear()
+        if self.pending and self.pending[0] == "scan":
+            self.dismiss()
         self.awaiting_direction = None
         self.check_timer.stop()
         self.check_context = None
@@ -471,6 +483,8 @@ class AgentTab(ProviderControls, QWidget):
         self.line("App", message)
 
     def dismiss(self):
+        self.edit_scan.hide()
+        self.trial_btn.hide()
         self.pending = None
         self.apply.hide()
 
@@ -499,6 +513,8 @@ class AgentTab(ProviderControls, QWidget):
             return False
         self.line("You", text)
         self.alerts.configure(mode)
+        if self.scan_chat.draft and self.pending and self.pending[0] == "scan":
+            self.scan_chat.prepare()
         return True
 
     def busy_scan_question(self, text):
@@ -512,8 +528,9 @@ class AgentTab(ProviderControls, QWidget):
         return False
 
     def shortcut(self, action):
+        self.scan_chat.clear()
         self.request_key = state_key(self.host)
-        self.receive(Reply(LABELS.get(action, "Status"), action))
+        self.receive(Reply(LABELS.get(action, "Status"), action), manual=True)
 
     def send(self):
         text = self.entry.text().strip()
@@ -549,6 +566,8 @@ class AgentTab(ProviderControls, QWidget):
         phrase = normalize(text)
         if phrase in ("diagnostics", "what went wrong", "debug status", "check the system"):
             self.say(self.diagnostics(data))
+            return
+        if self.scan_chat.handle(text):
             return
         self.history.append({"user": text})
         if phrase in ("next", "next one", "next candidate", "next flake", "previous", "previous one", "previous flake", "previous candidate"):
@@ -625,7 +644,7 @@ class AgentTab(ProviderControls, QWidget):
         else:
             self.failure("Sign in or choose a local model first.")
 
-    def receive(self, reply, private=False):
+    def receive(self, reply, private=False, manual=False):
         self.busy(False)
         if self.training_answer:
             done, self.training_answer = self.training_answer, None
@@ -637,6 +656,18 @@ class AgentTab(ProviderControls, QWidget):
         self.image_request = False
         scan = self.host.autoscan_tab
         text = reply.text
+        from .agent import TRIAL_REQUESTS
+        if action in TRIAL_REQUESTS:
+            if (self.request_key != state_key(self.host)
+                    or not self.scan_chat.follow_up(TRIAL_REQUESTS[action])):
+                self.say("I need a current trial. Ask for a new scan and choose Try 2 × 2.")
+            return
+        if action == "scan" and not manual:
+            if self.request_key != state_key(self.host):
+                self.say("Stage changed. Ask for a fresh scan plan.")
+                return
+            self.scan_chat.prepare()
+            return
         if action == "folders":
             self.show_folders()
             return
@@ -720,6 +751,10 @@ class AgentTab(ProviderControls, QWidget):
         if not proposal or proposal[2] < monotonic():
             if spoken:
                 self.say("Return expired. Ask again.")
+            return
+        if proposal[0] == "scan" and self.scan_chat.draft:
+            if not spoken:
+                self.scan_chat.accept(proposal[1])
             return
         if proposal[0] in MODES:
             if proposal[1] == state_key(self.host):
@@ -901,6 +936,7 @@ class AgentTab(ProviderControls, QWidget):
             self.refresh()
         if self.isVisible() or alerts:
             self.report_scan("status", finished=True, quiet=alerts)
+        self.scan_chat.completed()
 
     def report_scan(self, action, finished=False, quiet=False):
         scan = self.host.autoscan_tab

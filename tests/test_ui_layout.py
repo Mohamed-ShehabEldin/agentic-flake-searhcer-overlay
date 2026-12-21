@@ -251,6 +251,12 @@ window.all_tabWidget.setCurrentWidget(window.autoscan_tab)
 app.processEvents()
 assert window.image_frame.size() == QSize(320, 240)
 auto = window.autoscan_tab
+assert auto.smart_btn.isChecked() and auto.boundary.currentIndex() == 1
+assert all(widget.isVisibleTo(auto) for widget in (
+    auto.coord_display, auto.scan_info, auto.start_btn, auto.stop_btn,
+))
+auto.regular_btn.click()
+app.processEvents()
 assert all(widget.isVisibleTo(auto) for widget in (
     auto.coord_display, auto.scan_info, auto.scan_progress,
     auto.start_btn, auto.stop_btn,

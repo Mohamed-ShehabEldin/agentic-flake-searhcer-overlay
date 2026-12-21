@@ -49,6 +49,8 @@ def smart_request(text):
         return None
     single = "scan" not in text and "search" not in text
     base = bool(re.search(r"\b(?:full|whole|entire|base|gap|chips)\b", text))
+    if not single and not re.search(r"\b(?:edge|boundary)\b", text):
+        base = True
     action = ("seek_" if single else "smart_") + ("base" if base else "edge")
     return Reply("Pick the chip colour and verify direction and travel limits.", action)
 

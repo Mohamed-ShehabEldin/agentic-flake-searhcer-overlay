@@ -62,6 +62,9 @@ class ScanWorker(QThread):
         self._stop               = False
         self.route = None
         self.capture_region = None
+        self.smart_trial = False
+        self.trial_frames = None
+        self.trial_report = None
         self.reason = ""
         self.heartbeat = None
         self._speed_lock = Lock()
@@ -107,7 +110,7 @@ class ScanWorker(QThread):
             mc.move_x(self.slow_angle, speed=speed, owner=self.owner)
 
     def motion_cancelled(self):
-        if self.route and self.heartbeat is not None and time.monotonic() > self.heartbeat:
+        if self.heartbeat is not None and time.monotonic() > self.heartbeat:
             self.reason = "UI timeout."
             self.stop()
         return self._stop
@@ -156,7 +159,7 @@ class ScanWorker(QThread):
                         self.step_done.emit({'error': str(e), 'done': done, 'total': total,
                                              'slow_i': slow_i, 'fast_j': fast_j,
                                              'x': x, 'y': y, 'z': z})
-                        if self.route:
+                        if self.capture_region or self.route:
                             self.reason = "Image check failed. Check live capture."
                             self.stop()
                             return
@@ -164,6 +167,10 @@ class ScanWorker(QThread):
                         if fast_j < self.fast_n - 1:
                             self._move_fast(mc, direction * self.fast_angle)
                         continue
+
+                    if self.trial_frames is not None:
+                        from .trial import thumbnail
+                        self.trial_frames.append((x, y, thumbnail(bgr)))
 
                     # AI inference — always run if model is loaded (to get flake_size)
                     display = None
@@ -193,7 +200,7 @@ class ScanWorker(QThread):
                                                   'total': total, 'slow_i': slow_i,
                                                   'fast_j': fast_j, 'x': x, 'y': y, 'z': z})
 
-                            if self.route:
+                            if self.capture_region or self.route:
                                 self.reason = "Detector failed."
                                 self.stop()
                                 return
@@ -241,6 +248,13 @@ class ScanWorker(QThread):
                     if not self.zigzag:
                         # return fast axis to row start
                         self._move_fast(mc, -(self.fast_n - 1) * self.fast_angle)
+            if self.trial_frames and done == total and not self._stop:
+                from .trial import assess
+                try:
+                    self.trial_report = assess(self.trial_frames, abs(self.fast_angle), abs(self.slow_angle))
+                except (cv2.error, ValueError):
+                    self.reason = "Could not estimate image shift."
+                self.trial_frames.clear()
         except MotionError as e:
             if not self._stop or not mc.is_position_valid():
                 self.stage_failed.emit(str(e))
@@ -259,6 +273,7 @@ class AutoScan(QWidget):
         self.worker              = None
         self.scan_number = 0
         self.scan_counts = {}
+        self.trial_report = None
         self.scan_folder = None
         self.row_counts = {}
         self.latest_frame = self.latest_match = None
@@ -371,7 +386,7 @@ class AutoScan(QWidget):
             description.setText(("Turn when the leading side leaves the chip.",
                                  "Cross small gaps. Turn when almost no chip is visible.")[index])
         self.boundary.currentIndexChanged.connect(explain)
-        explain(0)
+        self.boundary.setCurrentIndex(1)
         paragraph("Set up a preview").setProperty("heading", True)
         paragraph("1   Position the view at a chip corner.")
         paragraph("2   Open Preview chip and click bare substrate. Check the green area.")
@@ -385,9 +400,13 @@ class AutoScan(QWidget):
         self.smart_detector.setTextFormat(Qt.PlainText)
         self.smart_detector.setProperty("secondary", True)
         self.auto_content_layout.insertWidget(1, self.smart_detector)
+        self.running_plan = QLabel()
+        self.running_plan.setTextFormat(Qt.PlainText)
+        self.running_plan.setWordWrap(True)
+        self.auto_content_layout.insertWidget(0, self.running_plan)
         self.expert = False
-        self.regular_btn.setChecked(True)
         self.smart_btn.toggled.connect(self.mode_changed)
+        self.smart_btn.setChecked(True)
         self.update_mode()
 
     def mode_changed(self, smart):
@@ -401,10 +420,12 @@ class AutoScan(QWidget):
 
     def update_mode(self):
         smart = self.smart_btn.isChecked()
+        quick = self.worker is not None and bool(self.running_plan.text())
+        self.running_plan.setVisible(quick)
         for group in (self.grid_box, self.output_group, self.fast_axis_grp, self.saving_grp):
-            group.setVisible(not smart)
+            group.setVisible(not smart and not quick)
         for group in (self.x_axis_group, self.y_axis_group):
-            group.setVisible(self.expert and not smart)
+            group.setVisible(self.expert and not smart and not quick)
         self.smart_box.setVisible(smart)
         self.smart_detector.setVisible(smart)
         self.start_btn.setText("Preview chip…" if smart else "Start regular scan")
@@ -654,14 +675,14 @@ class AutoScan(QWidget):
 
     def guard_smart_scan(self):
         job = self.worker
-        if job and job.route and not job.motion_cancelled():
+        if job and job.capture_region and not job.motion_cancelled():
             if self.window().isMinimized() or self.image_frame_manager.region() != job.capture_region:
                 job.reason = "Capture area changed."
                 self.stop_scan()
             else:
                 job.heartbeat = time.monotonic() + 2
 
-    def smart_scan(self, mode="edge", single=False):
+    def smart_scan(self, mode="base", single=False, *, draft=None, detector=None, still_valid=None):
         from .chip_dialog import ChipDialog
         if self.worker or self.manual_tab.has_active_motion() or self.has_active_jogging():
             self._set_scan_status("Wait for motion to finish first.", "warning")
@@ -678,8 +699,12 @@ class AutoScan(QWidget):
         except Exception:
             self._set_scan_status("Check microscope capture permissions.", "error")
             return self.scan_info.text()
-        dialog = ChipDialog(self, frame, self.saving_folder_lineEdit.text().strip(),
-                            mode, single, connected=mc is not None)
+        folder = str(draft.destination) if draft else self.saving_folder_lineEdit.text().strip()
+        dialog = ChipDialog(self, frame, folder, mode, single, connected=mc is not None)
+        if draft:
+            dialog.dx.setValue(draft.dx)
+            dialog.dy.setValue(draft.step_y)
+            dialog.speed.setValue(draft.sx)
         try:
             if not dialog.exec_() or mc is None or not dialog.start.isEnabled():
                 return "Smart scan cancelled."
@@ -687,14 +712,21 @@ class AutoScan(QWidget):
         finally:
             dialog.deleteLater()
         if (self.mc() is not mc or not self._controller_ready() or mc.revision != revision
-                or self.image_frame_manager.region() != region):
+                or self.image_frame_manager.region() != region or (still_valid and not still_valid())):
             self._set_scan_status("Stage or view changed. Review the scan again.", "warning")
             return self.scan_info.text()
-        self.saving_folder_lineEdit.setText(folder)
-        self.start_scan(smart=plan, speed=speed)
+        if draft:
+            try:
+                os.makedirs(folder, exist_ok=True)
+            except OSError:
+                return "Cannot create the output folder. Change it and review again."
+        else:
+            self.saving_folder_lineEdit.setText(folder)
+        self.boundary.setCurrentIndex(int(plan.mode == "base"))
+        self.start_scan(smart=plan, speed=speed, detector=detector, smart_folder=folder)
         return self.scan_info.text()
 
-    def start_scan(self, checked=False, *, smart=None, speed=None):
+    def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None):
         mc = self._require_controller()
         if mc is None:
             report("[AutoScan] No live motion controller — connect from the Stage tab first.")
@@ -707,14 +739,14 @@ class AutoScan(QWidget):
                 "Wait for current manual motion to finish before scanning.", "warning"
             )
             return
-        save_folder = self.saving_folder_lineEdit.text().strip()
+        save_folder = str(draft.destination) if draft else smart_folder or self.saving_folder_lineEdit.text().strip()
         if not save_folder:
             self._set_scan_status("Choose a scan output folder first.", "warning")
             report("[AutoScan] Please select a save folder first.")
             return
 
         fast_axis = 'x' if self.fast_x_rad.isChecked() else 'y'
-        save_all  = self.save_all_rad.isChecked()
+        save_all = bool(smart or draft) or self.save_all_rad.isChecked()
 
         if not save_all and self.a_eye_tab.pipeline._model is None:
             report("[AutoScan] No model loaded in Find tab — switching to save all frames.")
@@ -741,11 +773,18 @@ class AutoScan(QWidget):
             fast_angle, slow_angle = smart.dx, smart.dy
             fast_speed = slow_speed = speed
             zigzag = save_all = True
-        job = ScanWorker(mc, self.image_frame_manager, self.a_eye_tab.pipeline,
+        if draft:
+            fast_axis, zigzag = "x", draft.zigzag
+            fast_n, fast_angle, fast_speed, slow_n, _, slow_speed = draft.validate().values()
+            slow_angle = draft.step_y
+        job = ScanWorker(mc, self.image_frame_manager, detector if detector is not None else self.a_eye_tab.pipeline,
                          fast_axis, fast_n, fast_angle, fast_speed, slow_n, slow_angle, slow_speed,
                          save_all, save_folder, ratio, batch_size, radius, zigzag, None)
         job.route = route
-        if route:
+        if draft and max(draft.nx, draft.ny) <= 2:
+            job.trial_frames = []
+            job.smart_trial = draft.mode == "base"
+        if route or draft:
             job.capture_region = self.image_frame_manager.region()
             job.heartbeat = time.monotonic() + 2
         owner = job
@@ -757,6 +796,14 @@ class AutoScan(QWidget):
         self._scan_owner = owner
         self._scan_error = None
         self.worker = job
+        self.show_detector()
+        if draft:
+            self.running_plan.setText(
+                f"Agent scan · {draft.nx} × {draft.ny} fields\n"
+                f"X {draft.dx} steps · Y {draft.step_y} steps\n"
+                f"{self.detector_label.text()}\nSave all frames in {save_folder}")
+        else:
+            self.running_plan.clear()
         self.scan_controller = mc
         self.scan_folder = os.path.abspath(save_folder)
         self.row_counts = {}
@@ -765,11 +812,13 @@ class AutoScan(QWidget):
         self.scan_start = mc.get_x(), mc.get_y(), mc.get_z()
         self.candidates = []
         (self.smart_btn if smart else self.regular_btn).setChecked(True)
+        self.update_mode()
         self.regular_btn.setEnabled(False)
         self.smart_btn.setEnabled(False)
         self.auto_scroll_area.setEnabled(False)
-        if route:
+        if route or draft:
             self.guard_timer.start()
+        self.trial_report = None
         self.scan_number += 1
         self.scan_counts = dict(state="running", positions=0, total=slow_n * fast_n,
                                 candidate_frames=0, candidate_regions=0, errors=0, smart=bool(route),
@@ -789,7 +838,7 @@ class AutoScan(QWidget):
         self._set_progress(0, slow_n * fast_n)
         self._set_scan_status(
             "Smart scan running. Press Stop to interrupt." if route else
-            f"Scanning {slow_n} × {fast_n} positions — press Stop to interrupt.",
+            f"Scanning {fast_n} × {slow_n} positions — press Stop to interrupt.",
             "busy",
         )
         self.worker.start()
@@ -857,6 +906,7 @@ class AutoScan(QWidget):
         self.regular_btn.setEnabled(True)
         self.smart_btn.setEnabled(True)
         self.auto_scroll_area.setEnabled(True)
+        self.trial_report = self.worker.trial_report
         reason = self.worker.reason
         if reason:
             self.scan_counts["reason"] = reason
@@ -867,7 +917,12 @@ class AutoScan(QWidget):
             mc.release_exclusive(self._scan_owner)
         self._scan_owner = None
         self.worker.owner = None
+        if self.worker.smart_trial:
+            self.smart_btn.setChecked(True)
+            self.boundary.setCurrentIndex(1)
         self.worker = None
+        self.running_plan.clear()
+        self.update_mode()
         self.show_detector()
         self.manual_tab.set_scan_active(False)
         self._set_jogging_enabled(True)

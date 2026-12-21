@@ -16,8 +16,8 @@ these prompts work with the Offline guide and with a connected assistant.
 - “Check for the end of the row.” Sample bare chip in the preview and
   review the signed X pitch, travel limit and folder. This starts one X pass
   from here. “Did you find flakes in this row?” counts just that pass.
-- “Can you do a scan?” opens a regular scan proposal. “A smart scan please”
-  replaces it with a chip-guided proposal. During a scan ask about this row,
+- “Can you do a scan?” proposes smart zigzag. Say “8 by 6” for a fixed
+  grid instead. During a scan ask about this row,
   the previous row or the latest view. The app reuses scan images.
 - “Any extra flakes?” gives the change since your last scan-wide count,
   or from the start of this scan on the first request. Counts refer to
@@ -30,6 +30,46 @@ these prompts work with the Offline guide and with a connected assistant.
 Chat previews stay in memory. The latest 12 can be enlarged. Clear chat
 removes these links and previews. Detector images and folder paths stay
 local unless you separately share an image or type a path into a message.
+
+## Try four fields first
+
+1. Say **“Start a scan.”** Agent uses the detector or pair already loaded in
+   Find. If none is loaded it asks what to look for. Say “graphene gate”,
+   “thin hBN” or “photos only”. A named target uses the lowest matching
+   bundled starter for that scan. Find keeps its original selection.
+   Check the actual objective yourself. Say “100x” to change the suggestion.
+   If a detector is missing, choose a trusted file or train one.
+2. Check the plan in chat. Smart zigzag starts at the current position
+   with X +10 and Y −10 steps at 0.1 rev/s. Say “15 steps” or “slower”,
+   or use **Edit** for different X and Y spacing or a different folder.
+   **Connect stage** appears if needed. Check axis directions and clearance.
+3. **Try 2 × 2** previews four fixed fields using the proposed pitch and
+   detector. Check the travel, then click **Confirm and start scan**.
+   This trial moves the stage and saves images. It does not test boundary
+   recognition. A one-row or one-column plan stays that narrow.
+4. Read **Trial review**. The app matches landmarks locally. A shift below
+   15% of the view can suggest a roughly 20% larger step interval, and
+   above 75% a smaller interval. Say **“try suggestion”** to preview a
+   second trial, **“more overlap”** for smaller steps or **“retry”**.
+   A frozen or low-detail view can prevent an estimate. Check the camera,
+   stage and images before proceeding. These are estimates of image shift,
+   never a calibration or proof of flake identity.
+5. Say **“full scan”**. The app restores smart zigzag or your original grid
+   from the **current position**. Check the displayed coordinates. To return
+   first, ask “to where the scan began” and review that move separately.
+   For smart zigzag, choose **Preview chip**, sample bare substrate, then
+   review the signed pitch, folder and travel limits (initially 200 X and
+   100 Y steps). Click **Start smart scan** after confirming. One full
+   non-chip frame (less than 2% chip) ends a pass by default. Increase the
+   empty-frame count for a gap. The return pass respects the start line.
+   [Read how the boundary and travel limits work](SMART_SCAN.md).
+
+The trial and proposals run locally with every provider. Connected assistants
+can discuss the numeric trial report. The report contains no pixels or
+folder paths. Each new run defaults to its own folder under
+`~/Agentic Flake Searcher/scans`. Use the link in chat to inspect all frames.
+If a start button expires, say “review plan” while the draft is still open.
+A spoken “yes” never starts the scan.
 
 ## Get flake alerts
 

@@ -8,7 +8,7 @@ import numpy as np
 @dataclass(frozen=True)
 class ChipPlan:
     rgb: tuple
-    mode: str = "edge"
+    mode: str = "base"
     dx: int = 10
     dy: int = -10
     width: int = 200

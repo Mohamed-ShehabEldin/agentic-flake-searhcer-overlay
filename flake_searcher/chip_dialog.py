@@ -34,7 +34,7 @@ def example_frame():
 
 
 class ChipDialog(QDialog):
-    def __init__(self, parent, frame, folder="", mode="edge", single=False, *, connected=True, example=False):
+    def __init__(self, parent, frame, folder="", mode="base", single=False, *, connected=True, example=False):
         super().__init__(parent)
         self.setWindowTitle("Find boundary" if single else "Smart scan")
         self.setObjectName("chipPreview")

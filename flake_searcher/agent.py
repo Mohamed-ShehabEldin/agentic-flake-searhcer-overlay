@@ -17,7 +17,8 @@ STARTERS = {
 }
 JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
 CHECK_JOGS = {"check_" + direction: direction for direction in JOGS}
-ACTIONS = (*JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
+TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", "trial_full": "full scan"}
+ACTIONS = (*TRIAL_REQUESTS, *JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
            "ask_direction", "row_status", "previous_row", "view_status", "new_hits", "folders",
            "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base",
            "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan",
@@ -29,6 +30,13 @@ SCHEMA = {
 }
 SYSTEM = """You advise a microscope operator. You have only the supplied, point-in-time
 telemetry and conversation. No files, code inspection or tools. Only describe an image if explicitly attached.
+Use last_trial for measured image shifts as percentages of the view per commanded step
+interval. Never infer physical calibration. A suggested pitch is for a new reviewed trial only.
+Use trial_retry to preview the last small scan again, trial_suggestion to preview a
+measured pitch change when asked to apply it, trial_full to restore its larger plan.
+For advice alone explain the measurements with action none.
+If views look unchanged, ask the operator to verify the feed and motion. Do not treat the
+current Find detector as evidence of which detector ran a prior scan.
 Use diagnose to recheck a missed flake at finer grid spacing on the same local capture.
 Local starter detectors sample colour or contrast at grid centres, then filter connected
 regions by size. Code paths include local_detector.py, dual_detector.py and pipeline.py.
@@ -47,7 +55,8 @@ Answer briefly in the user's language. Return exactly one JSON object with reply
 and action (one allowed ID), plus points (empty array unless action=path) and number
 (0 except for visit). For the Nth detected region use visit with integer number N
 starting at 1, for the beginning of the scan use origin. Do not guess coordinates.
-For an edge-guided raster use smart_edge. For whole frames of base use smart_base.
+For generic scan requests use scan (smart zigzag until a full non-chip frame).
+Use smart_edge only for an explicit edge turn. For whole frames of base use smart_base.
 To seek in X only use seek_edge or seek_base. Ask if the direction is unclear.
 For an arbitrary shape, letter, polygon or explicit X/Y trajectory, propose a path as
 2 to 128 ordered [x,y] integer points, starting at [0,0]. Each point is relative to

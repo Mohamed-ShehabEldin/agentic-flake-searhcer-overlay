@@ -4,7 +4,9 @@ Try a photo and a disconnected stage first. Check the live view, motor orientati
 camera refresh, physical limits and clearance before any movement. Keep the
 physical disconnect accessible. Stop requests can leave a command in flight.
 
-In **Scan**, choose one mode at the top. **Regular** uses X and Y frame
+**Scan** opens in **Smart** mode with **After a full frame of base** selected.
+The default is one such frame. The stage zigzags between rows.
+**Regular** uses X and Y frame
 counts. **Smart** ignores those counts and turns based on the camera image.
 Try **Smart → Try an example without a stage** to practise on a simulated chip.
 It cannot start a motor. Expert mode is optional.

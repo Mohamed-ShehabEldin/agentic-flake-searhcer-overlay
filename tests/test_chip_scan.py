@@ -38,7 +38,7 @@ class ChipTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_departure_edge_is_not_the_opposite_edge(self):
-        route = ChipRoute(ChipPlan(CHIP, dx=15, dy=-5))
+        route = ChipRoute(ChipPlan(CHIP, "edge", dx=15, dy=-5))
         self.assertEqual(route.observe(field("left")), (("X", 15),))
         self.assertEqual(route.observe(field("full")), (("X", 15),))
         self.assertEqual(route.observe(field("right")), (("Y", -5),))
@@ -53,11 +53,11 @@ class ChipTests(unittest.TestCase):
         self.assertEqual(route.observe(field("base")), (("X", -20), ("Y", -10)))
 
     def test_empty_row_limit_mirror_and_one_pass(self):
-        one = ChipRoute(ChipPlan(CHIP, height=0, mirrored=True))
+        one = ChipRoute(ChipPlan(CHIP, "edge", height=0, mirrored=True))
         self.assertTrue(one.observe(field("right")))
         self.assertFalse(one.observe(field("left")))
         self.assertIn("Boundary", one.reason)
-        row = ChipRoute(ChipPlan(CHIP, width=20))
+        row = ChipRoute(ChipPlan(CHIP, "edge", width=20))
         self.assertTrue(row.observe(field("left")))
         self.assertTrue(row.observe(field("right")))
         self.assertTrue(row.observe(field("base")))
@@ -72,7 +72,7 @@ class ChipTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ChipPlan(CHIP, dx=0).validate()
         with self.assertRaises(ValueError):
-            ChipPlan(CHIP, width=20000, height=20000).validate()
+            ChipPlan(CHIP, "edge", width=20000, height=20000).validate()
         blank = ChipRoute(ChipPlan(CHIP))
         self.assertFalse(blank.observe(field("base")))
         with self.assertRaises(ValueError):
@@ -89,7 +89,7 @@ class ChipTests(unittest.TestCase):
                 return field(kind if stage.y > -20 else "dark")
         job = ScanWorker(stage, Camera(), EmptyPipeline(), "x", 3, 10, .1, 5, -10, .1,
                          False, "", 5, 100, 1, True, object())
-        job.route = ChipRoute(ChipPlan(CHIP, width=20, height=40))
+        job.route = ChipRoute(ChipPlan(CHIP, "edge", width=20, height=40))
         with patch("flake_searcher.autoscan_tab.time.sleep"):
             job.run()
         self.assertEqual(observed, [(x, y) for y in (0,-10,-20)
@@ -107,7 +107,8 @@ class ChipTests(unittest.TestCase):
         d.review.click()
         d.confirm.setChecked(True)
         self.assertTrue(d.start.isEnabled())
-        d.mode.setCurrentIndex(1)
+        self.assertEqual(d.mode.currentIndex(), 1)
+        d.mode.setCurrentIndex(0)
         self.assertFalse(d.start.isEnabled())
         d.reject()
 

@@ -21,8 +21,12 @@ Stage, Find, Scan and Train still run without an AI service.
 4. On Windows, close the app and run **Check Agentic Windows.cmd** to test
    the five tabs and bundled models on a synthetic image. No hardware moves.
 
-See [Smart scan and calibrated contours](docs/SMART_SCAN.md) for the
-optional edge and full-frame modes, and how to compare colour detectors.
+**Scan** and “Start a scan” in **Agent** default to **smart zigzag**. A row
+turns after one full non-chip frame (less than 2% chip), subject to travel
+limits. Try “Start a scan for graphene gate” and choose **Try 2 × 2** to
+[check the pitch before scanning](docs/AGENT_GUIDE.md#try-four-fields-first).
+For fixed counts say “8 by 6” or choose **Regular**. See
+[chip preview and calibrated contours](docs/SMART_SCAN.md) for details.
 
 For [returning to scan results, stop phrases, offline downloads and training help](docs/AGENT_GUIDE.md),
 open **Agent → Offline models** for local chat setup or **Actions** for shortcuts.
@@ -94,7 +98,8 @@ or reviewing motion. Background speech can be transcribed. Use a headset.
 | “Check the current window” | Run the selected detector locally and see the marked view. |
 | “You missed a flake” | Retry the last local view with finer sampling and discuss the two results. |
 | “Take a look” | Preview one capture before asking the selected AI about it. |
-| “Start a scan” | Review the grid, travel, speeds and folder. Only **Start scan** authorizes motion. |
+| “Start a scan” | Review detector, steps, speed and folder. Choose **Preview chip** and confirm the limits before starting smart zigzag. |
+| “Try a small scan”, “try suggestion”, “full scan” | Preview a fixed trial, review a measured step change, then reopen the larger plan from the current position. |
 | “Scan status”, “slow down” | Get counts, or approve a 20% reduction on both axes for future moves of this scan. |
 | “Train a model”, “train a neural network”, “resume review” | Open guided training. You choose the photos, verify labels, save and activate models. |
 

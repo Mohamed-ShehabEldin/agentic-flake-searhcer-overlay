@@ -14,9 +14,9 @@ LABELS = {
     "alerts_voice": "Enable voice and chat alerts", "alerts_chat": "Enable chat alerts",
     "alerts_off": "Turn off flake alerts",
     "visit": "Review return to candidate…", "origin": "Review return to scan start…",
-    "smart_edge": "Smart scan by edge…", "smart_base": "Smart scan by full frame…",
+    "smart_edge": "Smart scan by edge…", "smart_base": "Smart zigzag by full frame…",
     "seek_edge": "Find chip edge…", "seek_base": "Find a full base frame…",
-    "diagnose": "Recheck missed flake locally", "connect": "Find and check stage port…", "scan": "Set up scan…",
+    "diagnose": "Recheck missed flake locally", "connect": "Find and check stage port…", "scan": "Regular grid setup…",
     "vision": "Preview image for AI…", "inspect": "Check view locally",
     "colour": "Choose colour training photos…", "neural": "Choose neural training photos…",
     "review": "Resume training review…", "load": "Choose primary model…",
@@ -51,6 +51,8 @@ def snapshot(window):
             models.append(STARTERS.get(key, "custom detector"))
     data = dict(stage="ready" if ready else "disconnected or position unknown",
                 models=models, scan=scan.scan_counts.copy())
+    if scan.trial_report:
+        data["last_trial"] = scan.trial_report
     if ready:
         data["motor_steps"] = [mc.get_x(), mc.get_y()]
         data["z_supported"] = mc.supports_axis("Z")
@@ -85,10 +87,11 @@ def state_key(window):
 
 
 class ScanPlan(QDialog):
-    def __init__(self, parent, scan):
+    def __init__(self, parent, scan, draft=None, detector_name=None):
         super().__init__(parent)
         self.setWindowTitle("Review a new scan")
         self.scan = scan
+        self.draft = draft
         layout = QFormLayout(self)
         self.fields = []
         for axis in "xy":
@@ -118,7 +121,8 @@ class ScanPlan(QDialog):
         self.zigzag.toggled.connect(self.update_travel)
         self.update_travel()
         pipeline = scan.a_eye_tab.pipeline
-        names = [display_name(p) for p in (pipeline.active_path, pipeline.second_path) if p]
+        names = ([detector_name] if detector_name else
+                 [display_name(p) for p in (pipeline.active_path, pipeline.second_path) if p])
         info = QLabel("X first · Save all frames\n" + (" + ".join(names) or "No detector loaded"))
         info.setTextFormat(Qt.PlainText)
         info.setWordWrap(True)
@@ -132,6 +136,27 @@ class ScanPlan(QDialog):
         self.start = buttons.button(QDialogButtonBox.Ok)
         self.start.setText("Start scan")
         self.start.setEnabled(False)
+        if draft:
+            self.setWindowTitle("Edit scan plan")
+            for (_, control), value in zip(self.fields, draft.values()):
+                control.setValue(value)
+            self.zigzag.setChecked(draft.zigzag)
+            if draft.mode == "base":
+                self.zigzag.hide()
+                self.fields[5][1].hide()
+                self.fields[2][1].valueChanged.connect(self.fields[5][1].setValue)
+                for index in (0, 3):
+                    control = self.fields[index][1]
+                    if draft.smart:
+                        control.hide()
+                    else:
+                        control.setMaximum(2)
+            self.update_travel()
+            self.destination = str(draft.destination)
+            self.folder.setText("Change output folder…")
+            self.folder.setToolTip(self.destination)
+            self.start.setText("Update plan")
+            self.start.setEnabled(True)
         self.start.setAutoDefault(False)
         buttons.button(QDialogButtonBox.Cancel).setDefault(True)
         buttons.accepted.connect(self.accept)
@@ -148,7 +173,12 @@ class ScanPlan(QDialog):
 
     def update_travel(self):
         nx, dx, _, ny, dy, _ = [c.value() for _, c in self.fields]
-        self.travel.setText(f"{nx*ny} positions · Planned travel from start X 0…+{(nx-1)*dx}, Y 0…+{(ny-1)*dy} steps")
+        if self.draft and self.draft.mode == "base":
+            dy = -dy
+            if self.draft.smart:
+                self.travel.setText(f"Smart zigzag · X +{dx}, Y {dy} steps · Shared speed")
+                return
+        self.travel.setText(f"{nx*ny} positions · Planned travel from start X 0…+{(nx-1)*dx}, Y 0…{(ny-1)*dy:+} steps")
 
     def run_scan(self):
         if not self.destination:
