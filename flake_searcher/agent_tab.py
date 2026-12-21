@@ -256,7 +256,7 @@ class AgentTab(ProviderControls, QWidget):
     def speech_failed(self):
         self.hands_free.setChecked(False)
         self.reset_mic()
-        self.line("App", self.voice.last_error or "Check Windows microphone permissions and speech language, or try Win + H.")
+        self.line("App", self.voice.last_error or "Check your microphone, speech language and system voice settings.")
 
     def listen(self):
         if self.voice.listener:
@@ -278,12 +278,16 @@ class AgentTab(ProviderControls, QWidget):
             return
         if not text:
             if not self.hands_free.isChecked():
-                self.line("App", "I missed that. Check microphone and Windows speech language, or use system dictation.")
+                self.line("App", "I missed that. Check microphone and speech language, or use system dictation.")
             return
         phrase = text.casefold().strip(" .!?")
         if phrase in STOP_WORDS:
             self.stop_scan()
-            self.cancel()
+            self.dismiss()
+            if self.transport.job:
+                self.transport.cancel()
+                self.image_request = False
+                self.busy(False)
             return
         if phrase in ("stop listening", "end conversation", "end chat", "mute"):
             self.hands_free.setChecked(False)

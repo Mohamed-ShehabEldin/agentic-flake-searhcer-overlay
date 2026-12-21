@@ -220,6 +220,17 @@ class AgentTests(unittest.TestCase):
         self.wait_for(lambda: self.panel.travel.active is None)
         self.assertLess(self.scan.mc().get_y(), 100)
 
+    def test_voice_stop_keeps_listening_until_explicit_exit(self):
+        p = self.panel
+        with patch.object(p.voice, "listen"), patch.object(p.voice, "speak", return_value=True), \
+             patch.object(p, "stop_scan") as stop:
+            p.hands_free.setChecked(True)
+            p.heard("Stop.")
+            stop.assert_called_once()
+            self.assertTrue(p.hands_free.isChecked())
+            p.heard("stop listening")
+            self.assertFalse(p.hands_free.isChecked())
+
     def test_neural_review_and_photo_picker(self):
         with patch.object(self.window.ai_tab, "review") as review:
             self.send("train a neural network")

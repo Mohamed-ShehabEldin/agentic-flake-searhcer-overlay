@@ -50,6 +50,7 @@ class PlanDialog(QDialog):
         self.canvas = QLabel()
         self.canvas.setAlignment(Qt.AlignCenter)
         if not z:
+            self.canvas.setMinimumSize(360, 200)
             form.addRow(self.canvas)
             form.addRow(QLabel("Green ring = start     Orange dot = end     +Y up"))
         self.scale = spin(1, 100, 100)
@@ -125,6 +126,10 @@ class PlanDialog(QDialog):
             self.canvas.clear()
             msg = str(error)
         self.summary.setText(msg)
+        # Word-wrapped rows can otherwise steal space from the route on short displays.
+        self.layout().invalidate()
+        width = max(self.minimumWidth(), self.sizeHint().width())
+        self.setMinimumHeight(max(self.sizeHint().height(), self.layout().totalHeightForWidth(width)))
         self.enable()
 
 
@@ -190,7 +195,7 @@ class Supervisor(QObject):
             return "Connect the stage and verify the position first."
         if action == "autofocus" and not mc.supports_axis("Z"):
             return "No verified Z axis. Use Check focus to compare the view as you focus manually."
-        last, previous = self.last(key)
+        _, previous = self.last(key)
         continuous = action == "continue"
         if action in ("repeat", "reverse", "continue") and not previous:
             return "No recent movement to repeat. Specify a direction first."

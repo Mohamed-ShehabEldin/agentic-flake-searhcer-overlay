@@ -282,6 +282,10 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.WindowStateChange:
             self._update_maximize_control()
             if self.isMinimized():
+                self.agent.travel.stop()
+                self.agent.hands_free.setChecked(False)
+                self.agent.voice.stop()
+                self.agent.reset_mic()
                 self.move_mark_2.hide()
             else:
                 QTimer.singleShot(0, self._show_external_move_handle)

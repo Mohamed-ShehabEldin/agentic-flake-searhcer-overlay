@@ -2,6 +2,8 @@
 
 from pathlib import Path
 import sys
+import os
+import subprocess
 
 import numpy as np
 from PyQt5.QtWidgets import QApplication
@@ -32,6 +34,19 @@ def main():
         print("Speech engines available", QTextToSpeech.availableEngines(), flush=True)
     except ImportError:
         print("Speech module unavailable. Text chat is still supported.", flush=True)
+    # Parse the actual listening script and query installed speech engines without
+    # requesting microphone access (including on headless CI runners).
+    from flake_searcher.agent_voice import RECOGNIZE
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    result = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-Command",
+        "$ErrorActionPreference='Stop'; [void][ScriptBlock]::Create([Console]::In.ReadToEnd()); "
+        "Add-Type -AssemblyName System.Speech; "
+        "[System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers().Count"],
+        input=RECOGNIZE, text=True, capture_output=True, timeout=20)
+    if result.returncode == 0:
+        print("Windows speech recognizers available", result.stdout.strip(), flush=True)
+    else:
+        print("Windows speech recognition unavailable. Check the installed speech language.", flush=True)
     window = MainWindow()
     try:
         assert window.tab_widget.count() == 5

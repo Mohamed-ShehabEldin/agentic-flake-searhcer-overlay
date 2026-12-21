@@ -138,7 +138,7 @@ class ProviderControls:
         item = self.model.currentData() or {}
         self.model.setToolTip(item.get("id", "Recommended model"))
         self.effort.clear()
-        self.effort.addItem("Effort", "")
+        self.effort.addItem("Auto", "")
         for level in item.get("effort", []):
             self.effort.addItem(level.capitalize(), level)
         self.effort.setVisible(self.effort.count() > 1)

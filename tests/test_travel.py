@@ -59,6 +59,10 @@ class TravelTests(unittest.TestCase):
     def test_approval_resets_when_resized_and_disconnected(self):
         for connected in (True, False):
             plan = PlanDialog(None, points=N_SHAPE, connected=connected)
+            plan.show()
+            self.app.processEvents()
+            self.assertGreaterEqual(plan.canvas.height(), 200)
+            self.assertLess(plan.canvas.geometry().bottom(), plan.layout().itemAt(1).widget().y())
             self.assertFalse(plan.run.isEnabled())
             plan.approval.setChecked(True)
             self.assertEqual(plan.run.isEnabled(), connected)
