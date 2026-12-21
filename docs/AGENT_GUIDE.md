@@ -58,6 +58,12 @@ appears in chat and the reply can only give advice. Later questions use
 text and current readings. Share a new image to discuss a new view.
 For local detection without sharing, say **“Check view.”**
 
+Select **ChatGPT**, click **Sign in** and wait for the browser
+to open. If Codex is missing on a new Windows x64 or Apple Silicon computer,
+Agent downloads and verifies the pinned official Codex package automatically
+under your personal Agentic tools folder. After signing in, return to Agent
+to choose an available chat model. Use **Open login** to reopen the browser
+while waiting. Click Cancel to stop setup or login, and Sign out when finished.
 ChatGPT sign-in uses an isolated Codex session with shell execution disabled.
 API and local chat models use the same app actions. They can propose a
 scan, a motor test or a detector change. The app checks and executes each

@@ -3,10 +3,9 @@ from PyQt5.QtCore import Qt, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
-from .agent_transport import codex_program
 
 OFFLINE, CHATGPT, OLLAMA, OPENAI, CLAUDE, DEEPSEEK = range(6)
-PROVIDERS = ("Offline guide", "ChatGPT · Codex", "Ollama", "OpenAI API", "Claude API", "DeepSeek API")
+PROVIDERS = ("Offline guide", "ChatGPT", "Ollama", "OpenAI API", "Claude API", "DeepSeek API")
 API = {OPENAI: "openai", CLAUDE: "claude", DEEPSEEK: "deepseek"}
 PORTAL = {
     OPENAI: "https://platform.openai.com/api-keys",
@@ -60,7 +59,7 @@ class ProviderControls:
         self.account.setVisible(provider != OFFLINE)
         self.offline_btn.setVisible(provider in (OFFLINE, OLLAMA))
         if provider == CHATGPT:
-            self.account.setText("Sign in" if codex_program() else "Get CLI")
+            self.account.setText("Sign in")
         elif provider == OLLAMA:
             self.account.setText("Reload")
         elif provider in API:
@@ -90,12 +89,21 @@ class ProviderControls:
             self.clear_chat()
             self.busy(True)
             self.transport.ollama()
-        elif not codex_program():
-            QDesktopServices.openUrl(QUrl("https://developers.openai.com/codex/cli/"))
-        else:
+        elif provider == CHATGPT and self.transport.login_url:
+            self.open_login_browser(self.transport.login_url)
+        elif provider == CHATGPT:
             self.clear_chat()
             self.busy(True)
             self.transport.codex("logout" if self.transport.signed_in else "login")
+
+    def open_login_browser(self, url):
+        self.account.setText("Open login")
+        self.account.setEnabled(True)
+        if QDesktopServices.openUrl(QUrl(url)):
+            self.line("App", "Finish signing in with your ChatGPT account in the browser. "
+                      "If the page is closed, click Open login.")
+        else:
+            self.line("App", "Could not open the default browser. Check your browser and click Open login.")
 
     def signed(self, value):
         self.busy(False)

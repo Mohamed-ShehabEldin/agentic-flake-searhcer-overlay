@@ -100,7 +100,11 @@ exceptions. Keep the original tabs useful for manual work.
   and their schema. `agent_actions.py` builds instrument context, checks
   state and dispatches operations. `agent_transport.py`, `agent_api.py` and
   `provider_controls.py` support isolated ChatGPT/Codex login, OpenAI,
-  Claude, DeepSeek and local Ollama. The offline guide is deterministic.
+  Claude, DeepSeek and local Ollama. ChatGPT first-use setup is in
+  `codex_setup.py`, with pinned official per-platform package digests.
+  Agent opens the browser URL returned by Codex app-server account/login/start.
+  Avoid requiring manual CLI installation or API keys for ChatGPT account login.
+  The offline guide is deterministic.
   No AI account is needed for detection, scanning or training. Never put
   a provider call on the detector or motor loop. Local Stop must work
   during a stalled request. A command already sent can still complete.

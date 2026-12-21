@@ -11,16 +11,18 @@ from PyQt5.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, QUrl, p
 from PyQt5.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
 
 from .agent import SCHEMA, parse_reply
+from .codex_setup import managed_program, runtime_root, package_spec
 
 
 def codex_program():
     # QProcess needs the real executable, not an npm .cmd shell wrapper.
-    candidates = [shutil.which("codex.exe" if os.name == "nt" else "codex")]
+    candidates = [managed_program(), shutil.which("codex.exe" if os.name == "nt" else "codex")]
     if sys.platform == "darwin":
         candidates.extend(["/opt/homebrew/bin/codex", "/usr/local/bin/codex",
             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"])
     if os.name == "nt":
         candidates.append(Path.home() / ".local/bin/codex.exe")
+        candidates.append(Path.home() / ".local/share/codex/current/bin/codex.exe")
         npm = Path(os.environ.get("APPDATA", str(Path.home()))) / "npm/node_modules/@openai/codex"
         candidates.extend(npm.glob("**/vendor/*-pc-windows-msvc/codex/codex.exe"))
     return next((str(path) for path in candidates if path and Path(path).is_absolute()
@@ -32,7 +34,9 @@ def private_environment(folder):
     env = QProcessEnvironment()
     for name in ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot",
                  "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "PATHEXT",
-                 "PROGRAMFILES", "COMSPEC", "USER", "USERNAME"):
+                 "PROGRAMFILES", "PROGRAMFILES(X86)", "COMSPEC", "USER", "USERNAME",
+                 "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "ALLUSERSPROFILE", "SYSTEMDRIVE",
+                 "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "PUBLIC"):
         if name in os.environ:
             env.insert(name, os.environ[name])
     env.insert("CODEX_HOME", str(folder))
@@ -45,10 +49,15 @@ class Transport(QObject):
     connected = pyqtSignal(bool)
     models = pyqtSignal(list)
     catalog = pyqtSignal(list)
+    login_browser = pyqtSignal(str)
+    login_progress = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.session = None
+        self.setup_folder = None
+        self.login_url = None
+        self.login_id = None
         self.job = None
         self.signed_in = False
         self.timer = QTimer(self)
@@ -70,10 +79,115 @@ class Transport(QObject):
             else:
                 job.abort()
             job.deleteLater()
+        self.login_url = self.login_id = None
+        self._clear_setup()
         if not self.signed_in:
             self.clear_session()
 
         self._discard_view()
+
+    def _clear_setup(self):
+        if self.setup_folder:
+            self.setup_folder.cleanup()
+            self.setup_folder = None
+
+    def _prepare_codex(self):
+        if not package_spec():
+            self.error.emit("Automatic ChatGPT setup is available on Windows x64 and Apple Silicon.")
+            return
+        try:
+            root = runtime_root()
+            root.mkdir(parents=True, exist_ok=True)
+            self.setup_folder = tempfile.TemporaryDirectory(prefix="setup-", dir=root,
+                                                             ignore_cleanup_errors=True)
+        except OSError:
+            self.error.emit("Cannot create the ChatGPT setup folder in your user directory.")
+            return
+        scratch = Path(self.setup_folder.name)
+        self.login_progress.emit("Downloading the official ChatGPT connection software (about 200 MB). "
+                                 "This is a one-time setup. The browser will open when it finishes.")
+        job = QProcess(self)
+        self.job = job
+        job.setProcessEnvironment(private_environment(scratch))
+        job.finished.connect(lambda code, state: self._setup_done(job, code))
+        job.errorOccurred.connect(lambda err: self._setup_done(job, -1))
+        self.timer.start(900000)
+        job.start(sys.executable, ["-I", str(Path(__file__).with_name("codex_setup.py")), str(scratch)])
+
+    def _setup_done(self, job, code):
+        if self.job is not job:
+            return
+        self.job = None
+        self.timer.stop()
+        job.deleteLater()
+        self._clear_setup()
+        if code or not managed_program():
+            self.error.emit("ChatGPT setup could not finish. Check internet access to GitHub, "
+                            "free disk space and your user-folder permissions. Click Sign in to retry.")
+        else:
+            self._start_login(managed_program())
+
+    def _start_login(self, program):
+        # The documented app-server account/login/start flow returns a browser URL.
+        try:
+            self.session = tempfile.TemporaryDirectory(prefix="flake-login-", ignore_cleanup_errors=True)
+            home = Path(self.session.name)
+            work = home / "empty"
+            work.mkdir()
+        except OSError:
+            self.clear_session()
+            self.error.emit("Could not create a private sign-in session.")
+            return
+        self.login_progress.emit("Opening ChatGPT sign-in. Complete the login in your browser "
+                                 "and return here. You can cancel from the chat panel.")
+        job = QProcess(self)
+        self.job = job
+        job.setProcessEnvironment(private_environment(home))
+        job.setWorkingDirectory(str(work))
+        job.readyReadStandardOutput.connect(lambda: self._login_line(job))
+        job.finished.connect(lambda *args: self._finish_login(job, False))
+        job.errorOccurred.connect(lambda *args: self._finish_login(job, False))
+        self.timer.start(300000)
+        job.start(program, ["app-server", "-c", 'cli_auth_credentials_store="file"'])
+        self._rpc(job, "initialize", {"clientInfo": {"name": "flake_searcher", "version": "1.0"}}, 1)
+
+    def _login_line(self, job):
+        while job is self.job and job.canReadLine():
+            try:
+                msg = json.loads(bytes(job.readLine()))
+                if "error" in msg:
+                    self._finish_login(job, False)
+                elif msg.get("id") == 1:
+                    self._rpc(job, "initialized", {})
+                    self._rpc(job, "account/login/start", {"type": "chatgpt",
+                              "useHostedLoginSuccessPage": True, "appBrand": "chatgpt"}, 2)
+                elif msg.get("id") == 2:
+                    data = msg["result"]
+                    url = QUrl(data["authUrl"])
+                    if (data.get("type") != "chatgpt" or not isinstance(data["loginId"], str)
+                            or not url.isValid() or url.scheme() != "https"
+                            or url.host() not in ("auth.openai.com", "chatgpt.com")
+                            or url.userInfo() or url.port() not in (-1, 443)):
+                        raise ValueError("Unexpected login URL.")
+                    self.login_id = data["loginId"]
+                    self.login_url = url.toString()
+                    self.login_browser.emit(self.login_url)
+                elif msg.get("method") == "account/login/completed":
+                    data = msg["params"]
+                    if self.login_id and data.get("loginId") == self.login_id:
+                        self._finish_login(job, data.get("success") is True)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                self._finish_login(job, False)
+
+    def _finish_login(self, job, success):
+        if self.job is not job:
+            return
+        self.signed_in = success
+        self.cancel()
+        if success:
+            self.connected.emit(True)
+        else:
+            self.error.emit("ChatGPT sign-in did not finish. Click Sign in to try again.")
 
     def _discard_view(self):
         if self.session:
@@ -95,16 +209,21 @@ class Transport(QObject):
         self.clear_session()
 
     def codex(self, command, text=None, image=None, model="", effort=""):
+        if command == "login":
+            self.close()
+            program = codex_program()
+            if program:
+                self._start_login(program)
+            else:
+                self._prepare_codex()
+            return
         program = codex_program()
         if not program:
             if command == "logout":
                 self.clear_session()
                 self.connected.emit(False)
-            self.error.emit("Install the official Codex CLI first, then reopen the app.")
+            self.error.emit("ChatGPT connection software is unavailable. Click Sign in again.")
             return
-        if command == "login":
-            self.close()
-            self.session = tempfile.TemporaryDirectory(prefix="flake-login-", ignore_cleanup_errors=True)
         if not self.session:
             self.error.emit("Please sign in with ChatGPT first.")
             return
@@ -124,6 +243,8 @@ class Transport(QObject):
                      "--skip-git-repo-check", "--disable", "shell_tool", "--disable", "unified_exec",
                      "--disable", "multi_agent", "-c", 'web_search="disabled"',
                      "--output-schema", str(schema), "--color", "never", "-"]
+            if os.name == "nt":
+                args[-1:] = ["-c", 'windows.sandbox="unelevated"', "-"]
             if image:
                 frame = home / "view.png"
                 frame.write_bytes(image)
@@ -134,7 +255,7 @@ class Transport(QObject):
         job.setWorkingDirectory(str(work))
         job.finished.connect(lambda code, state: self._codex_done(job, command, code))
         job.errorOccurred.connect(lambda err: self._codex_done(job, command, -1))
-        self.timer.start(180000 if command == "login" else 90000)
+        self.timer.start(90000)
         job.start(program, args)
         if text:
             job.write(text.encode("utf-8"))
@@ -154,12 +275,7 @@ class Transport(QObject):
             if code:
                 self.error.emit("Local session cleared. Could not verify provider logout.")
         elif code:
-            if command == "login":
-                self.clear_session()
-            self.error.emit("Codex could not complete the request. Check sign-in, connectivity and CLI version.")
-        elif command == "login":
-            self.signed_in = True
-            self.connected.emit(True)
+            self.error.emit("ChatGPT could not complete the request. Check sign-in and connectivity.")
         else:
             self._decode(bytes(job.readAllStandardOutput()))
 

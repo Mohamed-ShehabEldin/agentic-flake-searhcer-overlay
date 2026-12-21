@@ -3,7 +3,7 @@
 **Windows** — extract the [Agentic Deploy ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Agentic-Flake-Searcher-Deploy.zip)
 and double-click **Start Agentic Flake Searcher.cmd** inside **Agentic-Flake-Searcher-Deploy**.
 Keep the folder together. If you installed v0.4.0 using the original
-launcher, use this new ZIP and Choose Agentic version to select v0.4.1. Miniconda includes Python. The first launch needs
+launcher, use this new ZIP and Choose Agentic version to select v0.4.2. Miniconda includes Python. The first launch needs
 internet. On Apple Silicon use **Start Agentic Flake Searcher.command**.
 
 The launcher installs under `%USERPROFILE%\Agentic Flake Searcher\app\`
@@ -39,7 +39,7 @@ On Windows double-click **Choose Agentic version.cmd**. For other systems, run `
 
 | Command in a Conda prompt | Action |
 | --- | --- |
-| `python launcher.py --version v0.4.1` | Open that exact version |
+| `python launcher.py --version v0.4.2` | Open that exact version |
 | `python launcher.py --latest` | Switch to the latest stable release |
 | `python launcher.py --latest --preview` | Check the latest package listing without installing |
 | `python launcher.py --install-only` | Set up the app without launching |

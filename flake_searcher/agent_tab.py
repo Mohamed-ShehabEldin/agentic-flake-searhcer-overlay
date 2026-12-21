@@ -185,6 +185,8 @@ class AgentTab(ProviderControls, QWidget):
         self.transport.error.connect(self.failure)
         self.transport.models.connect(self.list_models)
         self.transport.connected.connect(self.signed)
+        self.transport.login_browser.connect(self.open_login_browser)
+        self.transport.login_progress.connect(lambda message: self.line("App", message))
         self.voice.failed.connect(self.speech_failed)
         self.voice.transcript.connect(self.heard)
         self.provider.currentIndexChanged.connect(self.switch)
@@ -315,8 +317,8 @@ class AgentTab(ProviderControls, QWidget):
         text = ["What are you looking for? Try “Graphene for a gate at 5×”.\n\n"
                 "Start with a known photo in Find, or place the overlay on your microscope and check the view. "
                 "Before moving, ask me to check motor directions.",
-                "ChatGPT uses Codex. Sign in in your browser. Messages and scan summaries go to OpenAI. "
-                "Sign out here and in the browser before leaving a shared PC.",
+                "Click Sign in to connect your ChatGPT account in your browser. First-time setup runs automatically. "
+                "Messages and scan summaries go to OpenAI. Sign out here and in the browser before leaving a shared PC.",
                 "Ollama receives messages and scan summaries on this PC. Choose a local model."][provider] if provider not in API else (
                     "Connect with a session API key. This provider receives messages and a short scan summary. "
                     "API usage is billed separately.")
@@ -487,6 +489,8 @@ class AgentTab(ProviderControls, QWidget):
             self.voice_status("Waiting…")
         elif not self.voice.listener:
             self.reset_mic()
+        if not value and self.provider.currentIndex() == CHATGPT:
+            self.account.setText("Sign out" if self.transport.signed_in else "Sign in")
         self.entry.setPlaceholderText("Waiting…" if value else "Ask or dictate…")
 
     def cancel_followup(self):

@@ -104,6 +104,16 @@ class AgentTests(unittest.TestCase):
         self.window.tab_widget.setCurrentWidget(self.panel)
         self.app.processEvents()
 
+    def test_chatgpt_sign_in_on_a_fresh_pc(self):
+        from flake_searcher.provider_controls import CHATGPT
+        with patch("flake_searcher.agent_transport.codex_program", return_value=None), \
+                patch.object(self.panel.transport, "_prepare_codex") as setup:
+            self.panel.provider.setCurrentIndex(CHATGPT)
+            self.assertEqual(self.panel.account.text(), "Sign in")
+            self.panel.account.click()
+            setup.assert_called_once()
+            self.assertEqual(self.panel.send_btn.text(), "Cancel")
+
     def tearDown(self):
         if self.scan.worker:
             self.scan.stop_scan()

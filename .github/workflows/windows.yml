@@ -93,6 +93,39 @@ jobs:
           } else {
             & '.\Check Agentic Windows.cmd' --no-pause
           }
+      - name: Install Codex and open the real browser sign-in flow
+        if: matrix.build == 'preview' || matrix.build == 'published'
+        run: |
+          Set-Location $env:APP_ROOT
+          @'
+          from pathlib import Path
+          from urllib.parse import urlsplit, parse_qs
+          from unittest.mock import patch
+          from PyQt5.QtCore import QCoreApplication, QTimer
+          from flake_searcher.agent_transport import Transport
+          from flake_searcher.codex_setup import managed_program
+          app = QCoreApplication([])
+          transport = Transport()
+          errors, urls = [], []
+          transport.login_progress.connect(lambda message: print(message, flush=True))
+          def seen(url):
+              parsed = urlsplit(url)
+              urls.append(parsed.scheme == "https" and parsed.hostname in ("auth.openai.com", "chatgpt.com")
+                          and "redirect_uri" in parse_qs(parsed.query))
+              QTimer.singleShot(0, app.quit)
+          transport.login_browser.connect(seen)
+          transport.error.connect(lambda message: (errors.append(message), app.quit()))
+          QTimer.singleShot(960000, app.quit)
+          with patch("flake_searcher.agent_transport.codex_program", side_effect=managed_program):
+              transport.codex("login")
+              app.exec_()
+          session = Path(transport.session.name) if transport.session else None
+          transport.close()
+          assert urls == [True] and not errors, errors
+          assert managed_program() and session and not session.exists()
+          print("Official Codex installed; genuine ChatGPT login URL received; private session cleared.")
+          '@ | & $env:APP_PYTHON -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Segment a synthetic patch with the CPU checkpoint
         if: matrix.build == 'full'
         run: |

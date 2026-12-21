@@ -4,7 +4,7 @@
 
 Use the [Agentic Deploy ZIP](../README.md#install-on-a-lab-pc) to install
 a release under your user folder. Each version gets its own Conda environment
-such as `agentic-flake-searcher-v0.4.1`. See [file locations](../README.md#where-are-my-files).
+such as `agentic-flake-searcher-v0.4.2`. See [file locations](../README.md#where-are-my-files).
 The details below cover manual setup from a source checkout.
 
 ## Requirements

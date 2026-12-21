@@ -26,7 +26,7 @@ Stage, Find, Scan and Train still run without an AI service.
    Look for **PASS**. This checks the tabs and detectors without moving hardware.
 
 **Upgrading from v0.4.0?** Use the newly named Agentic deploy ZIP and
-choose v0.4.1 with **Choose Agentic version.cmd**. Personal files stay in the
+choose v0.4.2 with **Choose Agentic version.cmd**. Personal files stay in the
 same user folder. You can still select v0.4.0.
 
 **Already tried the source ZIP?** Close the preview and follow the steps above.
@@ -91,7 +91,7 @@ steps and half speed”, “undo”, “redo” or “review plan”.
 | Choice | Getting started |
 | --- | --- |
 | Offline guide | Built-in commands and follow-up questions. No account or language model. |
-| ChatGPT · Codex | Install the [official Codex CLI](https://developers.openai.com/codex/cli/) once. Click **Sign in** and finish in the browser with a Codex-enabled account. No API key to paste. |
+| ChatGPT | Click **Sign in** and use your ChatGPT account in the browser. The first connection automatically installs the [official Codex software](https://developers.openai.com/codex/cli/) (about 200 MB) if needed. |
 | OpenAI API, Claude API, DeepSeek API | Click **Connect**, open the provider’s key page if needed, paste your API key into the password field, then **Load models**. API billing is separate. Disconnect to clear the session key. |
 | Ollama | Start [Ollama](https://ollama.com/) with a downloaded chat model. Click **Reload** and select it. A vision model is needed to discuss pictures. |
 
@@ -214,8 +214,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.4.1/` | Installed release, code, README, docs and firmware |
-| `app/v0.4.1/models/` | Eight colour starters and six neural networks |
+| `app/v0.4.2/` | Installed release, code, README, docs and firmware |
+| `app/v0.4.2/models/` | Eight colour starters and six neural networks |
 | `app/current.txt` | Selected release after the launcher completes |
 | `models/` | Personal detectors shared across Agentic versions |
 | `*.review.json` | Guided reviews with references to original photos |
@@ -223,8 +223,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.4.1` environment. Its exact location appears as
-`environment_prefix` in `app/v0.4.1/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.4.2` environment. Its exact location appears as
+`environment_prefix` in `app/v0.4.2/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentic-flake-searcher-overlay"
-version = "0.4.1"
+version = "0.4.2"
 description = "Microscope overlay with validated XY stage control and flake detection"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
