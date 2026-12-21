@@ -42,4 +42,4 @@ agentic-flake-searcher = "flake_searcher.main_window:main"
 include = ["flake_searcher*"]
 
 [tool.setuptools.package-data]
-flake_searcher = ["ui/*.ui", "ui/*.qss"]
+flake_searcher = ["ui/*.ui", "ui/*.qss", "voice_macos/*.m"]

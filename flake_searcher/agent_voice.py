@@ -1,5 +1,6 @@
-"""One user-initiated utterance via the installed Windows speech recognizer."""
+"""Single-turn speech capture using macOS Speech or Windows System.Speech."""
 import os
+import sys
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QProcess, QTimer, pyqtSignal
@@ -14,6 +15,7 @@ $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine
 try {
   $r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
   $r.SetInputToDefaultAudioDevice()
+  [Console]::Error.WriteLine("ready")
   $heard = $r.Recognize([TimeSpan]::FromSeconds(8))
   if ($heard -and $heard.Confidence -ge 0.55) { [Console]::Write($heard.Text) }
 } finally { $r.Dispose() }
@@ -23,10 +25,13 @@ try {
 class Voice(QObject):
     transcript = pyqtSignal(str)
     failed = pyqtSignal()
+    status = pyqtSignal(str)
 
     def __init__(self, parent):
         super().__init__(parent)
         self.listener = None
+        self.building = False
+        self.last_error = ""
         self.engine = None
         self.limit = QTimer(self)
         self.limit.setSingleShot(True)
@@ -47,20 +52,54 @@ class Voice(QObject):
 
     def listen(self):
         self.stop()
-        path = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        self.building = False
+        self.last_error = ""
+        if sys.platform == "darwin":
+            from .voice_macos.build import BINARY, HERE
+            source = HERE / "listen.m"
+            build = HERE / "build.py"
+            self.building = (not BINARY.is_file() or
+                             BINARY.stat().st_mtime < max(source.stat().st_mtime, build.stat().st_mtime))
+            program, args = (sys.executable, ["-I", str(build)]) if self.building else (str(BINARY), [])
+        elif sys.platform == "win32":
+            path = Path(os.environ.get("SystemRoot", "C:/Windows"))
+            program = str(path / "System32/WindowsPowerShell/v1.0/powershell.exe")
+            args = ["-NoProfile", "-NonInteractive", "-Command", RECOGNIZE]
+        else:
+            self.failed.emit()
+            return
+        self.status.emit("Preparing speech…" if self.building else "Starting microphone…")
         job = QProcess(self)
         self.listener = job
         job.finished.connect(lambda code, state: self.finish(job, code))
         job.errorOccurred.connect(lambda err: self.finish(job))
-        self.limit.start(30000)
-        job.start(str(path), ["-NoProfile", "-NonInteractive", "-Command", RECOGNIZE])
+        job.readyReadStandardError.connect(lambda: self.ready(job))
+        self.limit.start(90000)
+        job.start(program, args)
+
+    def ready(self, job):
+        if self.listener is job and b"ready" in bytes(job.readAllStandardError()):
+            self.limit.start(30000)
+            self.status.emit("Listening…")
 
     def finish(self, job=None, code=-1):
         if not self.listener or (job is not None and self.listener is not job):
             return
         text = bytes(self.listener.readAllStandardOutput()).decode("utf-8", "replace") if code == 0 else ""
         self.stop()
+        if self.building and not code:
+            self.listen()
+            return
         if code:
+            if self.building:
+                self.last_error = "Install Apple Command Line Tools (xcode-select --install), then retry."
+            elif sys.platform == "darwin":
+                self.last_error = {
+                    2: "Allow Microphone access in System Settings → Privacy & Security.",
+                    3: "Allow Speech Recognition in System Settings → Privacy & Security.",
+                    4: "Speech recognition unavailable. Check the Mac language and network.",
+                    5: "Check the selected microphone in Sound settings.",
+                }.get(code, "Could not hear a complete phrase. Check Mac speech and microphone access.")
             self.failed.emit()
         else:
             self.transcript.emit(text.strip())

@@ -44,6 +44,7 @@ class Transport(QObject):
     error = pyqtSignal(str)
     connected = pyqtSignal(bool)
     models = pyqtSignal(list)
+    catalog = pyqtSignal(list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -93,7 +94,7 @@ class Transport(QObject):
         self.cancel()
         self.clear_session()
 
-    def codex(self, command, text=None, image=None):
+    def codex(self, command, text=None, image=None, model="", effort=""):
         program = codex_program()
         if not program:
             if command == "logout":
@@ -112,6 +113,11 @@ class Transport(QObject):
         work.mkdir(exist_ok=True)
         args = [command, "-c", 'cli_auth_credentials_store="file"']
         if command == "exec":
+            from .agent_api import MODEL_ID, EFFORTS
+            if model and MODEL_ID.fullmatch(model):
+                args.extend(["--model", model])
+            if effort in EFFORTS:
+                args.extend(["-c", f'model_reasoning_effort="{effort}"'])
             schema = home / "response.json"
             schema.write_text(json.dumps(SCHEMA), encoding="utf-8")
             args += ["--sandbox", "read-only", "--ignore-user-config", "--ephemeral",
@@ -205,3 +211,98 @@ class Transport(QObject):
             self.error.emit("Unrecognized reply. No changes made. Try a shorter question.")
         else:
             self.result.emit(reply)
+
+    def cloud(self, provider, key, model="", effort="", text=None, image=None):
+        from .agent_api import HOSTS
+        if provider not in HOSTS or self.job:
+            return
+        if not key or not key.isascii() or not key.isprintable():
+            self.error.emit("Check the API key and try again.")
+            return
+        data = dict(provider=provider, key=key, model=model, effort=effort, text=text,
+                    schema=SCHEMA, image=base64.b64encode(image).decode("ascii") if image else None)
+        job = QProcess(self)
+        self.job = job
+        job.finished.connect(lambda code, state: self._cloud_done(job, code))
+        job.errorOccurred.connect(lambda err: self._cloud_done(job, -1))
+        self.timer.start(90000 if text else 25000)
+        job.start(sys.executable, ["-I", str(Path(__file__).with_name("agent_api.py"))])
+        job.write(json.dumps(data).encode())
+        job.closeWriteChannel()
+
+    def _cloud_done(self, job, code):
+        if self.job is not job:
+            return
+        self.job = None
+        self.timer.stop()
+        job.deleteLater()
+        try:
+            result = json.loads(bytes(job.readAllStandardOutput())) if not code else {}
+            if "catalog" in result:
+                self.catalog.emit(result["catalog"])
+            elif isinstance(result.get("text"), str):
+                self._decode(result["text"].encode("utf-8"))
+            else:
+                self.error.emit({
+                    400: "Model rejected this request. Try default effort or a different chat model.",
+                    401: "Key rejected. Disconnect and enter a valid key for this provider.",
+                    402: "Check your provider’s API credit balance.",
+                    403: "This key lacks access. Check the provider account and model.",
+                    404: "Model unavailable. Choose another model.",
+                    429: "Usage limit reached. Check your API quota or try later.",
+                }.get(result.get("status"), "Connection or response error. Check the provider and network."))
+        except (TypeError, ValueError, AttributeError):
+            self.error.emit("Could not read the provider reply.")
+
+    def codex_models(self):
+        """Use the signed-in Codex app-server catalog, never guess subscription access."""
+        program = codex_program()
+        if not self.session or not self.signed_in or not program or self.job:
+            self.error.emit("Model list unavailable. Use the Codex default.")
+            return
+        home = Path(self.session.name)
+        job = QProcess(self)
+        self.job = job
+        self.items = []
+        job.setProcessEnvironment(private_environment(home))
+        job.setWorkingDirectory(str(home / "empty"))
+        job.readyReadStandardOutput.connect(lambda: self._catalog_line(job))
+        job.finished.connect(lambda *args: self._finish_catalog(job))
+        job.errorOccurred.connect(lambda *args: self._finish_catalog(job))
+        self.timer.start(16000)
+        job.start(program, ["app-server", "-c", 'cli_auth_credentials_store="file"'])
+        self._rpc(job, "initialize", {"clientInfo": {"name": "flake_searcher", "version": "1.0"}}, 1)
+
+    @staticmethod
+    def _rpc(job, method, params, number=None):
+        value = {"method": method, "params": params}
+        if number:
+            value["id"] = number
+        job.write(json.dumps(value).encode() + b"\n")
+
+    def _catalog_line(self, job):
+        from .agent_api import model_catalog
+        while job is self.job and job.canReadLine():
+            try:
+                msg = json.loads(bytes(job.readLine()))
+                if "method" in msg or "id" not in msg:
+                    continue
+                if "error" in msg:
+                    self._finish_catalog(job)
+                elif msg["id"] == 1:
+                    self._rpc(job, "initialized", {})
+                    self._rpc(job, "model/list", {"limit": 100, "includeHidden": False}, 2)
+                elif msg["id"] == 2:
+                    batch = msg["result"]
+                    self.items.extend(model_catalog("codex", batch["data"]))
+                    if batch.get("nextCursor") and len(self.items) < 500:
+                        self._rpc(job, "model/list", {"cursor": batch["nextCursor"], "limit": 100}, 2)
+                    else:
+                        self._finish_catalog(job, self.items)
+            except (TypeError, AttributeError, ValueError, KeyError):
+                self._finish_catalog(job)
+
+    def _finish_catalog(self, job, items=None):
+        if job is self.job:
+            self.cancel()
+            self.catalog.emit(items or [])

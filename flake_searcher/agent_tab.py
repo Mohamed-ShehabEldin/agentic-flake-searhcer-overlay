@@ -5,21 +5,22 @@ import sys
 from time import monotonic
 
 import cv2
-from PyQt5.QtCore import Qt, QTimer, QUrl
-from PyQt5.QtGui import QDesktopServices, QImage, QPixmap, QTextCursor
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QImage, QPixmap, QTextCursor
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
                              QMenu, QMessageBox, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
 from .a_eye_tab import InferenceWorker
 from .agent import STARTERS, Guide, Reply, describe, prompt
 from .agent_actions import LABELS, apply_action, snapshot, state_key
-from .agent_transport import Transport, codex_program
+from .agent_transport import Transport
 from .agent_voice import Voice
 
-OFFLINE, CHATGPT, OLLAMA = range(3)
+from .voice_controls import voice_button
+from .provider_controls import API, CHATGPT, DEEPSEEK, OFFLINE, OLLAMA, PROVIDERS, ProviderControls
 
 
-class AgentTab(QWidget):
+class AgentTab(ProviderControls, QWidget):
     def __init__(self, host):
         super().__init__()
         self.host = host
@@ -37,7 +38,9 @@ class AgentTab(QWidget):
         self.layout_box.setContentsMargins(8, 8, 8, 8)
         self.layout_box.setSpacing(6)
         self.provider = QComboBox()
-        self.provider.addItems(["Offline guide", "ChatGPT · Codex", "Ollama"])
+        self.provider.addItems(PROVIDERS)
+        self.provider.setMinimumWidth(40)
+        self.provider.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.provider.setAccessibleName("Assistant provider")
         self.account = QPushButton()
         self.account.clicked.connect(self.account_action)
@@ -45,9 +48,14 @@ class AgentTab(QWidget):
         self.clear.clicked.connect(self.clear_chat)
         self.row(self.provider, self.account, self.clear)
         self.model = QComboBox()
-        self.model.setAccessibleName("Ollama model")
+        self.model.setAccessibleName("Assistant model")
+        self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.model.setMinimumWidth(40)
-        self.layout_box.addWidget(self.model)
+        self.effort = QComboBox()
+        self.effort.setToolTip("Reasoning effort where supported. Auto uses the provider default.")
+        self.effort.setAccessibleName("Reasoning effort")
+        self.effort.setFixedWidth(107)
+        self.row(self.model, self.effort)
         self.live = QLabel()
         self.live.setWordWrap(True)
         self.live.setStyleSheet("color: #145871; font-weight: 600")
@@ -67,37 +75,34 @@ class AgentTab(QWidget):
         self.layout_box.addWidget(self.apply)
         self.entry = QLineEdit()
         self.entry.setMaxLength(2000)
-        self.entry.setPlaceholderText("Ask about your search…")
+        self.entry.setPlaceholderText("Ask or dictate…")
         self.entry.setAccessibleName("Message")
         self.entry.returnPressed.connect(self.send)
         self.send_btn = QPushButton("Send")
         self.send_btn.setObjectName("agentSend")
         self.send_btn.clicked.connect(self.send)
-        self.row(self.entry, self.send_btn)
+        self.dictating = False
+        self.talk = voice_button(False)
+        self.hands_free = voice_button(True)
+        self.row(self.entry, self.talk, self.hands_free, self.send_btn)
         self.quick = QPushButton("Actions")
         menu = QMenu(self.quick)
         for name in ("status", "connect", "load", "second", "inspect", "diagnose", "vision", "scan", "slower",
                      "left", "right", "up", "down", "colour", "neural", "review"):
             menu.addAction(LABELS.get(name, "Scan status"), lambda checked=False, k=name: self.shortcut(k))
         self.quick.setMenu(menu)
-        self.talk = QPushButton("Talk", self)
-        self.talk.setVisible(sys.platform == "win32")
-        self.talk.setToolTip("Speak once. Recognized speech is sent to the selected assistant.")
         self.talk.clicked.connect(self.listen)
         self.speak = QCheckBox("Speak replies", self)
         self.speak.toggled.connect(self.toggle_speech)
-        self.hands_free = QCheckBox("Hands-free", self)
-        self.hands_free.setVisible(sys.platform == "win32")
         self.hands_free.toggled.connect(self.conversation)
-        if sys.platform == "win32":
-            self.row(self.quick, self.talk)
-            self.row(self.speak, self.hands_free)
-        else:
-            self.row(self.quick, self.speak)
-        hint = self.hint = QLabel("Dictate with Win + H" if sys.platform == "win32" else "Use system dictation to type by voice")
-        hint.setProperty("secondary", True)
-        hint.setWordWrap(True)
-        self.layout_box.addWidget(hint)
+        self.row(self.quick, self.speak)
+        self.hint = QLabel()
+        self.hint.setProperty("secondary", True)
+        self.hint.setWordWrap(True)
+        self.layout_box.addWidget(self.hint)
+        self.voice.status.connect(self.hint.setText)
+        self.transport.catalog.connect(self.catalog_ready)
+        self.model.currentIndexChanged.connect(self.select_efforts)
         self.transport.result.connect(self.receive)
         self.transport.error.connect(self.failure)
         self.transport.models.connect(self.list_models)
@@ -129,7 +134,7 @@ class AgentTab(QWidget):
         self.timer.stop()
         self.hands_free.setChecked(False)
         self.voice.stop()
-        self.talk.setText("Talk")
+        self.reset_mic()
         super().hideEvent(event)
 
     def refresh(self):
@@ -150,20 +155,6 @@ class AgentTab(QWidget):
         if self.pending and (monotonic() > self.pending[2] or self.pending[1] != state_key(self.host)):
             self.dismiss()
 
-    def switch(self):
-        self.transport.close()
-        self.model.clear()
-        provider = self.provider.currentIndex()
-        self.account.setVisible(provider != OFFLINE)
-        self.model.setVisible(provider == OLLAMA)
-        if provider == CHATGPT:
-            self.account.setText("Sign in" if codex_program() else "Get CLI")
-        elif provider == OLLAMA:
-            self.account.setText("Reload")
-        self.clear_chat()
-        if provider == OLLAMA:
-            self.account_action()
-
     def clear_chat(self):
         self.cancel()
         self.last_check = None
@@ -171,13 +162,20 @@ class AgentTab(QWidget):
         self.history.clear()
         self.log.clear()
         self.entry.clear()
+        provider = self.provider.currentIndex()
         text = ["Offline commands · No AI service. Try “I want hBN”, then answer the questions.",
                 "ChatGPT uses Codex. Sign in in your browser. Messages and scan summaries go to OpenAI. "
                 "Sign out here and in the browser before leaving a shared PC.",
-                "Ollama receives messages and scan summaries on this PC. Choose a local model."][self.provider.currentIndex()]
+                "Ollama receives messages and scan summaries on this PC. Choose a local model."][provider] if provider not in API else (
+                    "Connect with a session API key. This provider receives messages and a short scan summary. "
+                    "API usage is billed separately.")
         self.line("Guide", text + " Images require separate approval. Use Actions for shortcuts.")
-        if sys.platform == "win32":
-            self.line("Voice", "Hands-free sends each recognized phrase. Say “stop listening” to end.")
+        self.reset_mic()
+
+    def reset_mic(self):
+        self.dictating = False
+        self.talk.setChecked(False)
+        self.hint.setText("Voice chat on" if self.hands_free.isChecked() else "Mic to dictate  ·  Waveform to chat")
 
     def line(self, who, text):
         color = "#95531b" if who == "You" else "#096584"
@@ -204,12 +202,15 @@ class AgentTab(QWidget):
     def conversation(self, active):
         if not active:
             self.voice.stop()
-            self.talk.setText("Talk")
+            self.reset_mic()
             self.talk.setEnabled(self.transport.job is None)
             return
         if not self.can_talk():
             self.hands_free.setChecked(False)
             return
+        if self.voice.listener:
+            self.voice.stop()
+        self.reset_mic()
         self.talk.setEnabled(False)
         self.speak.setChecked(True)
         if self.speak.isChecked():
@@ -218,6 +219,9 @@ class AgentTab(QWidget):
     def can_talk(self):
         if self.provider.currentIndex() == CHATGPT and not self.transport.signed_in:
             self.line("App", "Sign in before talking.")
+            return False
+        if self.provider.currentIndex() in API and not (self.api_key and self.model.currentText()):
+            self.line("App", "Connect and select an API model first.")
             return False
         if self.provider.currentIndex() == OLLAMA and not self.model.currentText():
             self.line("App", "Choose a model first.")
@@ -235,30 +239,34 @@ class AgentTab(QWidget):
                 self.speech_failed()
             return
         if monotonic() >= self.next_listen:
-            self.talk.setText("Listening")
             self.voice.listen()
 
     def speech_failed(self):
         self.hands_free.setChecked(False)
-        self.talk.setText("Talk")
-        self.line("App", "Check Windows microphone permissions and speech language, or try Win + H.")
+        self.reset_mic()
+        self.line("App", self.voice.last_error or "Check Windows microphone permissions and speech language, or try Win + H.")
 
     def listen(self):
         if self.voice.listener:
             self.voice.stop()
-            self.talk.setText("Talk")
+            self.reset_mic()
             return
-        if not self.can_talk():
-            return
-        self.speak.setChecked(True)
-        self.talk.setText("Cancel mic")
+        self.dictating = True
         self.voice.listen()
 
     def heard(self, text):
-        self.talk.setText("Talk")
+        draft = self.dictating
+        self.reset_mic()
+        if draft:
+            if text:
+                self.entry.insert(text)
+                self.entry.setFocus()
+            else:
+                self.line("App", "No speech heard. Try the mic again.")
+            return
         if not text:
             if not self.hands_free.isChecked():
-                self.line("App", "I missed that. Check microphone and Windows speech language, or use Win + H.")
+                self.line("App", "I missed that. Check microphone and Windows speech language, or use system dictation.")
             return
         phrase = text.casefold().strip(" .!?")
         if phrase in ("stop listening", "end conversation", "end chat", "mute"):
@@ -283,42 +291,23 @@ class AgentTab(QWidget):
 
     def busy(self, value):
         self.send_btn.setText("Cancel" if value else "Send")
-        for widget in (self.account, self.quick, self.talk, self.model):
+        for widget in (self.account, self.quick, self.talk, self.model, self.effort):
             widget.setEnabled(not value)
         self.talk.setEnabled(not value and not self.hands_free.isChecked())
-        self.entry.setPlaceholderText("Waiting for reply…" if value else "Ask about your search…")
+        if value:
+            self.hint.setText("Waiting…")
+        elif not self.voice.listener:
+            self.reset_mic()
+        self.entry.setPlaceholderText("Waiting…" if value else "Ask or dictate…")
 
     def cancel(self):
         self.hands_free.setChecked(False)
         self.transport.cancel()
         self.voice.stop()
-        self.talk.setText("Talk")
+        self.reset_mic()
         self.busy(False)
         self.dismiss()
         self.image_request = False
-
-    def account_action(self):
-        if self.provider.currentIndex() == OLLAMA:
-            self.busy(True)
-            self.transport.ollama()
-        elif not codex_program():
-            QDesktopServices.openUrl(QUrl("https://developers.openai.com/codex/cli/"))
-        else:
-            self.clear_chat()
-            self.busy(True)
-            self.transport.codex("logout" if self.transport.signed_in else "login")
-
-    def signed(self, value):
-        self.busy(False)
-        self.account.setText("Sign out" if value else "Sign in")
-        self.line("App", "Signed in for this session." if value else "App session cleared. Sign out in the browser too.")
-
-    def list_models(self, names):
-        self.busy(False)
-        self.model.clear()
-        self.model.addItems(names)
-        if not names:
-            self.line("App", "Install a local Ollama chat model and click Reload.")
 
     def failure(self, message):
         self.busy(False)
@@ -348,7 +337,7 @@ class AgentTab(QWidget):
         text = self.entry.text().strip()
         if self.voice.listener:
             self.voice.stop()
-            self.talk.setText("Talk")
+            self.reset_mic()
         if text.lower().strip(".!?") in ("stop", "stop scan", "stop scanning", "stop the scan"):
             self.entry.clear()
             self.stop_scan()
@@ -380,7 +369,11 @@ class AgentTab(QWidget):
         query = prompt(self.history, data)
         self.busy(True)
         if self.provider.currentIndex() == CHATGPT and self.transport.signed_in:
-            self.transport.codex("exec", query, image)
+            self.transport.codex("exec", query, image, (self.model.currentData() or {}).get("id", ""),
+                                 self.effort.currentData() or "")
+        elif self.provider.currentIndex() in API and self.api_key and self.model.currentText():
+            self.transport.cloud(API[self.provider.currentIndex()], self.api_key, self.model.currentText(),
+                                 self.effort.currentData() or "", query, image)
         elif self.provider.currentIndex() == OLLAMA and self.model.currentText():
             self.transport.ollama(self.model.currentText(), query, image)
         else:
@@ -419,7 +412,7 @@ class AgentTab(QWidget):
         if proposal[0] not in STARTERS:
             self.hands_free.setChecked(False)
             self.voice.stop()
-            self.talk.setText("Talk")
+            self.reset_mic()
         try:
             result = apply_action(self, *proposal[:2])
         except Exception:
@@ -451,6 +444,8 @@ class AgentTab(QWidget):
             return "Checking locally…"
         if self.provider.currentIndex() == OFFLINE:
             return "Select ChatGPT or a vision-capable Ollama model, or choose Check view locally."
+        if self.provider.currentIndex() == DEEPSEEK or not (self.model.currentData() or {}).get("vision", True):
+            return "This chat model accepts text. Use the local detector or choose a vision model."
         rgb = self.host.image_frame_manager.get_screenshot()
         h, w = rgb.shape[:2]
         pix = QPixmap.fromImage(QImage(rgb.data, w, h, rgb.strides[0], QImage.Format_RGB888))
@@ -527,6 +522,7 @@ class AgentTab(QWidget):
         self.timer.stop()
         self.hands_free.setChecked(False)
         self.voice.stop()
+        self.api_key = ""
         self.transport.close()
         self.last_check = None
         self.history.clear()
