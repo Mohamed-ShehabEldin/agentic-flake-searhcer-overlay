@@ -11,6 +11,8 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+Already installed? [Open Agentic again](#open-agentic-again-on-windows) · [Update or go back](#update-or-go-back-to-an-older-version)
+
 ## Install on a lab PC
 
 1. Install [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install)
@@ -25,15 +27,52 @@ Stage, Find, Scan and Train still run without an AI service.
 4. On Windows, close the app and run **Check Agentic Windows.cmd** from that folder.
    Look for **PASS**. This checks the tabs and detectors without moving hardware.
 
-**Upgrading from v0.4.0?** Use the newly named Agentic deploy ZIP and
-choose v0.4.2 with **Choose Agentic version.cmd**. Personal files stay in the
-same user folder. You can still select v0.4.0.
+## Open Agentic again on Windows
 
-**Already tried the source ZIP?** Close the preview and follow the steps above.
-The root **Start Agentic Flake Searcher.cmd** runs the extracted source in place.
+Double-click **Start Agentic Flake Searcher.cmd** in the extracted
+**Agentic-Flake-Searcher-Deploy** folder. Start reopens your selected version
+offline using its existing environment. For a desktop shortcut, right-click
+the file, choose **Show more options** if needed, then **Send to → Desktop
+(create shortcut)**. Keep the launcher files together.
+
+**Lost the extracted folder?** Press **Win + R**, enter
+`%USERPROFILE%\Agentic Flake Searcher\app` and press Enter. Open a version
+folder, then **deploy**, and run **Start Agentic Flake Searcher.cmd**.
+Start follows the selection in `app\current.txt` even when you run it from
+a different version's folder.
+
+## Update or go back to an older version
+
+1. Finish your scan, save your work and close Agentic. Keep the entire
+   `%USERPROFILE%\Agentic Flake Searcher` folder.
+2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
+   the internet to see new releases. The newest appears first. To go back,
+   pick a previous version. Type the **list number** beside it and press Enter.
+3. Leave the console open until setup finishes and the app opens. Check the
+   version in the console. Close the app normally to save the selection.
+   Next time, use **Start Agentic Flake Searcher.cmd**.
+
+**How long will it take?** Each new version sets up its own Conda environment
+once, so the first launch can take as long as the original installation.
+Switching back to a working installation reuses its environment. **(downloaded)**
+means the app files are present. An interrupted setup may still need to finish.
+
+**Only see “Choose version.cmd”, or missing a release?** Extract the
+[latest small Agentic launcher ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Agentic-Flake-Searcher-Deploy.zip)
+into a separate folder. Run **Choose Agentic version.cmd** there. It finds
+the releases already installed for your Windows account.
+
+**What carries over?** The same Windows account keeps its personal detectors,
+reviews, saved scan images, scan history and saved motor directions. Keep
+original photos and custom output folders in place. Ollama keeps its own
+downloaded models. Start Ollama and choose **Agent → Ollama → Reload** to
+see them. Custom stop phrases and chat sign-in last for one session.
+[See where files live](#where-are-my-files) · [Launcher help](deploy/README.md)
+
+**Already tried the source ZIP?** Close the preview and follow the [lab installation steps](#install-on-a-lab-pc).
+The shortcut in the source ZIP’s top folder runs the extracted source in place.
 Both modes use the same personal Agentic library for this Windows account.
 Keep any original photos, custom models or scan folders in their current locations.
-[See where files live](#where-are-my-files) and [launcher help](deploy/README.md).
 
 ## Start a search
 
@@ -94,6 +133,12 @@ steps and half speed”, “undo”, “redo” or “review plan”.
 | ChatGPT | Click **Sign in** and use your ChatGPT account in the browser. The first connection automatically installs the [official Codex software](https://developers.openai.com/codex/cli/) (about 200 MB) if needed. |
 | OpenAI API, Claude API, DeepSeek API | Click **Connect**, open the provider’s key page if needed, paste your API key into the password field, then **Load models**. API billing is separate. Disconnect to clear the session key. |
 | Ollama | Start [Ollama](https://ollama.com/) with a downloaded chat model. Click **Reload** and select it. A vision model is needed to discuss pictures. |
+
+**Seeing Get CLI on an earlier release?** The app could not find Codex,
+the program it uses for browser sign-in. To keep that release, install
+[Codex for Windows](https://developers.openai.com/codex/cli/), then reopen
+Agentic and click **Sign in**. Your default browser opens. Automatic
+Codex setup is available from Agentic v0.4.2 onward.
 
 The second row chooses the **chat model** for the selected provider. With
 browser sign-in, Codex recommends the first choice. **Auto** uses the

@@ -2,17 +2,38 @@
 
 **Windows** — extract the [Agentic Deploy ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Agentic-Flake-Searcher-Deploy.zip)
 and double-click **Start Agentic Flake Searcher.cmd** inside **Agentic-Flake-Searcher-Deploy**.
-Keep the folder together. If you installed v0.4.0 using the original
-launcher, use this new ZIP and Choose Agentic version to select v0.4.2. Miniconda includes Python. The first launch needs
+Keep the folder together. Miniconda includes Python. First setup needs
 internet. On Apple Silicon use **Start Agentic Flake Searcher.command**.
 
-The launcher installs under `%USERPROFILE%\Agentic Flake Searcher\app\`
-with a folder and Conda environment per version. Launch again to use that
-version offline. The standard Flake Searcher installation stays separate.
-Press **Win + R** and enter `%USERPROFILE%\Agentic Flake Searcher`
-for personal models, reviews, scan history and default Agent scans.
-Use **Agent → Actions → Show local folders → Project** for the installed
-code, docs and bundled models.
+## Open the app again on Windows
+
+Double-click **Start Agentic Flake Searcher.cmd** or create a desktop
+shortcut to that file. Start reopens the selected version offline.
+If you lose the launcher folder, press **Win + R**, enter
+`%USERPROFILE%\Agentic Flake Searcher\app`, then open a version folder
+and its **deploy** folder. Run Start there. All these launchers follow
+the version saved in `app\current.txt`.
+
+## Update or switch back on Windows
+
+1. Save your work and close Agentic. Keep your entire Agentic user folder.
+2. Double-click **Choose Agentic version.cmd**. Go online for new releases.
+   Type the list number for the newest or an older version and press Enter.
+3. Keep the console open while the app runs. Close the app normally to save
+   the choice, then use **Start Agentic Flake Searcher.cmd** on later visits.
+
+A new version creates its own Conda environment once. Allow time for setup,
+even if you already have another version. **(downloaded)** marks versions
+whose files are on this PC. A working installation reuses its environment.
+If the version picker is missing or outdated, extract the latest Agentic
+Deploy ZIP linked above in a separate folder and use its version picker.
+
+Your personal detectors, reviews, scans, history and saved stage directions
+are shared across releases for the same Windows account. Press **Win + R**
+and enter `%USERPROFILE%\Agentic Flake Searcher` to find them. Start your
+existing Ollama installation and choose **Agent → Ollama → Reload** to see
+its downloaded models. Sign in again and re-add any session-only stop phrases
+as needed. [Full Windows guide](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay#update-or-go-back-to-an-older-version)
 
 If you previously opened the source preview, close it first. The release
 uses your existing personal Agentic library. External photos, custom save
@@ -33,9 +54,9 @@ compare **Check microscope view** with the same field on screen. Confirm the
 capture area and objective before filtering scans. Check serial drivers,
 stage directions and motion on the actual hardware following your lab procedure.
 
-## Choose a version
+## Optional commands
 
-On Windows double-click **Choose Agentic version.cmd**. For other systems, run `python launcher.py --choose` from this folder using your Conda base Python. Pick a number to install or switch. The list requires packaged stable releases on this repository. If offline, previously downloaded versions are available. You can always reopen one by tag. Earlier GitHub versions use their original setup instructions.
+From a Conda base prompt in this folder, use `python launcher.py --choose` for the version picker. Offline, it lists locally downloaded versions.
 
 | Command in a Conda prompt | Action |
 | --- | --- |
