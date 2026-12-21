@@ -31,6 +31,31 @@ Chat previews stay in memory. The latest 12 can be enlarged. Clear chat
 removes these links and previews. Detector images and folder paths stay
 local unless you separately share an image or type a path into a message.
 
+## Look up a previous scan
+
+Choose **Agent → Actions → Scan history** or ask in chat. This works offline.
+
+- “What time is it now?” uses the local computer clock and time zone.
+- “How long has this scan been running?” gives elapsed time. The final
+  duration of an active smart scan depends on boundaries it has yet to see.
+- “Where were the images from my last hBN scan saved?” shows the original
+  output folder and a clickable link when the folder still exists. Material
+  filters use the detector labels. A photos-only run has no material label.
+- “What time was it?” and “How long did it take?” refer to the selected run.
+  “The one before that” steps back through the same matches.
+- “Show yesterday’s scans” and “scan number two” select from recent history.
+  Where runs share a folder, that folder can contain images from several runs.
+
+The app records completed and stopped runs, including trials, under the
+current OS account in `~/Agentic Flake Searcher/scan-history.jsonl`. Each entry
+contains local timestamps, measured duration, stop-request timing if applicable,
+scan mode, detector labels, destination, field and candidate counts, and
+outcome. A stop request can precede the final acknowledgement. Scan history
+contains neither images nor chat. Clearing chat removes the current selection.
+The file stays on this computer. Use separate OS accounts for private lab work.
+Runs from older builds or interrupted by power loss are unavailable. History
+lookup does not move the stage.
+
 ## Edit a plan by chat
 
 Type, dictate or use the waveform. Choices below the conversation also

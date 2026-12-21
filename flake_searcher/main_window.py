@@ -295,6 +295,8 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     window = MainWindow()
+    from .library import library_root
+    window.autoscan_tab.journal.path = library_root() / "scan-history.jsonl"
     # Release native windows while Qt can still process deferred deletes.
     app.aboutToQuit.connect(window.deleteLater)
     sys.exit(app.exec_())

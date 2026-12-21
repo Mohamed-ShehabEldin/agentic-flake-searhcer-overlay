@@ -21,7 +21,7 @@ TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", 
 SCAN_FIELDS = ("material", "kind", "objective", "detector", "mode", "columns", "rows",
                "x_steps", "y_steps", "speed", "x_speed", "y_speed", "boundary",
                "empty_frames", "x_limit", "y_limit", "zigzag")
-ACTIONS = ("calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
+ACTIONS = ("local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
            "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, *JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
            "ask_direction", "row_status", "previous_row", "view_status", "new_hits", "folders",
            "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base",
@@ -61,9 +61,14 @@ Use seek_edge to propose a single pass to the row end. Use scan for opening scan
 connection, load or second for a local model picker. Never run commands.
 Answer briefly in the user's language. Return exactly one JSON object with reply (text)
 and action (one allowed ID), plus points (empty array unless action=path) and number
-(0 except for visit). For the Nth detected region use visit with integer number N
+(0 except for visit and lookup_scan). For the Nth detected region use visit with integer number N
 starting at 1, for the beginning of the scan use origin. Do not guess coordinates.
-Always include edits, an empty array except with edit_scan. Use edit_scan for a new
+The device can answer general questions. Use local_clock for current date and time.
+Use lookup_scan for the time, duration, results or folder of a past search. Pass only
+explicit material, kind and objective filters in edits; use number 0 for latest, 2 for
+second most recent, etc. The local app supplies the actual response. Never invent
+paths, dates or prior results. Do not use visit for past sessions.
+Always include edits, an empty array except with edit_scan or lookup_scan. Use edit_scan for a new
 or revised scan with settings. Use the current scan_draft and conversation to resolve
 references, corrections, relative changes and follow-up answers in any language.
 Return only changed fields once each, as objects like {"field":"x_steps","value":"12"}.
@@ -133,11 +138,13 @@ def parse_reply(raw):
     elif points != []:
         raise ValueError("Unexpected path data")
     number = item.get("number", 0)
-    if type(number) is not int or not (1 <= number <= 9999999 if item["action"] == "visit" else number == 0):
+    if (type(number) is not int or number < 0 or number > 9999999
+            or (item["action"] == "visit" and not number)
+            or (item["action"] not in ("visit", "lookup_scan") and number)):
         raise ValueError("Invalid scan reference")
     edits = item.get("edits", [])
     if (not isinstance(edits, list) or len(edits) > len(SCAN_FIELDS)
-            or bool(edits) != (item["action"] == "edit_scan")):
+            or (item["action"] != "lookup_scan" and bool(edits) != (item["action"] == "edit_scan"))):
         raise ValueError("Invalid edits")
     parsed = {}
     for entry in edits:
@@ -146,6 +153,8 @@ def parse_reply(raw):
                 or not isinstance(entry["value"], str) or not 1 <= len(entry["value"]) <= 32):
             raise ValueError("Invalid scan field")
         parsed[entry["field"]] = entry["value"]
+    if item["action"] == "lookup_scan" and set(parsed) - {"material", "kind", "objective"}:
+        raise ValueError("Unknown history filter")
     return Reply(item["reply"].strip()[:3000], item["action"], tuple(points), number, tuple(parsed.items()))
 
 

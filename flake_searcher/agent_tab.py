@@ -24,6 +24,7 @@ from .agent_voice import Voice
 from .travel_controls import Supervisor
 from .lab_guide import LabGuide
 from .quick_scan import ScanConversation
+from .scan_history import HistoryChat, duration
 from .axis_guide import AxisGuide
 from .scan_alerts import MODES, ScanAlerts, alert_request
 from .scan_memory import VoiceReturns, number_of, normalize, navigation, smart_request, return_target
@@ -121,6 +122,7 @@ class AgentTab(ProviderControls, QWidget):
         self.apply.setObjectName("agentApply")
         self.axes = AxisGuide(self)
         self.scan_chat = ScanConversation(self)
+        self.records = HistoryChat(self)
         self.edit_scan = QPushButton("Edit…")
         self.edit_scan.setToolTip("Edit grid, steps, speeds and save folder")
         self.edit_scan.clicked.connect(self.scan_chat.edit_dialog)
@@ -152,6 +154,7 @@ class AgentTab(ProviderControls, QWidget):
             local = menu.addAction("Require on-device speech")
             local.setCheckable(True)
             local.toggled.connect(self.local_speech)
+        menu.addAction("Scan history", lambda: self.records.lookup(listing=True))
         menu.addSeparator()
         setup = menu.addMenu("Motor directions and corners")
         for label in ("Check motor directions", "Retest motors", "Find a corner", "Which way will the zigzag start?"):
@@ -291,6 +294,7 @@ class AgentTab(ProviderControls, QWidget):
         self.cancel()
         self.alerts.reset()
         self.scan_chat.previous = None
+        self.records.reset()
         self.chat_generation += 1
         self.capture_context = None
         self.count_baseline = None
@@ -603,6 +607,8 @@ class AgentTab(ProviderControls, QWidget):
         return True
 
     def busy_scan_question(self, text):
+        if self.records.handle(text):
+            return True
         if not self.host.autoscan_tab.worker:
             return False
         request = field_request(text) or navigation(text, True)
@@ -670,7 +676,7 @@ class AgentTab(ProviderControls, QWidget):
         self.request_key = state_key(self.host)
         data = snapshot(self.host)
         self.axes.proposal = None
-        if self.axes.handle(text):
+        if self.axes.handle(text) or self.records.handle(text):
             return
         shortcut = self.lab.alias(text)
         if shortcut:
@@ -787,6 +793,13 @@ class AgentTab(ProviderControls, QWidget):
         scan = self.host.autoscan_tab
         text = reply.text
         from .agent import TRIAL_REQUESTS
+        if action == "local_clock":
+            self.records.clock()
+            return
+        if action == "lookup_scan":
+            filters = tuple(v + "x" if k == "objective" else v for k, v in reply.edits)
+            self.records.lookup(filters, index=max(0, reply.number-1))
+            return
         if action in ("calibrate_axes", "retest_axes", "scan_direction") or action.startswith("corner_"):
             if self.request_key != state_key(self.host):
                 self.say("Setup changed. Ask again.")
@@ -1111,6 +1124,7 @@ class AgentTab(ProviderControls, QWidget):
             self.refresh()
         if self.isVisible() or alerts:
             self.report_scan("status", finished=True, quiet=alerts)
+        self.records.reset()
         self.scan_chat.completed()
 
     def report_scan(self, action, finished=False, quiet=False):
@@ -1135,6 +1149,14 @@ class AgentTab(ProviderControls, QWidget):
                 preview = scan.latest_frame
         else:
             text = describe(snapshot(self.host))
+        if action == "status":
+            last = scan.journal.read(counts)
+            if last:
+                text += " Elapsed " + duration(last.seconds) + "."
+            elif scan.journal.session:
+                text += " Duration " + duration(scan.journal.session[-1].seconds) + "."
+            if finished and scan.journal.warning:
+                text += " " + scan.journal.warning
         if counts and not finished and action in ("status", "new_hits"):
             self.count_baseline = (scan.scan_number, counts.get("candidate_regions", 0))
         if not finished:

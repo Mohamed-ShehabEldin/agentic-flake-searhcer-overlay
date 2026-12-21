@@ -36,6 +36,11 @@ to see marked images and local folder links directly in Agent.
 For [spoken or silent flake alerts](docs/AGENT_GUIDE.md#get-flake-alerts), say
 “Tell me when you find a flake” or use **Actions → Flake alerts**.
 
+**Looking for a previous run?** Ask “Where are the images from my last hBN
+scan?” or “How long did it take?” in Agent. [Local scan history](docs/AGENT_GUIDE.md#look-up-a-previous-scan)
+starts with this build and survives restarting the app. Ask “What time is
+it now?” for the lab computer’s clock.
+
 ## Before your first motor scan
 
 In **Agent**, say **“Check motor directions”**. Review each five-step probe

@@ -149,6 +149,12 @@ def main():
         assert scan.worker is None
         panel.clear_chat()
         print("Smart zigzag defaults and a disconnected trial preview passed.", flush=True)
+        panel.entry.setText("What time is it now?")
+        panel.send()
+        assert "Local time" in panel.log.toPlainText()
+        panel.entry.setText("Where were the images for my last hBN scan saved?")
+        panel.send()
+        assert "No matching past scan" in panel.log.toPlainText()
         panel.entry.setText("find a corner")
         panel.send()
         app.processEvents()

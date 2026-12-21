@@ -9,6 +9,7 @@ from collections import deque
 from copy import copy
 
 from .chip_scan import ChipRoute, EnhancedRoute
+from .scan_history import ScanLog
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
@@ -282,6 +283,7 @@ class AutoScan(QWidget):
         self.image_frame_manager = image_frame_manager
         self.a_eye_tab           = a_eye_tab
         self.worker              = None
+        self.journal = ScanLog()
         self.scan_number = 0
         self.scan_counts = {}
         self.trial_report = None
@@ -862,11 +864,14 @@ class AutoScan(QWidget):
             f"Scanning {fast_n} × {slow_n} positions — press Stop to interrupt.",
             "busy",
         )
+        self.journal.start(job, self.scan_folder)
         self.worker.start()
         report(f"[AutoScan] Started — {slow_n}×{fast_n} grid, fast={fast_axis}, save={'all' if save_all else 'detected'}")
 
     def stop_scan(self):
         if self.worker:
+            if not self.worker.reason:
+                self.journal.stop()
             self.worker.stop()
             self.scan_counts["state"] = "stopping"
             self._set_scan_status("Stopping after the current operation…", "warning")
@@ -955,4 +960,5 @@ class AutoScan(QWidget):
             state = "Scan stopped." if self.scan_counts["state"] == "stopped" else "Scan finished."
             self._set_scan_status(f"{state} {reason}".strip(), "connected")
             report("[AutoScan] Scan finished.")
+        self.journal.finish(self.scan_counts)
         self.scan_completed.emit()
