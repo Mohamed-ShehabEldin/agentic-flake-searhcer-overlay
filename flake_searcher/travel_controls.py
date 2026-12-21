@@ -4,7 +4,7 @@ from time import monotonic
 from PyQt5.QtCore import QObject, QPointF, Qt, QTimer
 from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QVBoxLayout,
-                             QSpinBox, QDoubleSpinBox)
+                             QSpinBox, QDoubleSpinBox, QScrollArea, QWidget)
 
 from .agent import JOGS
 from .stage_plans import Sweep, Travel, focus_score, line_steps, reverse_steps, trace
@@ -46,7 +46,15 @@ class PlanDialog(QDialog):
         self.original, self.points, self.direction, self.z = moves, points, direction, z
         self.moves, self.sweep = (), None
         self.connected = connected
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        self.scroll = QScrollArea()
+        self.scroll.setFrameShape(QScrollArea.NoFrame)
+        self.scroll.setWidgetResizable(True)
+        self.content = QWidget()
+        layout = QVBoxLayout(self.content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.scroll.setWidget(self.content)
+        outer.addWidget(self.scroll)
         form = QFormLayout()
         self.canvas = QLabel()
         self.canvas.setAlignment(Qt.AlignCenter)
@@ -84,7 +92,7 @@ class PlanDialog(QDialog):
         layout.addWidget(note)
         self.approval = QCheckBox("I verified clearance in both Z directions" if z else
                                    "I verified travel, direction and clearance")
-        layout.addWidget(self.approval)
+        outer.addWidget(self.approval)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.run = buttons.button(QDialogButtonBox.Ok)
         self.run.setText("Start focus sweep" if z else "Start movement")
@@ -92,11 +100,13 @@ class PlanDialog(QDialog):
         buttons.button(QDialogButtonBox.Cancel).setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        outer.addWidget(buttons)
         self.approval.toggled.connect(self.enable)
         for field in (self.scale, self.distance, self.spacing, self.radius, self.speed):
             field.valueChanged.connect(self.render)
         self.render()
+        self.resize(self.minimumWidth(), self.content.minimumHeight() + self.sizeHint().height()
+                    - self.scroll.sizeHint().height() + 8)
 
     def enable(self):
         self.run.setEnabled(self.connected and self.approval.isChecked()
@@ -130,10 +140,17 @@ class PlanDialog(QDialog):
             self.canvas.clear()
             msg = str(error)
         self.summary.setText(msg)
-        # Word-wrapped rows can otherwise steal space from the route on short displays.
-        self.layout().invalidate()
-        width = max(self.minimumWidth(), self.sizeHint().width())
-        self.setMinimumHeight(max(self.sizeHint().height(), self.layout().totalHeightForWidth(width)))
+        # Never squeeze the route to fit the desktop. Scroll the details on small
+        # displays, keeping confirmation and cancellation outside the viewport.
+        layout = self.content.layout()
+        layout.invalidate()
+        outer = self.layout().contentsMargins()
+        width = max(360, layout.minimumSize().width())
+        self.setMinimumWidth(max(396, width + outer.left() + outer.right()
+                                 + self.scroll.verticalScrollBar().sizeHint().width()))
+        height = max(layout.minimumSize().height(), layout.totalHeightForWidth(width))
+        self.content.setMinimumSize(width, height)
+        self.scroll.setMinimumHeight(min(160, height))
         self.enable()
 
 
