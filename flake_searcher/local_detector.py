@@ -1,0 +1,135 @@
+"""Offline colour prototypes for reviewed flake interiors. No executable model data."""
+
+import json
+import math
+from pathlib import Path
+import time
+
+import cv2
+import numpy as np
+
+
+def read_image(path):
+    # imdecode also supports paths containing non-ASCII characters on Windows.
+    raw = Path(path).read_bytes()
+    image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError(f"Could not decode {path}")
+    return image, raw
+
+
+def reference_rgb(bgr):
+    # Border strips are less likely to contain a deliberately centered flake.
+    h, w = bgr.shape[:2]
+    sample = bgr[::max(h // 200, 1), ::max(w // 200, 1)]
+    rows, cols = sample.shape[:2]
+    y, x = np.ogrid[:rows, :cols]
+    edge = (y < rows * .15) | (y >= rows * .85) | (x < cols * .15) | (x >= cols * .85)
+    return np.median(sample[edge], axis=0)[::-1].astype(int).tolist()
+
+
+def version_name():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid4().hex[:8]
+
+
+def largest_region(mask):
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    if len(stats) == 1:
+        return None, None
+    index = 1 + stats[1:, 4].argmax()
+    return (labels == index).astype(np.uint8), stats[index, :4].tolist()
+
+
+class LocalDetector:
+    def __init__(self, data):
+        modes = {"flake-color-v1": ("rgb", "contrast"),
+                 "flake-color-v2": ("local", "radial-gr", "radial-bn")}
+        if not isinstance(data, dict) or data.get("format") not in modes:
+            raise ValueError("Select a local .flake.json model, not a review file.")
+        if data["mode"] not in modes[data["format"]]:
+            raise ValueError("Unknown colour features")
+        if not isinstance(data["target"], str) or not data["target"].strip():
+            raise ValueError("Missing target name")
+        for key in ("include", "exclude"):
+            rows = data[key]
+            if not isinstance(rows, list) or len(rows) > 4096 or (key == "include" and not rows):
+                raise ValueError("Invalid sample count")
+            for row in rows:
+                if (not isinstance(row, list) or len(row) != 4
+                        or any(type(v) is not int or abs(v) > 255 for v in row)
+                        or not 1 <= row[3] <= 64):
+                    raise ValueError("Invalid colour sample")
+        for key in ("um_per_pixel", "min_width_um", "min_height_um"):
+            value = data[key]
+            if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1e6:
+                raise ValueError("Invalid dimensions")
+        if (data["min_width_um"] or data["min_height_um"]) and not data["um_per_pixel"]:
+            raise ValueError("Set micrometres per pixel before filtering by size.")
+        self.data = data
+
+    @classmethod
+    def load(cls, path):
+        with Path(path).open("rb") as handle:
+            raw = handle.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise ValueError("Local model is too large")
+        return cls(json.loads(raw))
+
+    def classify(self, rgb, bg):
+        features = rgb.astype(np.int16, copy=False)
+        if self.data["mode"] == "contrast":
+            features = features - np.array(bg, dtype=np.int16)
+        mask = np.zeros(features.shape[:2], np.uint8)
+        for key, label in (("include", 1), ("exclude", 0)):
+            value = np.full_like(mask, label)
+            for r, g, b, t in self.data[key]:
+                inside = cv2.inRange(features, (r-t, g-t, b-t), (r+t, g+t, b+t))
+                cv2.copyTo(value, inside, mask)
+        return mask
+
+    def regions(self, bgr, ratio):
+        if ratio < 1 or ratio > min(bgr.shape[:2]):
+            raise ValueError("Grid ratio must fit the image")
+        bg = reference_rgb(bgr)
+        if self.data["format"] == "flake-color-v2":
+            from .starter_features import contrast_grid
+            grid = contrast_grid(bgr, ratio, self.data["mode"])
+        else:
+            grid = bgr[ratio//2::ratio, ratio//2::ratio, ::-1]
+        raw = self.classify(grid, bg)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(raw, connectivity=8)
+        eligible = np.zeros(count, np.uint8)
+        scale = self.data["um_per_pixel"] * ratio
+        # Keep about the same minimum footprint as 40 samples at a 5 px stride.
+        minimum = max(2, math.ceil(1000 / ratio**2))
+        eligible[1:] = ((stats[1:, 4] >= minimum)
+                        & (stats[1:, 2] * scale >= self.data["min_width_um"])
+                        & (stats[1:, 3] * scale >= self.data["min_height_um"]))
+        return eligible[labels], bg, int(raw.sum()), int(eligible.sum())
+
+    def test(self, image, ratio, radius):
+        started = time.perf_counter()
+        bgr = read_image(image)[0] if isinstance(image, (str, Path)) else image
+        mask, bg, raw, count = self.regions(bgr, ratio)
+        display = bgr.copy()
+        markers = np.zeros(bgr.shape[:2], np.uint8)
+        markers[ratio//2::ratio, ratio//2::ratio] = mask
+        if radius:
+            diameter = 2 * radius + 1
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
+            markers = cv2.dilate(markers, kernel)
+        display[markers != 0] = (0, 255, 0)
+        h, w = bgr.shape[:2]
+        bbox = None
+        if count:
+            _, (x, y, width, height) = largest_region(mask)
+            bbox = [x*ratio, y*ratio, min(width*ratio, w-x*ratio), min(height*ratio, h-y*ratio)]
+            start = (x*ratio, y*ratio)
+            end = (start[0]+bbox[2]-1, start[1]+bbox[3]-1)
+            cv2.rectangle(display, start, end, (255, 255, 255), max(2, w//500))
+        return mask, display, dict(h=h, w=w, rows=mask.shape[0], cols=mask.shape[1],
+                                   bg=bg, raw=raw, filtered=int(mask.sum()), regions=count,
+                                   largest_bbox=bbox, elapsed=time.perf_counter()-started)

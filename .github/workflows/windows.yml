@@ -1,0 +1,117 @@
+name: Windows compatibility
+
+on:
+  push:
+    branches: [codex/windows-compatibility, main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Windows x64 / ${{ matrix.build }}
+    runs-on: windows-2022
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(github.event_name == 'release' && '["published"]' || '["preview","full","published"]') }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Locate the runner's Miniconda installation
+        run: |
+          if (!(Test-Path "$env:CONDA\python.exe")) { throw 'Missing Miniconda' }
+          "CONDA_PYTHON_EXE=$env:CONDA\python.exe" >> $env:GITHUB_ENV
+          "CONDA_EXE=$env:CONDA\Scripts\conda.exe" >> $env:GITHUB_ENV
+          & "$env:CONDA\python.exe" -c "import platform; print(platform.platform(), platform.machine())"
+      - name: Install the full checkout in a fresh environment
+        if: matrix.build == 'full'
+        run: |
+          & $env:CONDA_PYTHON_EXE -u deploy_flake_searcher.py --setup full
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "APP_ROOT=$pwd" >> $env:GITHUB_ENV
+      - name: Build and stage the preview ZIPs from this commit
+        if: matrix.build == 'preview'
+        run: |
+          & $env:CONDA_PYTHON_EXE tools/package_release.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = Get-ChildItem dist -Directory | Select-Object -First 1 -ExpandProperty Name
+          $app = "$HOME\Flake Searcher\app\$version"
+          Expand-Archive -LiteralPath "dist\$version\Flake-Searcher-$version.zip" -DestinationPath $app
+          Copy-Item "dist\$version\Flake-Searcher-Deploy.zip" "$env:RUNNER_TEMP\launcher.zip"
+          "TEST_TAG=$version" >> $env:GITHUB_ENV
+      - name: Download the public launcher
+        if: matrix.build == 'published'
+        run: |
+          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip' -OutFile "$env:RUNNER_TEMP\launcher.zip"
+      - name: Install with the Windows launcher and reopen offline
+        if: matrix.build != 'full'
+        run: |
+          $dest = "$env:RUNNER_TEMP\Lab PC"
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\launcher.zip" -DestinationPath $dest
+          $cmd = "$dest\deploy\Start Flake Searcher.cmd"
+          $flags = @('--install-only')
+          if ($env:TEST_TAG) { $flags += @('--version', $env:TEST_TAG) }
+          & $cmd @flags
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:HTTPS_PROXY = 'http://127.0.0.1:1'
+          & $cmd --install-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tag = (Get-Content "$HOME\Flake Searcher\app\current.txt" -Raw).Trim()
+          if ($env:GITHUB_EVENT_NAME -eq 'release' -and $tag -ne $env:GITHUB_REF_NAME) { throw "Installed $tag instead of $env:GITHUB_REF_NAME" }
+          "APP_ROOT=$HOME\Flake Searcher\app\$tag" >> $env:GITHUB_ENV
+          "TEST_TAG=$tag" >> $env:GITHUB_ENV
+      - name: Verify runtime and all included models
+        run: |
+          $state = Get-Content "$env:APP_ROOT\.flake-searcher\install-state.json" -Raw | ConvertFrom-Json
+          $py = Join-Path $state.environment_prefix 'python.exe'
+          "APP_PYTHON=$py" >> $env:GITHUB_ENV
+          & $py -m pip check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $env:APP_ROOT
+          $flags = @('--verify')
+          if ($env:TEST_TAG) { $flags += @('--release', $env:TEST_TAG) }
+          & $env:CONDA_PYTHON_EXE deploy_flake_searcher.py @flags
+      - name: Open native Windows Qt and run two detectors
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          if ($env:TEST_TAG) {
+            $env:HTTPS_PROXY = 'http://127.0.0.1:1'
+            $check = "$env:RUNNER_TEMP\Lab PC\deploy\Check Windows.cmd"
+            if (!(Test-Path $check)) { $check = '.\deploy\Check Windows.cmd' }
+            & $check --no-pause
+          } else {
+            & $env:APP_PYTHON -I deploy/windows_check.py $env:APP_ROOT
+          }
+      - name: Segment a synthetic patch with the CPU checkpoint
+        if: matrix.build == 'full'
+        run: |
+          @'
+          import numpy as np
+          from flake_searcher.paths import DEFAULT_SAM2_CHECKPOINT
+          from flake_searcher.training.sam2_predictor import FastSAMPredictor
+          predictor = FastSAMPredictor("configs/sam2.1/sam2.1_hiera_s.yaml", str(DEFAULT_SAM2_CHECKPOINT))
+          frame = np.full((256, 320, 3), [91, 108, 220], np.uint8)
+          frame[80:160, 100:200] = [180, 94, 50]
+          predictor.set_image(frame)
+          overlay, mask = predictor.segment_points([(150, 120)])
+          assert overlay.shape == frame.shape and mask.shape == frame.shape[:2]
+          assert mask.any() and not mask.all()
+          print("CPU segmentation passed")
+          '@ | & $env:APP_PYTHON -I -
+      - name: Exercise the full preview test suite
+        if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          & $env:APP_PYTHON -m unittest discover -s tests -v

@@ -1,0 +1,564 @@
+"""Offline, per-photo review. Decisions save immediately, training is explicit."""
+
+import json
+from pathlib import Path
+
+from PyQt5.QtCore import QPointF, QRectF, Qt, QThread, pyqtSignal
+from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
+from PyQt5.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
+    QFormLayout, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QProgressDialog,
+    QPushButton, QVBoxLayout, QWidget,
+)
+
+from .local_detector import LocalDetector, version_name
+from .library import library_root, display_name
+from .training.suggestions import examples, suggest_flake, suggest_background
+from .training.review import (
+    check_destination, compare, fit, make_review, outline, read_record,
+    sample, save_model, save_review, short_name, suggest_pending, verify_samples,
+)
+
+
+class Job(QThread):
+    progress = pyqtSignal(int, int)
+
+    def __init__(self, fn):
+        super().__init__()
+        self.fn = fn
+        self.error = None
+
+    def update(self, current, total):
+        if self.isInterruptionRequested():
+            raise InterruptedError()
+        self.progress.emit(current, total)
+
+    def run(self):
+        try:
+            self.result = self.fn(self.update)
+        except Exception as exc:
+            self.error = exc
+
+
+def run_job(parent, title, fn):
+    dialog = QProgressDialog(title, "Cancel", 0, 0, parent)
+    dialog.setWindowTitle("Local flake review")
+    dialog.setMinimumDuration(0)
+    dialog.setAutoClose(False)
+    job = Job(fn)
+
+    def update(current, total):
+        dialog.setMaximum(total)
+        dialog.setValue(current)
+
+    job.progress.connect(update)
+    job.finished.connect(dialog.accept)
+    dialog.canceled.connect(job.requestInterruption)
+    job.start()
+    dialog.exec_()
+    if job.isRunning():
+        job.requestInterruption()
+    job.wait()
+    if job.error:
+        raise job.error
+    return job.result
+
+
+class ImageView(QWidget):
+    selected = pyqtSignal(list)
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(180, 160)
+        self.setCursor(Qt.CrossCursor)
+        self.image = None
+
+    def display(self, image, rect, xy, points, labels):
+        self.image, self.source = image, rect
+        self.xy, self.points, self.labels = xy, points, labels
+        self.update()
+
+    def viewport(self):
+        scale = min(self.width()/self.source.width(), self.height()/self.source.height())
+        w, h = self.source.width()*scale, self.source.height()*scale
+        return QRectF((self.width()-w)/2, (self.height()-h)/2, w, h)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#19272e"))
+        if self.image is None:
+            return
+        frame = self.viewport()
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawImage(frame, self.image, self.source)
+        scale = frame.width()/self.source.width()
+        painter.setClipRect(frame)
+        painter.translate(frame.topLeft() - self.source.topLeft()*scale)
+        painter.scale(scale, scale)
+        painter.setRenderHint(QPainter.Antialiasing)
+        for point, colour in self.labels:
+            painter.setPen(QPen(Qt.black, 4/scale))
+            painter.drawEllipse(QPointF(*point), 7/scale, 7/scale)
+            painter.setPen(QPen(QColor(colour), 2.5/scale))
+            painter.drawEllipse(QPointF(*point), 7/scale, 7/scale)
+        if self.xy is None:
+            return
+        for color, width in ((Qt.black, 3.5), (Qt.white, 1.6)):
+            painter.setPen(QPen(color, width/scale))
+            if self.points:
+                painter.drawPolygon(QPolygonF([QPointF(*p) for p in self.points]))
+            painter.drawEllipse(QPointF(*self.xy), 5/scale, 5/scale)
+
+    def mousePressEvent(self, event):
+        if self.image is None or event.button() != Qt.LeftButton:
+            return
+        frame = self.viewport()
+        if frame.contains(event.localPos()):
+            point = self.source.topLeft() + (event.localPos()-frame.topLeft()) * (
+                self.source.width()/frame.width())
+            self.selected.emit([min(self.image.width()-1, int(point.x())),
+                                min(self.image.height()-1, int(point.y()))])
+
+
+def button(text, fn):
+    control = QPushButton(text)
+    control.setAutoDefault(False)
+    control.clicked.connect(fn)
+    return control
+
+
+def open_review(parent, create, name=None):
+    try:
+        if create:
+            source = QFileDialog.getExistingDirectory(parent, "Photos for one target and magnification")
+            if not source:
+                return
+            target, ok = QInputDialog.getText(
+                parent, "Name your model", "Material, layers and objective (e.g. Few-layer graphene 5×)",
+                text=Path(source).name)
+            if not ok:
+                return
+            folder = library_root()
+            if parent.expert:
+                folder = QFileDialog.getExistingDirectory(
+                    parent, "Save reviews and models outside the photo folder", str(folder))
+                if not folder:
+                    return
+            check_destination(folder, source)
+            path = Path(folder) / f"{short_name(target)}-{version_name()}.review.json"
+            project = run_job(parent, "Finding candidate flakes…",
+                              lambda progress: make_review(source, target, progress=progress))
+            save_review(path, project)
+        else:
+            if not name:
+                name, _ = QFileDialog.getOpenFileName(
+                    parent, "Open saved review", str(library_root()), "Reviews (*.review.json)")
+            if not name:
+                return
+            path = Path(name)
+            project = json.loads(path.read_text(encoding="utf-8"))
+            if project.get("format") != "flake-review-v1" or not project["images"]:
+                raise ValueError("Expected a .review.json file")
+            if not Path(project["source"]).is_dir():
+                source = QFileDialog.getExistingDirectory(parent, "Locate the original photo folder")
+                if not source:
+                    return
+                project = run_job(parent, "Verifying photos…",
+                                  lambda progress: make_review(source, project["target"], project, progress))
+                save_review(path, project)
+        review = ReviewDialog(path, project, parent, expert=parent.expert, neural=parent.neural)
+        review.exec_()
+        review.deleteLater()
+        return review.selected_model
+    except InterruptedError:
+        return
+    except Exception as exc:
+        QMessageBox.warning(parent, "Could not open review", str(exc))
+
+
+class ReviewDialog(QDialog):
+    def __init__(self, path, project, parent=None, expert=False, neural=False):
+        super().__init__(parent)
+        self.path, self.project = Path(path), project
+        self.expert, self.neural = expert, neural
+        self.saved_model = self.selected_model = None
+        check_destination(self.path.parent, project["source"])
+        self.setWindowTitle("Review · " + display_name(path))
+        self.resize(1040, 690)
+        self.setStyleSheet("""
+            QDialog { background: #f4f7f9; }
+            QLabel, QCheckBox { color: #243947; }
+            QLabel#guidance { background: #e0eff7; color: #104b68; padding: 9px; border-radius: 5px; }
+            QLabel#reviewTitle { font-size: 18px; font-weight: 600; }
+            QPushButton { color: #243947; background: white; border: 1px solid #baccd6;
+                          border-radius: 5px; padding: 7px 11px; }
+            QPushButton:hover { background: #e6f1f6; }
+            QPushButton:disabled { color: #728390; background: #e5ebef; border-color: #d7e1e7; }
+            QPushButton#confirm:enabled { background: #076957; color: white; border-color: #076957; }
+            QPushButton#train:enabled { background: #135d84; color: white; border-color: #135d84; }
+            QComboBox { background: white; color: #243947; padding: 5px; }
+        """)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+        title = QHBoxLayout()
+        root.addLayout(title)
+        heading = QLabel("Neural network · .h5" if neural else "Colour model · .flake.json")
+        heading.setObjectName("reviewTitle")
+        title.addWidget(heading)
+        title.addStretch()
+        self.adapt = QCheckBox("Adapt suggestions")
+        self.adapt.setToolTip("Use confirmed colours relative to the substrate in this review only.")
+        self.adapt.setChecked(True)
+        self.adapt.toggled.connect(self.refresh_suggestion)
+        title.addWidget(self.adapt)
+        nav = QHBoxLayout()
+        root.addLayout(nav)
+        self.files = QComboBox()
+        self.files.activated.connect(self.go)
+        nav.addWidget(button("Previous", lambda: self.go(self.index-1)))
+        nav.addWidget(self.files, 1)
+        nav.addWidget(button("Next", lambda: self.go(self.index+1)))
+        self.counter = QLabel()
+        nav.addWidget(self.counter)
+        if expert:
+            nav.addWidget(button("Refresh folder", self.refresh_folder))
+        self.note = QLabel()
+        self.note.setObjectName("guidance")
+        self.note.setWordWrap(True)
+        root.addWidget(self.note)
+        views = QHBoxLayout()
+        root.addLayout(views, 1)
+        self.field, self.detail = ImageView(), ImageView()
+        for view in (self.field, self.detail):
+            views.addWidget(view)
+            view.selected.connect(self.select)
+        options = QHBoxLayout()
+        root.addLayout(options)
+        self.marks = QCheckBox("Show markers and outline")
+        self.marks.setToolTip("White is the selected point. Green marks saved flakes and gold marks non-targets.")
+        self.marks.setChecked(True)
+        self.marks.toggled.connect(self.render)
+        options.addWidget(self.marks)
+        self.colors = QLabel()
+        self.colors.setVisible(expert)
+        options.addStretch()
+        options.addWidget(self.colors)
+        actions = QHBoxLayout()
+        root.addLayout(actions)
+        self.yes = button("Confirm flake", self.confirm)
+        self.yes.setObjectName("confirm")
+        actions.addWidget(self.yes)
+        if expert or neural:
+            self.reject = button("Mark non-target", lambda: self.decide("no"))
+            actions.addWidget(self.reject)
+        self.skip = button("Skip photo", self.skip_step)
+        actions.addWidget(self.skip)
+        actions.addWidget(button("Clear photo labels", self.clear_labels))
+        actions.addStretch()
+        self.status = QLabel()
+        actions.addWidget(self.status)
+        tools = QHBoxLayout()
+        root.addLayout(tools)
+        if expert:
+            tools.addWidget(button("Suggest for pending…", self.suggest))
+            if not neural:
+                tools.addWidget(button("Compare methods", self.compare_methods))
+        self.train_button = button("Train new version…" if expert else "Train and save", self.train)
+        if neural:
+            self.train_button.setText("Train and save .h5")
+        self.train_button.setObjectName("train")
+        tools.addWidget(self.train_button)
+        self.use_button = button("Use in Find", self.use_saved)
+        self.use_button.hide()
+        tools.addWidget(self.use_button)
+        tools.addStretch()
+        tools.addWidget(button("Close", self.accept))
+        self.info = QLabel("Confirm a flake and a non-target patch to train. Each run saves a new model."
+                           if neural else "Confirm at least one flake to train. Each run saves a new model.")
+        self.info.setWordWrap(True)
+        self.info.setTextFormat(Qt.PlainText)
+        self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        root.addWidget(self.info)
+        self.index = 0
+        self.load_first()
+
+    def load_first(self):
+        self.rows = self.project["images"]
+        self.files.clear()
+        self.files.addItems([r["name"] for r in self.rows])
+        self.load(next((i for i, r in enumerate(self.rows) if self.needs_review(r)), 0))
+
+    def needs_review(self, row):
+        return row["decision"] == "pending" or (
+            self.neural and row["decision"] == "yes" and not row["rejected"]
+            and not row.get("background_skipped"))
+
+    def use_saved(self):
+        self.selected_model = self.saved_model
+        self.accept()
+
+    def load(self, index):
+        index %= len(self.rows)
+        record = self.rows[index]
+        bgr = read_record(self.project, record)
+        self.index, self.row, self.bgr = index, record, bgr
+        self.files.setCurrentIndex(index)
+        h, w = bgr.shape[:2]
+        self.image = QImage(bgr.data, w, h, bgr.strides[0], QImage.Format_BGR888)
+        self.manual = False
+        self.background = self.neural and record["decision"] == "yes" and self.needs_review(record)
+        self.refresh_suggestion()
+
+    def refresh_suggestion(self):
+        if not self.manual:
+            self.xy = self.row["xy"]
+            self.suggested = False
+            if self.background:
+                self.xy = suggest_background(self.bgr, self.row)
+            elif self.adapt.isChecked() and self.row["decision"] == "pending":
+                point = suggest_flake(self.project, self.row, self.bgr)
+                if point is not None:
+                    self.xy = point
+                    self.suggested = True
+        self.render()
+
+    def go(self, index):
+        try:
+            self.load(index)
+        except Exception as exc:
+            self.files.setCurrentIndex(self.index)
+            QMessageBox.warning(self, "Cannot display this photo", str(exc))
+
+    def select(self, xy):
+        self.xy = xy
+        self.manual = True
+        self.render()
+
+    def render(self):
+        h, w = self.bgr.shape[:2]
+        xy = self.xy if self.marks.isChecked() else None
+        points = outline(self.bgr, xy, self.row["bg"]) if xy and not self.background else []
+        saved = []
+        if self.marks.isChecked():
+            if self.row["decision"] == "yes":
+                saved.append((self.row["xy"], "#3bffc0"))
+            saved.extend((p["xy"], "#ffbc40") for p in self.row["rejected"] if "xy" in p)
+        self.field.display(self.image, QRectF(0, 0, w, h), xy, points, saved)
+        size = max(1, min(w, h)//5)
+        x, y = self.xy or self.row["xy"]
+        detail = QRectF(max(0, min(w-size, x-size//2)), max(0, min(h-size, y-size//2)), size, size)
+        self.detail.display(self.image, detail, xy, points, saved)
+        rgb = sample(self.bgr, self.xy) if self.xy else "—"
+        self.colors.setText(f"Patch RGB {rgb}    Border RGB {self.row['bg']}")
+        yes = sum(r["decision"] == "yes" for r in self.rows)
+        negatives = sum(len(r["rejected"]) for r in self.rows)
+        count = len(examples(self.project))
+        state = self.row["decision"]
+        labels = {"yes": "Confirmed", "no": "Non-target saved", "unsure": "Skipped",
+                  "pending": "Awaiting review"}
+        changed = self.manual and self.xy != self.row["xy"]
+        self.yes.setText("Confirm non-target" if self.background else "Confirm flake")
+        self.yes.setEnabled(bool(self.xy) and (not self.background or self.xy != self.row["xy"]))
+        self.skip.setText("Skip background" if self.background else "Skip photo")
+        if self.expert or self.neural:
+            self.reject.setVisible(not self.background)
+            self.reject.setEnabled(self.row["decision"] != "yes" or changed)
+        if self.background:
+            hint = "Step 2 of 2 · Green marks your flake. Move the white point to bare substrate if needed."
+            if not self.xy:
+                hint = "Step 2 of 2 · Click a background point. No clear patch was found."
+            status = "Flake saved"
+        else:
+            prefix = "Step 1 of 2 · " if self.neural else ""
+            hint = prefix + "Click inside the target flake to move the point. The outline is approximate."
+            status = "Confirm this change" if changed else labels[state]
+            if state == "yes" and not changed and self.neural:
+                hint = "Green marks the confirmed flake. Gold marks non-targets. Click to select another point."
+            if state == "pending" and self.adapt.isChecked() and not self.manual:
+                if count < 2:
+                    status = f"{count} / 2 examples to adapt"
+                elif self.suggested:
+                    status = f"Suggested from {count} flakes"
+                else:
+                    status = "No close match"
+                    hint = prefix + "Check the original suggestion. Click the intended flake or skip this photo."
+        if self.neural and state == "yes" and not self.background and not negatives:
+            hint = "Select a background patch and choose Mark non-target to provide a contrasting example."
+        self.note.setText(hint)
+        self.status.setText(status)
+        ready = yes > 0 and (not self.neural or negatives > 0)
+        self.train_button.setEnabled(ready and not changed and not self.background)
+        self.counter.setText(f"{self.index+1} / {len(self.rows)}  ·  Confirmed {yes}"
+                             + (f"  ·  Non-targets {negatives}" if self.neural else ""))
+
+    def advance(self):
+        for offset in range(1, len(self.rows)):
+            index = (self.index + offset) % len(self.rows)
+            if self.needs_review(self.rows[index]):
+                self.go(index)
+                return
+        if self.train_button.isEnabled():
+            self.info.setText("Review complete. Train and save when ready, then test a separate photo in Find.")
+        elif self.neural:
+            self.info.setText("Training needs both a confirmed flake and a confirmed non-target patch.")
+
+    def confirm(self):
+        if not self.background:
+            self.decide("yes")
+            return
+        if not self.xy or self.xy == self.row["xy"]:
+            return
+        point = dict(xy=self.xy, rgb=sample(self.bgr, self.xy))
+        if self.commit(dict(self.row, rejected=self.row["rejected"] + [point])):
+            self.advance()
+
+    def skip_step(self):
+        if not self.background:
+            self.decide("unsure")
+        elif self.commit(dict(self.row, background_skipped=True)):
+            self.advance()
+
+    def commit(self, new):
+        records = self.rows.copy()
+        records[self.index] = new
+        try:
+            save_review(self.path, dict(self.project, images=records))
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not save decision", str(exc))
+            return False
+        self.rows[self.index] = self.row = new
+        if self.saved_model is not None:
+            self.saved_model = None
+            self.use_button.hide()
+            self.info.setText("Review updated. Train again to include these changes in a new model.")
+        self.manual = False
+        self.background = self.neural and new["decision"] == "yes" and self.needs_review(new)
+        self.refresh_suggestion()
+        return True
+
+    def clear_labels(self):
+        self.commit(dict(self.row, decision="pending", rejected=[], background_skipped=False))
+
+    def decide(self, decision):
+        rgb = sample(self.bgr, self.xy)
+        rejected = [p for p in self.row["rejected"] if p["xy"] != self.xy]
+        if decision == "no":
+            rejected.append(dict(xy=self.xy, rgb=rgb))
+        new = dict(self.row, decision=decision, xy=self.xy, rgb=rgb, rejected=rejected)
+        if decision == "no" and self.row["decision"] == "yes" and self.xy != self.row["xy"]:
+            new = dict(self.row, rejected=rejected)
+            self.xy = self.row["xy"]
+        if decision == "yes":
+            new.pop("background_skipped", None)
+        if self.commit(new) and decision != "no" and not self.background:
+            self.advance()
+
+    def refresh_folder(self):
+        try:
+            current = self.project
+            updated = run_job(self, "Checking original photos and proposing new ones…",
+                              lambda progress: make_review(current["source"], current["target"],
+                                                           current, progress))
+            save_review(self.path, updated)
+            self.project = updated
+            self.load_first()
+        except InterruptedError:
+            pass
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not refresh", str(exc))
+
+    def suggest(self):
+        name, _ = QFileDialog.getOpenFileName(
+            self, "Suggest only for pending photos", str(self.path.parent), "Local model (*.flake.json)")
+        if not name:
+            return
+        try:
+            model = LocalDetector.load(name)
+            updated, count = run_job(self, "Looking for matching regions…",
+                                     lambda progress: suggest_pending(self.project, model, progress))
+            save_review(self.path, updated)
+            self.project = updated
+            self.adapt.setChecked(False)
+            self.load_first()
+            self.info.setText(f"{count} pending suggestions updated using {Path(name).name}. "
+                              "Photos without a match kept their previous suggestion.")
+        except InterruptedError:
+            pass
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not suggest candidates", str(exc))
+
+    def compare_methods(self):
+        try:
+            results = run_job(self, "Leaving one confirmed image out per test…",
+                              lambda progress: compare(self.project, progress))
+            lines = []
+            for mode in ("rgb", "contrast"):
+                hits = sum(row[mode]["largest_hit"] for row in results)
+                regions = sum(row[mode]["regions"] for row in results)
+                lines.append(f"{mode.upper()}   {hits}/{len(results)} largest-region hits, {regions} total regions")
+            self.info.setText("   •   ".join(lines) + "\nHeld out by photo at grid 5, without size filters. "
+                              "Other regions are unreviewed. This cannot establish accuracy.")
+        except InterruptedError:
+            pass
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not compare models", str(exc))
+
+    def train(self):
+        if self.neural:
+            from .training.review_network import train_review
+
+            root = self.path.parent if self.expert else library_root()
+            try:
+                path = run_job(self, "Reading labelled patches and training the network…",
+                               lambda progress: train_review(self.project, root / "models", progress))
+                self.saved(path)
+            except InterruptedError:
+                pass
+            except Exception as exc:
+                QMessageBox.warning(self, "Could not train network", str(exc))
+            return
+        if not self.expert:
+            self.train_version("rgb", 0, 0, 0)
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("New local model version")
+        form = QFormLayout(dialog)
+        form.addRow("Target", QLabel(self.project["target"]))
+        mode = QComboBox()
+        mode.addItems(["RGB", "Contrast relative to frame border"])
+        form.addRow("Colour features", mode)
+        note = QLabel("Optional size filter on region bounding boxes. Leave at zero to disable. "
+                      "Use calibration for the actual image or capture resolution.")
+        note.setWordWrap(True)
+        form.addRow(note)
+        sizes = []
+        for name in ("Calibration (µm/px)", "Minimum width (µm)", "Minimum height (µm)"):
+            spin = QDoubleSpinBox()
+            spin.setDecimals(5)
+            spin.setRange(0, 1e6)
+            form.addRow(name, spin)
+            sizes.append(spin)
+        form.addRow(button("Cancel", dialog.reject), button("Train and save", dialog.accept))
+        if dialog.exec_() != QDialog.Accepted:
+            dialog.deleteLater()
+            return
+        self.train_version(("rgb", "contrast")[mode.currentIndex()], *(s.value() for s in sizes))
+        dialog.deleteLater()
+
+    def train_version(self, mode, calibration, width, height):
+        try:
+            run_job(self, "Verifying source photos…", lambda progress: verify_samples(self.project, progress))
+            model = fit(self.project, mode, calibration, width, height)
+            root = self.path.parent if self.expert else library_root()
+            path = save_model(root / "models", self.project, model)
+            self.saved(path)
+        except InterruptedError:
+            return
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not train model", str(exc))
+
+    def saved(self, path):
+        self.saved_model = path
+        self.use_button.show()
+        self.info.setText(f"Saved {display_name(path)}. Your active model is unchanged.\n{path}")

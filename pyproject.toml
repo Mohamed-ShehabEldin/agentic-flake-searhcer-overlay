@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flake-searcher-overlay"
+version = "0.4.0"
+description = "Microscope overlay with validated XY stage control and flake detection"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { file = "LICENSE" }
+dependencies = [
+    "numpy==2.4.3",
+    "opencv-python==4.13.0.92",
+    "pillow==12.1.1",
+    "pyautogui==0.9.54",
+    "pyqt5==5.15.11",
+    "pyqt5-qt5==5.15.19; sys_platform == 'darwin' or sys_platform == 'linux'",
+    "pyqt5-qt5==5.15.2; sys_platform == 'win32'",
+    "pyserial==3.5",
+]
+
+[project.optional-dependencies]
+detector = [
+    "tensorflow==2.21.0",
+]
+full = [
+    "tensorflow==2.21.0",
+    "scikit-learn==1.8.0",
+    "setuptools==84.0.0",
+    "tqdm==4.67.3",
+    "torch==2.10.0",
+    "torchvision==0.25.0",
+]
+# SAM2 is installed separately by deploy_flake_searcher.py after torch and
+# setuptools are available in the target environment.
+
+[project.scripts]
+flake-searcher = "flake_searcher.main_window:main"
+
+[tool.setuptools.packages.find]
+include = ["flake_searcher*"]
+
+[tool.setuptools.package-data]
+flake_searcher = ["ui/*.ui", "ui/*.qss"]

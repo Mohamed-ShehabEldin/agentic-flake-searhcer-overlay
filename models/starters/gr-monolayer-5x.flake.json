@@ -1,0 +1,57 @@
+{
+  "format": "flake-color-v2",
+  "target": "gr-monolayer-5x",
+  "mode": "local",
+  "examples": 7,
+  "include": [
+    [
+      -3,
+      -10,
+      2,
+      4
+    ],
+    [
+      -7,
+      -7,
+      2,
+      3
+    ],
+    [
+      -12,
+      -6,
+      3,
+      4
+    ],
+    [
+      0,
+      -11,
+      3,
+      4
+    ],
+    [
+      0,
+      -11,
+      1,
+      4
+    ],
+    [
+      0,
+      -22,
+      4,
+      8
+    ],
+    [
+      -4,
+      -9,
+      1,
+      3
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "objective": 5,
+  "label_source": "provisional visual selection",
+  "status": "experimental"
+}

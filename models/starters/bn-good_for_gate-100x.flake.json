@@ -1,0 +1,45 @@
+{
+  "format": "flake-color-v2",
+  "target": "bn-good_for_gate-100x",
+  "mode": "radial-bn",
+  "examples": 5,
+  "include": [
+    [
+      -55,
+      10,
+      46,
+      19
+    ],
+    [
+      -94,
+      20,
+      75,
+      26
+    ],
+    [
+      -43,
+      -1,
+      43,
+      15
+    ],
+    [
+      -64,
+      19,
+      48,
+      22
+    ],
+    [
+      -43,
+      -4,
+      41,
+      15
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "objective": 100,
+  "label_source": "provisional visual selection",
+  "status": "experimental"
+}

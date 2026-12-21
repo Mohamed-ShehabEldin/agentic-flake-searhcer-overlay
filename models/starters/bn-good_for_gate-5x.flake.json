@@ -1,0 +1,57 @@
+{
+  "format": "flake-color-v2",
+  "target": "bn-good_for_gate-5x",
+  "mode": "local",
+  "examples": 7,
+  "include": [
+    [
+      -93,
+      89,
+      15,
+      26
+    ],
+    [
+      -57,
+      59,
+      9,
+      21
+    ],
+    [
+      -85,
+      91,
+      20,
+      26
+    ],
+    [
+      -80,
+      55,
+      24,
+      26
+    ],
+    [
+      -91,
+      74,
+      16,
+      26
+    ],
+    [
+      -103,
+      66,
+      47,
+      26
+    ],
+    [
+      -66,
+      34,
+      28,
+      23
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "objective": 5,
+  "label_source": "owner-confirmed target identity",
+  "status": "experimental"
+}

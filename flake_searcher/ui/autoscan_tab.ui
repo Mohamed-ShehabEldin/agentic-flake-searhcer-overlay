@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Form</class>
+ <widget class="QWidget" name="Form">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>320</width><height>575</height></rect></property>
+  <property name="windowTitle"><string>Auto</string></property>
+  <layout class="QVBoxLayout" name="auto_root_layout">
+   <property name="spacing"><number>6</number></property>
+   <property name="leftMargin"><number>8</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>8</number></property><property name="bottomMargin"><number>8</number></property>
+   <item><widget class="QScrollArea" name="auto_scroll_area">
+    <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+    <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+    <property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarAsNeeded</enum></property>
+    <property name="widgetResizable"><bool>true</bool></property>
+    <widget class="QWidget" name="auto_scroll_content">
+     <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+     <property name="geometry"><rect><x>0</x><y>0</y><width>286</width><height>940</height></rect></property>
+     <layout class="QVBoxLayout" name="auto_content_layout">
+      <property name="spacing"><number>8</number></property>
+      <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+      <item><widget class="QGroupBox" name="output_group">
+       <property name="title"><string>Scan output</string></property>
+       <layout class="QGridLayout" name="output_layout">
+        <item row="0" column="0" colspan="2"><widget class="QLabel" name="label_19"><property name="text"><string>Saving folder</string></property></widget></item>
+        <item row="1" column="0"><widget class="QLineEdit" name="saving_folder_lineEdit"><property name="placeholderText"><string>Choose where scan images are saved</string></property></widget></item>
+        <item row="1" column="1"><widget class="QPushButton" name="saving_folder_btn"><property name="text"><string>Browse…</string></property></widget></item>
+       </layout>
+      </widget></item>
+      <item><widget class="QGroupBox" name="x_axis_group">
+       <property name="title"><string>X axis</string></property>
+       <layout class="QGridLayout" name="x_axis_layout">
+        <item row="0" column="0"><widget class="QLabel" name="x_speed_label"><property name="text"><string>Speed (rev/s)</string></property></widget></item>
+        <item row="0" column="1"><widget class="QDoubleSpinBox" name="x_speed_bx"><property name="decimals"><number>3</number></property><property name="minimum"><double>-10000000.000000000000000</double></property><property name="maximum"><double>10000000.000000000000000</double></property><property name="singleStep"><double>0.010000000000000</double></property><property name="value"><double>0.400000000000000</double></property></widget></item>
+        <item row="1" column="0"><widget class="QLabel" name="x_step_label"><property name="text"><string>Step (motor steps)</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+        <item row="1" column="1"><widget class="QDoubleSpinBox" name="x_angle_bx"><property name="decimals"><number>3</number></property><property name="minimum"><double>-10000000.000000000000000</double></property><property name="maximum"><double>10000000.000000000000000</double></property><property name="singleStep"><double>0.010000000000000</double></property><property name="value"><double>1000.000000000000000</double></property><property name="toolTip"><string>Movement between scan positions, in motor steps.</string></property></widget></item>
+        <item row="2" column="0"><widget class="QPushButton" name="xmm"><property name="text"><string>Hold −</string></property></widget></item>
+        <item row="2" column="1"><widget class="QPushButton" name="xm"><property name="text"><string>− Step</string></property></widget></item>
+        <item row="3" column="0"><widget class="QPushButton" name="xp"><property name="text"><string>+ Step</string></property></widget></item>
+        <item row="3" column="1"><widget class="QPushButton" name="xpp"><property name="text"><string>Hold +</string></property></widget></item>
+        <item row="4" column="0"><widget class="QLabel" name="x_count_label"><property name="text"><string>Count</string></property><property name="toolTip"><string>Number of X positions in the raster and multiplier for the Count jog buttons.</string></property></widget></item>
+        <item row="4" column="1"><widget class="QSpinBox" name="x_multible"><property name="minimum"><number>-10000000</number></property><property name="maximum"><number>10000000</number></property><property name="singleStep"><number>1</number></property><property name="value"><number>100</number></property><property name="displayIntegerBase"><number>10</number></property><property name="toolTip"><string>Number of X positions in the raster and multiplier for the Count jog buttons.</string></property></widget></item>
+        <item row="5" column="0"><widget class="QPushButton" name="xmmm"><property name="text"><string>− Count</string></property></widget></item>
+        <item row="5" column="1"><widget class="QPushButton" name="xppp"><property name="text"><string>+ Count</string></property></widget></item>
+       </layout>
+      </widget></item>
+      <item><widget class="QGroupBox" name="y_axis_group">
+       <property name="title"><string>Y axis</string></property>
+       <layout class="QGridLayout" name="y_axis_layout">
+        <item row="0" column="0"><widget class="QLabel" name="y_speed_label"><property name="text"><string>Speed (rev/s)</string></property></widget></item>
+        <item row="0" column="1"><widget class="QDoubleSpinBox" name="y_speed_bx"><property name="decimals"><number>3</number></property><property name="minimum"><double>-10000000.000000000000000</double></property><property name="maximum"><double>10000000.000000000000000</double></property><property name="singleStep"><double>0.010000000000000</double></property><property name="value"><double>0.400000000000000</double></property></widget></item>
+        <item row="1" column="0"><widget class="QLabel" name="y_step_label"><property name="text"><string>Step (motor steps)</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+        <item row="1" column="1"><widget class="QDoubleSpinBox" name="y_angle_bx"><property name="decimals"><number>3</number></property><property name="minimum"><double>-10000000.000000000000000</double></property><property name="maximum"><double>10000000.000000000000000</double></property><property name="singleStep"><double>0.010000000000000</double></property><property name="value"><double>1000.000000000000000</double></property><property name="toolTip"><string>Movement between scan positions, in motor steps.</string></property></widget></item>
+        <item row="2" column="0"><widget class="QPushButton" name="ymm"><property name="text"><string>Hold −</string></property></widget></item>
+        <item row="2" column="1"><widget class="QPushButton" name="ym"><property name="text"><string>− Step</string></property></widget></item>
+        <item row="3" column="0"><widget class="QPushButton" name="yp"><property name="text"><string>+ Step</string></property></widget></item>
+        <item row="3" column="1"><widget class="QPushButton" name="ypp"><property name="text"><string>Hold +</string></property></widget></item>
+        <item row="4" column="0"><widget class="QLabel" name="y_count_label"><property name="text"><string>Count</string></property><property name="toolTip"><string>Number of Y positions in the raster and multiplier for the Count jog buttons.</string></property></widget></item>
+        <item row="4" column="1"><widget class="QSpinBox" name="y_multible"><property name="minimum"><number>-10000000</number></property><property name="maximum"><number>10000000</number></property><property name="singleStep"><number>1</number></property><property name="value"><number>100</number></property><property name="displayIntegerBase"><number>10</number></property><property name="toolTip"><string>Number of Y positions in the raster and multiplier for the Count jog buttons.</string></property></widget></item>
+        <item row="5" column="0"><widget class="QPushButton" name="ymmm"><property name="text"><string>− Count</string></property></widget></item>
+        <item row="5" column="1"><widget class="QPushButton" name="yppp"><property name="text"><string>+ Count</string></property></widget></item>
+       </layout>
+      </widget></item>
+      <item><widget class="QGroupBox" name="fast_axis_grp">
+       <property name="title"><string>Raster pattern</string></property>
+       <layout class="QGridLayout" name="raster_layout">
+        <item row="0" column="0"><widget class="QRadioButton" name="fast_x_rad"><property name="text"><string>X is fast axis</string></property></widget></item>
+        <item row="0" column="1"><widget class="QRadioButton" name="fast_y_rad"><property name="text"><string>Y is fast axis</string></property></widget></item>
+        <item row="1" column="0" colspan="2"><widget class="QCheckBox" name="zigizag_chkbx"><property name="text"><string>Zigzag rows</string></property></widget></item>
+       </layout>
+      </widget></item>
+      <item><widget class="QGroupBox" name="saving_grp">
+       <property name="title"><string>Saving mode</string></property>
+       <layout class="QVBoxLayout" name="saving_layout">
+        <item><widget class="QRadioButton" name="save_relevant_rad"><property name="text"><string>Save detected frames</string></property></widget></item>
+        <item><widget class="QRadioButton" name="save_all_rad"><property name="text"><string>Save all frames</string></property></widget></item>
+       </layout>
+      </widget></item>
+      <item><spacer name="auto_bottom_spacer"><property name="orientation"><enum>Qt::Vertical</enum></property><property name="sizeHint" stdset="0"><size><width>20</width><height>12</height></size></property></spacer></item>
+     </layout>
+    </widget>
+   </widget></item>
+   <item><widget class="QLabel" name="coord_display"><property name="text"><string>X: ?, Y: ?, Z: unavailable — not connected</string></property><property name="wordWrap"><bool>true</bool></property><property name="statusState" stdset="0"><string>unknown</string></property></widget></item>
+   <item><widget class="QLabel" name="scan_info"><property name="text"><string>Ready — connect the stage and choose an output folder.</string></property><property name="wordWrap"><bool>true</bool></property><property name="statusState" stdset="0"><string>neutral</string></property></widget></item>
+   <item><widget class="QProgressBar" name="scan_progress"><property name="minimum"><number>0</number></property><property name="maximum"><number>1</number></property><property name="value"><number>0</number></property><property name="format"><string>%v / %m frames</string></property></widget></item>
+   <item><layout class="QHBoxLayout" name="scan_actions_layout">
+    <item><widget class="QPushButton" name="start_btn"><property name="text"><string>Start auto scan</string></property></widget></item>
+    <item><widget class="QPushButton" name="stop_btn"><property name="text"><string>Stop</string></property><property name="stopAction" stdset="0"><bool>true</bool></property></widget></item>
+   </layout></item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

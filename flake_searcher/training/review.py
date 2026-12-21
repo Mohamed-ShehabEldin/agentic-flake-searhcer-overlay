@@ -1,0 +1,228 @@
+"""Build and update one review per target, microscope and objective."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+import cv2
+import numpy as np
+
+from ..local_detector import LocalDetector, largest_region, read_image, reference_rgb, version_name
+from ..paths import PROJECT_ROOT
+
+
+def short_name(target):
+    return re.sub(r'[^\w-]+', '-', target).strip('-')[:50] or 'target'
+
+
+def check_destination(directory, source):
+    directory = Path(directory).resolve()
+    protected = [Path(source).resolve(), PROJECT_ROOT / "flakes", PROJECT_ROOT / "datapoints",
+                 PROJECT_ROOT / "deploy example_zmeter-deploy-main"]
+    if any(directory.is_relative_to(path.resolve()) for path in protected):
+        raise ValueError(f"Cannot save in {directory}. Choose a separate folder for your work, "
+                         "such as a new folder on your desktop. Your photos will stay in place.")
+
+
+def propose(bgr):
+    # Curated microscope photos often put the desired flake near the centre.
+    # Rank coherent contrast patches there only for annotation, never in inference.
+    h, w = bgr.shape[:2]
+    small = cv2.resize(bgr, (640, 440), interpolation=cv2.INTER_AREA)
+    smooth = cv2.GaussianBlur(small, (5, 5), 1.0)
+    crop = smooth[140:300, 240:400].astype(np.float32)
+    surround = np.median(crop, axis=(0, 1))
+    difference = np.max(np.abs(crop - surround), axis=2)
+    y, x = np.ogrid[-80:80, -80:80]
+    score = np.exp(-(x*x+y*y)/(2*19**2))
+    # Include the centre itself for large uniform regions filling the crop.
+    best = (2.0, 80, 80)
+    for threshold in (5, 12, 26):
+        if np.mean(difference > threshold) > .32:
+            continue
+        distance = cv2.distanceTransform((difference > threshold).astype(np.uint8), cv2.DIST_L2, 5)
+        values = np.minimum(distance, 12) * score
+        _, value, _, (cx, cy) = cv2.minMaxLoc(values)
+        if value > best[0]:
+            best = value, cx, cy
+    return [int((240+best[1]+.5)*w/640), int((140+best[2]+.5)*h/440)]
+
+
+def sample(bgr, xy):
+    x, y = xy
+    h, w = bgr.shape[:2]
+    if not (0 <= x < w and 0 <= y < h):
+        raise ValueError("Sample lies outside the source image")
+    radius = max(1, min(h, w)//600)
+    patch = bgr[max(0, y-radius):y+radius+1, max(0, x-radius):x+radius+1]
+    return np.median(patch, axis=(0, 1))[::-1].astype(int).tolist()
+
+
+def outline(bgr, xy, bg):
+    # Fit a connected preview around the selected interior. No boundary is a label.
+    h, w = bgr.shape[:2]
+    step = max(1, w // 1360)
+    frame = cv2.GaussianBlur(bgr[::step, ::step], (5, 5), 1.1)
+    rgb = sample(bgr, xy)
+    t = int(np.clip(np.max(np.abs(np.subtract(rgb, bg))) * .42, 4, 36))
+    lo = tuple(v-t for v in rgb[::-1])
+    hi = tuple(v+t for v in rgb[::-1])
+    mask = cv2.inRange(frame, lo, hi)
+    x, y = [v // step for v in xy]
+    if not mask[y, x]:
+        return []
+    cv2.floodFill(mask, None, (x, y), 128)
+    contours, _ = cv2.findContours((mask == 128).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contour = cv2.approxPolyDP(max(contours, key=cv2.contourArea), 1.2, True)
+    return (contour.reshape(-1, 2) * step).tolist()
+
+
+def make_review(source, target, previous=None, progress=None):
+    source = Path(source).resolve()
+    if not target.strip():
+        raise ValueError("Enter a target and magnification")
+    files = sorted(p for p in source.iterdir() if p.is_file() and
+                   p.suffix.lower() in {'.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff'})
+    old = {r["sha256"]: r for r in previous["images"]} if previous else {}
+    previous_hashes = {r["name"]: r["sha256"] for r in old.values()}
+    records = []
+    seen = set()
+    for i, path in enumerate(files):
+        if progress:
+            progress(i, len(files))
+        bgr, raw = read_image(path)
+        sha = hashlib.sha256(raw).hexdigest()
+        if path.name in previous_hashes and sha != previous_hashes[path.name]:
+            raise ValueError(f"{path.name} has changed. Start a separate review.")
+        if sha in seen:
+            continue
+        seen.add(sha)
+        if sha in old:
+            record = dict(old[sha], name=path.name)
+        else:
+            xy = propose(bgr)
+            record = dict(name=path.name, sha256=sha, xy=xy, rgb=sample(bgr, xy),
+                          bg=reference_rgb(bgr), decision="pending", rejected=[])
+        records.append(record)
+    if not records:
+        raise ValueError("No supported images in this folder. Select one folder with photos.")
+    if set(old) - seen:
+        raise ValueError("Existing images are missing or have changed. Start a separate review.")
+    return dict(format="flake-review-v1", source=str(source), target=target.strip(), images=records)
+
+
+def read_record(project, record):
+    source = Path(project["source"]).resolve()
+    path = (source / record["name"]).resolve()
+    if path.parent != source:
+        raise ValueError("Expected a photo inside the review folder")
+    bgr, raw = read_image(path)
+    if hashlib.sha256(raw).hexdigest() != record["sha256"]:
+        raise ValueError("Photo has changed since review. Start a new review.")
+    return bgr
+
+
+def verify_samples(project, progress):
+    source = Path(project["source"]).resolve()
+    rows = [r for r in project["images"] if r["decision"] == "yes" or r["rejected"]]
+    for i, row in enumerate(rows):
+        progress(i, len(rows))
+        path = (source / row["name"]).resolve()
+        if path.parent != source or hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
+            raise ValueError(f"{row['name']} has changed. Start a separate review.")
+
+
+def suggest_pending(project, model, progress):
+    rows = []
+    found = 0
+    for i, row in enumerate(project["images"]):
+        progress(i, len(project["images"]))
+        if row["decision"] == "pending":
+            image = read_record(project, row)
+            mask, _, _, _ = model.regions(image, 5)
+            region, _ = largest_region(mask)
+            if region is not None:
+                # A centroid can land in a hole. Use a point far from the edge.
+                depth = cv2.distanceTransform(np.pad(region, 1), cv2.DIST_L2, 5)
+                _, _, _, (x, y) = cv2.minMaxLoc(depth)
+                xy = [(x-1)*5 + 2, (y-1)*5 + 2]
+                row = dict(row, xy=xy, rgb=sample(image, xy))
+                found += 1
+        rows.append(row)
+    return dict(project, images=rows), found
+
+
+def save_review(path, project):
+    path = Path(path)
+    check_destination(path.parent, project["source"])
+    if not path.name.endswith(".review.json") or project["format"] != "flake-review-v1":
+        raise ValueError("Expected a .review.json file")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as tmp:
+        json.dump(project, tmp, indent=2)
+    os.replace(tmp.name, path)
+
+
+def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=0):
+    include, exclude = [], []
+    hashes = set()
+    for row in project["images"]:
+        bg = np.array(row["bg"], dtype=int)
+        samples = [(point["rgb"], False) for point in row["rejected"]]
+        if row["decision"] == "yes":
+            samples.append((row["rgb"], True))
+            hashes.add(row["sha256"])
+        for rgb, positive in samples:
+            delta = np.array(rgb, dtype=int) - bg
+            magnitude = int(np.abs(delta).max())
+            if positive and magnitude < 4:
+                raise ValueError(f"{row['name']} has very low contrast. Check the flake and background.")
+            tolerance = max(3, min(42, round(.45*magnitude))) if positive else 4
+            prototype = (delta.tolist() if mode == "contrast" else list(rgb)) + [tolerance]
+            (include if positive else exclude).append(prototype)
+    if not hashes:
+        raise ValueError("Confirm at least one target to train a model.")
+    return LocalDetector(dict(format="flake-color-v1", target=project["target"], mode=mode,
+                              examples=len(hashes), include=include, exclude=exclude,
+                              um_per_pixel=um_per_pixel, min_width_um=min_width_um,
+                              min_height_um=min_height_um))
+
+
+def save_model(directory, project, model):
+    check_destination(directory, project["source"])
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"{short_name(project['target'])}-{model.data['mode']}-{version_name()}.flake.json"
+    path = directory / name
+    with path.open('x', encoding="utf-8") as handle:
+        json.dump(model.data, handle, indent=2)
+    return path
+
+
+def compare(project, progress=None):
+    # This measures localization of selected points only. The remaining field
+    # is unlabelled, so extra regions cannot be counted as false positives.
+    accepted = [r for r in project["images"] if r["decision"] == "yes"]
+    if len({r["sha256"] for r in accepted}) < 2:
+        raise ValueError("Confirm flakes in at least two different photos first.")
+    results = []
+    for i, row in enumerate(accepted):
+        if progress:
+            progress(i, len(accepted))
+        image = read_record(project, row)
+        others = [r for r in project["images"] if r["sha256"] != row["sha256"]]
+        result = {"name": row["name"], "sha256": row["sha256"]}
+        for mode in ("rgb", "contrast"):
+            model = fit(dict(project, images=others), mode)
+            mask, _, _, count = model.regions(image, 5)
+            largest, _ = largest_region(mask)
+            x, y = row["xy"]
+            point = (min(y//5, mask.shape[0]-1), min(x//5, mask.shape[1]-1))
+            first = largest is not None and bool(largest[point])
+            result[mode] = dict(regions=count, hit=bool(mask[point]), largest_hit=first,
+                                coverage=float(mask.mean()))
+        results.append(result)
+    return results

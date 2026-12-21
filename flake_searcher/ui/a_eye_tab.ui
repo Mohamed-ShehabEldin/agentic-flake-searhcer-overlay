@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Form</class>
+ <widget class="QWidget" name="Form">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>320</width><height>575</height></rect></property>
+  <property name="windowTitle"><string>Find</string></property>
+  <layout class="QVBoxLayout" name="a_eye_root_layout">
+   <property name="spacing"><number>6</number></property>
+   <property name="leftMargin"><number>8</number></property><property name="topMargin"><number>8</number></property><property name="rightMargin"><number>8</number></property><property name="bottomMargin"><number>8</number></property>
+   <item><widget class="QScrollArea" name="a_eye_settings_scroll_area">
+    <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+    <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+    <property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarAsNeeded</enum></property>
+    <property name="widgetResizable"><bool>true</bool></property>
+    <property name="maximumHeight"><number>335</number></property>
+    <widget class="QWidget" name="a_eye_settings_content">
+     <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+     <property name="geometry"><rect><x>0</x><y>0</y><width>286</width><height>295</height></rect></property>
+     <layout class="QVBoxLayout" name="a_eye_settings_layout">
+      <property name="spacing"><number>8</number></property>
+      <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+      <item><widget class="QGroupBox" name="model_group">
+       <property name="title"><string>1. Choose a model</string></property>
+       <layout class="QGridLayout" name="model_layout">
+        <item row="0" column="0" colspan="2"><widget class="QComboBox" name="models"/></item>
+        <item row="1" column="0" colspan="2"><widget class="QLabel" name="fixed_model_note"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Models on this computer</string></property></widget></item>
+        <item row="2" column="0" colspan="2"><widget class="QPushButton" name="chose_model_btn"><property name="text"><string>Open file (.flake.json or .h5)…</string></property><property name="toolTip"><string>Open a Flake Searcher colour model or a trusted compatible Keras detector from any local folder.</string></property></widget></item>
+        <item row="3" column="0" colspan="2"><widget class="QLineEdit" name="chose_model_lineEdit"><property name="placeholderText"><string>No model selected</string></property><property name="readOnly"><bool>true</bool></property></widget></item>
+        <item row="4" column="0" colspan="2"><widget class="QComboBox" name="second_models"/></item>
+       </layout>
+      </widget></item>
+      <item><widget class="QGroupBox" name="detector_settings_group">
+       <property name="title"><string>Detection settings</string></property>
+       <layout class="QGridLayout" name="detector_settings_layout">
+        <item row="0" column="0"><widget class="QLabel" name="label_ratio"><property name="text"><string>Grid ratio</string></property></widget></item>
+        <item row="0" column="1"><widget class="QSpinBox" name="ratio_spin"><property name="minimum"><number>1</number></property><property name="maximum"><number>100</number></property><property name="value"><number>5</number></property></widget></item>
+        <item row="1" column="0"><widget class="QLabel" name="label_bs"><property name="text"><string>Prediction batch size</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+        <item row="1" column="1"><widget class="QSpinBox" name="pred_batch_size_spin"><property name="maximum"><number>99999</number></property><property name="value"><number>23000</number></property></widget></item>
+        <item row="2" column="0"><widget class="QLabel" name="label_radius"><property name="text"><string>Marker radius</string></property></widget></item>
+        <item row="2" column="1"><widget class="QSpinBox" name="radius_spin"><property name="minimum"><number>1</number></property><property name="maximum"><number>50</number></property><property name="value"><number>2</number></property></widget></item>
+       </layout>
+      </widget></item>
+      <item><widget class="QGroupBox" name="inspection_group">
+       <property name="title"><string>2. Check for flakes</string></property>
+       <layout class="QGridLayout" name="inspection_layout">
+        <item row="0" column="0"><widget class="QPushButton" name="check_an_img_btn"><property name="text"><string>Test photo…</string></property></widget></item>
+        <item row="0" column="1"><widget class="QPushButton" name="check_fldr_btn"><property name="text"><string>Folder…</string></property></widget></item>
+        <item row="1" column="0" colspan="2"><widget class="QPushButton" name="check_current_win_btn"><property name="text"><string>Check microscope view</string></property></widget></item>
+       </layout>
+      </widget></item>
+     </layout>
+    </widget>
+   </widget></item>
+   <item><widget class="QLabel" name="info"><property name="text"><string>Choose a model to begin.</string></property><property name="wordWrap"><bool>true</bool></property><property name="statusState" stdset="0"><string>neutral</string></property></widget></item>
+   <item><widget class="QGraphicsView" name="graphicsView"><property name="minimumSize"><size><width>80</width><height>100</height></size></property><property name="toolTip"><string>Double-click a result to inspect it at full size.</string></property><property name="backgroundBrush"><brush brushstyle="SolidPattern"><color alpha="255"><red>229</red><green>233</green><blue>237</blue></color></brush></property></widget></item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -1,0 +1,51 @@
+{
+  "format": "flake-color-v2",
+  "target": "gr-monolayer-100x",
+  "mode": "radial-gr",
+  "examples": 6,
+  "include": [
+    [
+      0,
+      -5,
+      2,
+      2
+    ],
+    [
+      -2,
+      -6,
+      1,
+      2
+    ],
+    [
+      -4,
+      -5,
+      4,
+      2
+    ],
+    [
+      -1,
+      -5,
+      0,
+      2
+    ],
+    [
+      0,
+      -4,
+      2,
+      2
+    ],
+    [
+      -1,
+      -4,
+      0,
+      2
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "objective": 100,
+  "label_source": "provisional visual selection",
+  "status": "experimental"
+}
