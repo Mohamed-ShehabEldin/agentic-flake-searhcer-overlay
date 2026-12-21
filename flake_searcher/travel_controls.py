@@ -3,7 +3,7 @@ from time import monotonic
 
 from PyQt5.QtCore import QObject, QPointF, Qt, QTimer
 from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
-from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
+from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QVBoxLayout,
                              QSpinBox, QDoubleSpinBox)
 
 from .agent import JOGS
@@ -46,13 +46,17 @@ class PlanDialog(QDialog):
         self.original, self.points, self.direction, self.z = moves, points, direction, z
         self.moves, self.sweep = (), None
         self.connected = connected
-        form = QFormLayout(self)
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
         self.canvas = QLabel()
         self.canvas.setAlignment(Qt.AlignCenter)
         if not z:
-            self.canvas.setMinimumSize(360, 200)
-            form.addRow(self.canvas)
-            form.addRow(QLabel("Green ring = start     Orange dot = end     +Y up"))
+            self.canvas.setFixedSize(360, 200)
+            layout.addWidget(self.canvas, 0, Qt.AlignHCenter)
+            self.legend = QLabel("Green ring = start     Orange dot = end     +Y up")
+            self.legend.setAlignment(Qt.AlignCenter)
+            layout.addWidget(self.legend)
+        layout.addLayout(form)
         self.scale = spin(1, 100, 100)
         self.distance = spin(1, 500, 100)
         self.spacing = spin(1, 10, 1)
@@ -72,15 +76,15 @@ class PlanDialog(QDialog):
         form.addRow("Speed (rev/s)", self.speed)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
-        form.addRow(self.summary)
+        layout.addWidget(self.summary)
         note = QLabel("Disconnected preview. Connect the stage before running." if not connected else
                       "Check the entire route and keep the disconnect within reach. "
                       "Stop or Esc prevents further steps after an in-flight command.")
         note.setWordWrap(True)
-        form.addRow(note)
+        layout.addWidget(note)
         self.approval = QCheckBox("I verified clearance in both Z directions" if z else
                                    "I verified travel, direction and clearance")
-        form.addRow(self.approval)
+        layout.addWidget(self.approval)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.run = buttons.button(QDialogButtonBox.Ok)
         self.run.setText("Start focus sweep" if z else "Start movement")
@@ -88,7 +92,7 @@ class PlanDialog(QDialog):
         buttons.button(QDialogButtonBox.Cancel).setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
+        layout.addWidget(buttons)
         self.approval.toggled.connect(self.enable)
         for field in (self.scale, self.distance, self.spacing, self.radius, self.speed):
             field.valueChanged.connect(self.render)

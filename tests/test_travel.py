@@ -62,7 +62,7 @@ class TravelTests(unittest.TestCase):
             plan.show()
             self.app.processEvents()
             self.assertGreaterEqual(plan.canvas.height(), 200)
-            self.assertLess(plan.canvas.geometry().bottom(), plan.layout().itemAt(1).widget().y())
+            self.assertLess(plan.canvas.geometry().bottom(), plan.legend.y())
             self.assertFalse(plan.run.isEnabled())
             plan.approval.setChecked(True)
             self.assertEqual(plan.run.isEnabled(), connected)

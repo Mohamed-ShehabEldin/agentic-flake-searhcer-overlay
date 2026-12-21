@@ -69,6 +69,9 @@ def main():
         panel.send()
         from flake_searcher.travel_controls import PlanDialog
         plan = PlanDialog(panel, points=panel.pending[3], connected=False)
+        plan.show()
+        app.processEvents()
+        assert plan.canvas.geometry().bottom() < plan.legend.y()
         assert plan.moves and not plan.canvas.pixmap().isNull() and not plan.run.isEnabled()
         plan.reject()
         print("Voice buttons, six providers and disconnected path preview passed.", flush=True)
