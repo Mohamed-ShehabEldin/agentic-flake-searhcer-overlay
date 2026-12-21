@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBo
                              QLabel, QMessageBox, QPushButton, QSpinBox)
 
 from .agent_port import ports, verified_controller
-from .agent import JOGS, STARTERS, starter_path
+from .agent import CHECK_JOGS, JOGS, STARTERS, starter_path
 from .library import catalog, display_name, model_files
 
 LABELS = {
@@ -24,6 +24,7 @@ LABELS = {
     "focus": "Check focus locally", "autofocus": "Review Z focus sweep…",
     "slower": "Reduce both speeds by 20%",
 }
+LABELS.update({key: f"Move {direction} and check…" for key, direction in CHECK_JOGS.items()})
 LABELS.update({key: f"Load {label}" for key, label in STARTERS.items()})
 LABELS.update({key: f"Jog {key} · {axis} {steps:+d} steps" for key, (axis, steps) in JOGS.items()})
 
@@ -220,6 +221,11 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False):
     if action in ("smart_edge", "smart_base", "seek_edge", "seek_base"):
         kind, mode = action.split("_")
         return scan.smart_scan(mode, kind == "seek")
+    if action in CHECK_JOGS:
+        if find.pipeline._model is None:
+            return "Choose a flake detector before moving and checking."
+        return panel.travel.action(CHECK_JOGS[action], key, (), lambda: state_key(window),
+                                   confirm, check_after=True)
     if action in JOGS or action in ("path", "continue", "repeat", "reverse", "focus", "autofocus"):
         return panel.travel.action(action, key, points, lambda: state_key(window), confirm)
     if action == "scan":

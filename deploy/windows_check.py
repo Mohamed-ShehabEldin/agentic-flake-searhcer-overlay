@@ -122,6 +122,15 @@ def main():
         find._show_result(*result)
         app.processEvents()
         assert not find.graphicsView.grab().isNull()
+        window.tab_widget.setCurrentWidget(panel)
+        panel.log.picture(result[1], "Two detector check")
+        panel.show_folders()
+        app.processEvents()
+        assert panel.log.images and panel.log.folders and "<img" in panel.log.toHtml()
+        assert not panel.log.grab().isNull()
+        panel.clear_chat()
+        assert not panel.log.images and not panel.log.folders
+        print("In-chat detector overlay and local folder links passed.", flush=True)
         print("PASS - All five tabs opened and both graphene detectors matched the test image.")
         print("No hardware was connected. Camera capture and stage movement still require lab checks.")
     finally:

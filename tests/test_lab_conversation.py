@@ -54,6 +54,148 @@ class ConversationTests(unittest.TestCase):
         self.p.entry.setText(message)
         self.p.send()
 
+    def test_check_correct_direction_and_report_in_chat(self):
+        self.send("graphene gate 5x")
+        self.p.accept()
+        frame = np.full((240, 360, 3), [220, 108, 91], np.uint8)
+        frame[100:160, 140:210] = [198, 98, 96]
+        find = self.window.A_Eye_Tab
+        with patch.object(find.image_frame_manager, "get_screenshot", return_value=frame) as grab, \
+             patch("flake_searcher.agent_actions.confirm", return_value=True), \
+             patch.object(self.p, "ask") as remote:
+            self.send("Can you check the current window?")
+            self.assertEqual(self.p.pending[0], "inspect")
+            self.p.accept()
+            self.wait(lambda: self.p.last_check and not find.worker.isRunning())
+            self.assertIn("<img", self.p.log.toHtml())
+            self.send("Does it have any flakes?")
+            self.assertIn("Last check.", self.p.log.toPlainText())
+            self.assertEqual(grab.call_count, 1)
+            self.send("Can you move and check?")
+            self.assertIn("Which way", self.p.log.toPlainText())
+            self.assertIsNone(self.p.pending)
+            self.p.heard("Oh, I meant move to the right and check!")
+            self.assertEqual(self.p.pending[0], "check_right")
+            self.assertEqual(self.mc.get_x(), 0)
+            self.p.accept()
+            self.wait(lambda: len(self.p.log.images) == 2 and not find.worker.isRunning())
+            self.assertEqual(self.mc.get_x(), 10)
+            self.assertEqual(grab.call_count, 2)
+            self.assertIs(self.window.tab_widget.currentWidget(), self.p)
+            self.send("maybe Can you do a scan?")
+            self.assertEqual(self.p.pending[0], "scan")
+            self.send("A smart scan please.")
+            self.assertEqual(self.p.pending[0], "smart_edge")
+            self.assertIsNone(self.scan.worker)
+            remote.assert_not_called()
+
+    def test_no_capture_on_cancel_stop_or_changed_detector(self):
+        self.send("move and check")
+        self.send("left")
+        self.assertEqual(self.p.pending[0], "load")
+        self.send("graphene gate 5x")
+        self.p.accept()
+        with patch.object(self.window.image_frame_manager, "get_screenshot") as grab:
+            with patch("flake_searcher.agent_actions.confirm", return_value=False):
+                self.send("move right and check")
+                self.p.accept()
+            self.assertEqual(self.mc.get_x(), 0)
+            with patch("flake_searcher.agent_actions.confirm", return_value=True):
+                self.send("move and check")
+                self.send("right")
+                self.assertEqual(self.p.pending[0], "check_right")
+                self.p.accept()
+                self.wait(self.p.check_timer.isActive)
+                self.p.heard("stop")
+                self.assertFalse(self.p.check_timer.isActive())
+                self.send("move up and check")
+                self.p.accept()
+                self.wait(self.p.check_timer.isActive)
+                self.window.A_Eye_Tab.ratio_spin.setValue(2)
+                self.wait(lambda: not self.p.check_timer.isActive())
+                self.assertIn("Check skipped", self.p.log.toPlainText())
+            grab.assert_not_called()
+
+    def test_smart_row_followups_and_local_folders(self):
+        from pathlib import Path
+        from PyQt5.QtCore import Qt, QUrl
+        from flake_searcher.chip_dialog import ChipDialog
+        from flake_searcher.agent_actions import snapshot
+        self.send("graphene gate 5x")
+        self.p.accept()
+        frame = np.full((120, 240, 3), [214, 145, 179], np.uint8)
+        end = frame.copy()
+        end[:, 160:] = 10
+        with TemporaryDirectory() as folder:
+            def approve(dialog):
+                dialog.folder = folder
+                dialog.show()
+                self.app.processEvents()
+                QTest.mouseClick(dialog.image, Qt.LeftButton)
+                dialog.review.click()
+                dialog.confirm.setChecked(True)
+                self.assertTrue(dialog.start.isEnabled())
+                self.assertEqual(dialog.plan.height, 0)
+                dialog.hide()
+                return 1
+            with patch.object(ChipDialog, "exec_", new=approve), \
+                 patch("flake_searcher.autoscan_tab.SETTLE_S", .12), \
+                 patch.object(self.window.image_frame_manager, "get_screenshot",
+                              side_effect=[frame, frame, frame, end]) as grab, \
+                 patch.object(self.window.A_Eye_Tab.pipeline, "test",
+                              return_value=(None, frame, dict(filtered=50, regions=2))) as detect:
+                self.send("Can you check for the end of the row?")
+                self.assertEqual(self.p.pending[0], "seek_edge")
+                self.p.accept()
+                self.wait(lambda: self.scan.scan_counts["positions"] >= 1)
+                self.send("Any extra flakes?")
+                self.assertIn("2 new candidate regions", self.p.log.toPlainText())
+                self.p.heard("Did you find any extra flakes?")
+                self.assertIn("0 new candidate regions", self.p.log.toPlainText())
+                self.wait(lambda: self.scan.worker is None)
+                self.assertEqual(grab.call_count, 4)
+                self.assertEqual(detect.call_count, 3)
+                self.assertEqual(self.mc.get_y(), 0)
+                self.assertFalse(self.p.stop.isEnabled())
+            self.send("Did you find any flakes for the end of the row, for this row?")
+            self.assertIn("Row 1 · 3 fields sampled. 6 candidate regions", self.p.log.toPlainText())
+            self.send("Did you find additional flakes?")
+            self.assertIn("4 new candidate regions", self.p.log.toPlainText())
+            self.assertIn("<img", self.p.log.toHtml())
+            self.scan.saving_folder_lineEdit.setText("changed")
+            self.send("Show me the folders")
+            log = self.p.log
+            url = next(k for k, v in log.folders.items() if v == Path(folder).resolve())
+            self.assertNotIn(folder, json.dumps(snapshot(self.window)))
+            self.assertNotIn(folder, str(self.p.history))
+            with patch("flake_searcher.chat_results.QDesktopServices.openUrl", return_value=True) as open_dir:
+                log.anchorClicked.emit(QUrl.fromLocalFile(folder))
+                log.anchorClicked.emit(QUrl("https://example.invalid"))
+                open_dir.assert_not_called()
+                log.anchorClicked.emit(QUrl(url))
+                self.assertEqual(Path(open_dir.call_args.args[0].toLocalFile()), Path(folder).resolve())
+                self.p.clear_chat()
+                self.assertFalse(log.images or log.folders)
+                log.anchorClicked.emit(QUrl(url))
+                open_dir.assert_called_once()
+
+    def test_row_counts_are_scoped_and_ignore_failed_inference_duplicates(self):
+        self.scan.scan_counts = dict(candidate_regions=0, state="running", positions=0, total=5,
+                                     detectors=1, candidate_frames=0, errors=0)
+        for i, j, n in ((0, 0, 1), (0, 1, 2), (1, 0, 0)):
+            event = dict(slow_i=i, fast_j=j, total=5, done=i*2+j+1, x=0, y=0, z=0)
+            if not n:
+                self.scan.on_step_done(dict(event, error="inference", done=2))
+            self.scan.on_step_done(dict(event, flake_found=bool(n), regions=n, flake_size=n*10))
+        self.send("Any flakes in this row?")
+        self.assertIn("Row 2 · 1 field", self.p.log.toPlainText())
+        self.assertIn("incomplete", self.p.log.toPlainText())
+        self.send("How many flakes in the previous row?")
+        self.assertIn("Row 1 · 2 fields sampled. 3 candidate regions", self.p.log.toPlainText())
+        self.scan.scan_counts["detectors"] = 0
+        self.send("Did you find any flakes in this row?")
+        self.assertIn("No detector was active", self.p.log.toPlainText())
+
     def test_stop_count_second_third_origin(self):
         self.mc.move_x(13, speed=.1)
         self.send("graphene gate 5x")

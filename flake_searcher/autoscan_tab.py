@@ -166,13 +166,14 @@ class ScanWorker(QThread):
                         continue
 
                     # AI inference — always run if model is loaded (to get flake_size)
+                    display = None
                     tag = ""
                     regions = 0
                     flake_found = False
                     flake_size  = 0
                     if self.pipeline._model is not None:
                         try:
-                            mask, _, stats = self.pipeline.test(
+                            mask, display, stats = self.pipeline.test(
                                 bgr,
                                 ratio=self.ratio,
                                 batch_size=self.batch_size,
@@ -216,7 +217,7 @@ class ScanWorker(QThread):
                         'slow_i': slow_i, 'fast_j': fast_j,
                         'x': x, 'y': y, 'z': z,
                         'flake_found': flake_found, 'flake_size': flake_size,
-                        'regions': int(regions),
+                        'regions': int(regions), 'display': display,
                     })
 
                     if self.route:
@@ -246,6 +247,8 @@ class ScanWorker(QThread):
 
 
 class AutoScan(QWidget):
+    scan_completed = pyqtSignal()
+
     def __init__(self, manual_tab, image_frame_manager, a_eye_tab):
         super().__init__()
         uic.loadUi(str(ui_path("autoscan_tab.ui")), self)
@@ -256,6 +259,9 @@ class AutoScan(QWidget):
         self.worker              = None
         self.scan_number = 0
         self.scan_counts = {}
+        self.scan_folder = None
+        self.row_counts = {}
+        self.latest_frame = self.latest_match = None
         self.candidates = []
         self.scan_start = self.scan_controller = None
         self.setup_modes()
@@ -752,6 +758,9 @@ class AutoScan(QWidget):
         self._scan_error = None
         self.worker = job
         self.scan_controller = mc
+        self.scan_folder = os.path.abspath(save_folder)
+        self.row_counts = {}
+        self.latest_frame = self.latest_match = None
         self.scan_connection = mc.connection_id
         self.scan_start = mc.get_x(), mc.get_y(), mc.get_z()
         self.candidates = []
@@ -811,8 +820,21 @@ class AutoScan(QWidget):
             # A failed inference also emits a normal progress event for this position.
             visited = info["done"] + int("error" in info)
             self.scan_counts["positions"] = visited
+            row = info["slow_i"] + 1
+            counts = self.row_counts.setdefault(row, dict(positions=0, candidate_regions=0,
+                                                           candidate_frames=0, errors=0))
+            counts["positions"] = max(counts["positions"], info["fast_j"] + 1)
+            counts["errors"] += int("error" in info)
+            if info.get("display") is not None:
+                # Reuse the detector's overlay. No extra inference, resizing or disk access on the scan thread.
+                self.latest_frame = (row, info["fast_j"] + 1, info["display"],
+                                     info.get("regions", 0), int(info["flake_size"]))
+                if info.get("flake_found"):
+                    self.latest_match = self.latest_frame
             if info.get("flake_found"):
                 regions = max(1, info.get("regions", 1))
+                counts["candidate_regions"] += regions
+                counts["candidate_frames"] += 1
                 self.scan_counts["candidate_regions"] += regions
                 self.candidates.append((info["x"], info["y"], info["z"], regions))
             self.scan_counts["errors"] += int("error" in info)
@@ -855,3 +877,4 @@ class AutoScan(QWidget):
             state = "Scan stopped." if self.scan_counts["state"] == "stopped" else "Scan finished."
             self._set_scan_status(f"{state} {reason}".strip(), "connected")
             report("[AutoScan] Scan finished.")
+        self.scan_completed.emit()

@@ -1,5 +1,36 @@
 # A supervised search
 
+## Check and move from Agent
+
+Choose a flake detector first, for example by asking “list models”. All of
+these prompts work with the Offline guide and with a connected assistant.
+
+- “Can you check the current window?” Choose **Check view locally**. Agent
+  posts the marked microscope image and region count in chat. Click the
+  picture to enlarge it. “Does it have any flakes?” uses that last check.
+- “Move and check.” Answer “right”, for example. Review the proposed
+  10-step jog and confirm direction and clearance. After the controller
+  acknowledges the move the app waits half a second, then checks the new view.
+  **Stop** also cancels a pending check. Verify that the camera refreshes
+  quickly enough. Stage motion can look reversed in the image.
+- “Check for the end of the row.” Sample bare chip in the preview and
+  review the signed X pitch, travel limit and folder. This starts one X pass
+  from here. “Did you find flakes in this row?” counts just that pass.
+- “Can you do a scan?” opens a regular scan proposal. “A smart scan please”
+  replaces it with a chip-guided proposal. During a scan ask about this row,
+  the previous row or the latest view. The app reuses scan images.
+- “Any extra flakes?” gives the change since your last scan-wide count,
+  or from the start of this scan on the first request. Counts refer to
+  candidate regions. The same flake can appear in overlapping views.
+- “Show folders” or **Actions → Show local folders** gives clickable folders
+  on this computer. Scan replies link to the actual output folder even if
+  the next scan destination has changed. Keep other windows clear of the
+  microscope capture area.
+
+Chat previews stay in memory. The latest 12 can be enlarged. Clear chat
+removes these links and previews. Detector images and folder paths stay
+local unless you separately share an image or type a path into a message.
+
 ## Return to a detection
 
 1. After a scan finishes or stops, ask “How many flakes were found?”

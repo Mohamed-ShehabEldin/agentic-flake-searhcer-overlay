@@ -207,7 +207,7 @@ class Supervisor(QObject):
         self.focus = (key, value)
         return message + " Higher is sharper for the same field, exposure and objective."
 
-    def action(self, action, key, points, current_key, confirm):
+    def action(self, action, key, points, current_key, confirm, *, check_after=False):
         scan = self.host.autoscan_tab
         stage = self.host.manual_tab
         if action == "focus":
@@ -227,9 +227,10 @@ class Supervisor(QObject):
             speed = min(.1, getattr(stage, axis.lower() + "_speed_bx").value())
             if not .008 <= speed <= .1:
                 return "Invalid stage speed. Check Stage."
+            extra = "Then check the captured view locally. " if check_after else ""
             if not confirm(self.panel, "Confirm one jog",
                            f"Move {axis} by {steps:+d} steps at {speed:g} rev/s?\n"
-                           "Check clearance and axis orientation. Image motion can be reversed."):
+                           f"{extra}Check clearance and axis orientation. Image motion can be reversed."):
                 return "Jog cancelled."
             sweep = None
         else:
@@ -249,7 +250,10 @@ class Supervisor(QObject):
             if not plan.exec_() or not plan.run.isEnabled():
                 return "Movement cancelled."
             moves, sweep, speed = plan.moves, plan.sweep, plan.speed.value()
-        return self.start(key, current_key, moves, speed, continuous, sweep)
+        result = self.start(key, current_key, moves, speed, continuous, sweep)
+        if check_after and self.active:
+            self.active.check_after = self.panel.detector_key()
+        return result
 
     def revisit(self, key, number, current_key, spoken):
         from .scan_memory import return_target
@@ -339,6 +343,9 @@ class Supervisor(QObject):
                 self.panel.returns.clear()
         elif job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
             self.remember(state_key(self.host), "travel", tuple(job.executed))
-        self.panel.announce(job.result)
+        if getattr(job, "check_after", None) and job.ok and not job.halt.is_set():
+            self.panel.schedule_check(job, self.capture_area)
+        else:
+            self.panel.announce(job.result)
         self.panel.refresh()
         job.deleteLater()

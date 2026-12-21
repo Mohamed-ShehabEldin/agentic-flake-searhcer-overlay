@@ -1,6 +1,7 @@
 """A conversation is a client of the existing controls. No provider runs in ScanWorker."""
 from collections import deque
 from html import escape
+from pathlib import Path
 import sys
 from time import monotonic
 
@@ -8,10 +9,14 @@ import cv2
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QImage, QPixmap, QTextCursor
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
-                             QMenu, QMessageBox, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
+                             QMenu, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from .a_eye_tab import InferenceWorker
-from .agent import STARTERS, Guide, Reply, describe, local_motion, prompt
+from .chat_results import ResultChat, candidate_count, field_summary
+from .field_dialogue import field_request, row_summary, extra_summary
+from .library import library_root
+from .paths import PROJECT_ROOT
+from .agent import CHECK_JOGS, STARTERS, Guide, Reply, describe, local_motion, prompt
 from .agent_actions import LABELS, apply_action, snapshot, state_key
 from .agent_transport import Transport
 from .agent_voice import Voice
@@ -43,7 +48,14 @@ class AgentTab(ProviderControls, QWidget):
         self.pending = self.request_key = None
         self.image_request = False
         self.travel = Supervisor(self)
-        self.last_scan = None
+        self.awaiting_direction = None
+        self.count_baseline = None
+        self.check_timer = QTimer(self)
+        self.check_timer.setSingleShot(True)
+        self.check_timer.setTimerType(Qt.PreciseTimer)
+        self.check_timer.timeout.connect(self.check_after_move)
+        self.check_context = self.capture_context = None
+        self.chat_generation = 0
         self.last_check = None
         self.next_listen = 0
         self.layout_box = QVBoxLayout(self)
@@ -79,9 +91,8 @@ class AgentTab(ProviderControls, QWidget):
         self.stop.setProperty("stopAction", True)
         self.stop.clicked.connect(self.stop_scan)
         self.row(self.live, self.stop)
-        self.log = QTextBrowser()
+        self.log = ResultChat()
         self.log.setMinimumHeight(24)
-        self.log.setOpenLinks(False)
         self.log.document().setMaximumBlockCount(350)
         self.log.setStyleSheet("QTextBrowser {background:white; border:1px solid #e0e6ee; border-radius:12px; padding:9px; color:#203442}")
         self.layout_box.addWidget(self.log, 1)
@@ -104,6 +115,7 @@ class AgentTab(ProviderControls, QWidget):
         self.quick = QPushButton("Actions")
         menu = QMenu(self.quick)
         menu.addAction("Voice returns for this scan…", self.arm_returns)
+        menu.addAction("Show local folders", self.show_folders)
         menu.addAction("Offline model downloads…", self.downloads)
         if sys.platform == "darwin":
             local = menu.addAction("Require on-device speech")
@@ -142,6 +154,7 @@ class AgentTab(ProviderControls, QWidget):
         self.model.activated.connect(self.clear_chat)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
+        host.autoscan_tab.scan_completed.connect(self.scan_complete)
         self.switch()
 
     def arm_returns(self):
@@ -207,6 +220,7 @@ class AgentTab(ProviderControls, QWidget):
         self.timer.start(400)
 
     def hideEvent(self, event):
+        self.cancel_followup()
         self.returns.clear()
         self.travel.stop()
         self.timer.stop()
@@ -225,13 +239,10 @@ class AgentTab(ProviderControls, QWidget):
             return
         stats = scan.scan_counts
         if stats:
-            text = f"{stats['state'].capitalize()} · {stats['positions']}/{stats['total']}\n"
+            limit = "limit " if stats.get("smart") else ""
+            text = f"{stats['state'].capitalize()} · {stats['positions']} / {limit}{stats['total']}\n"
             text += (f"{stats['candidate_frames']} flagged" if stats['detectors'] else "No detector")
             text += f" · {stats['errors']} errors"
-            if (self.last_scan in ((scan.scan_number, "running"), (scan.scan_number, "stopping"))
-                    and not scan.worker):
-                self.announce(describe(snapshot(self.host)))
-            self.last_scan = (scan.scan_number, stats["state"])
         else:
             text = "Stage ready" if scan._controller_ready() else "Stage offline"
         self.live.setText(text)
@@ -240,6 +251,9 @@ class AgentTab(ProviderControls, QWidget):
 
     def clear_chat(self):
         self.cancel()
+        self.chat_generation += 1
+        self.capture_context = None
+        self.count_baseline = None
         self.last_check = None
         self.travel.memory = self.travel.focus = None
         self.returns.clear()
@@ -390,11 +404,14 @@ class AgentTab(ProviderControls, QWidget):
                 self.accept()
                 return
         if phrase in ("cancel", "cancel that"):
+            self.cancel_followup()
             self.dismiss()
             self.say("Cancelled.")
             return
         if self.transport.job:
-            self.voice_status("Waiting for reply · Listening for stop only")
+            if self.busy_scan_question(text):
+                return
+            self.voice_status("Waiting for reply · Listening for stop or scan updates")
             return
         if self.entry.text():
             self.line("App", "Voice input skipped to keep your draft.")
@@ -413,7 +430,15 @@ class AgentTab(ProviderControls, QWidget):
             self.reset_mic()
         self.entry.setPlaceholderText("Waiting…" if value else "Ask or dictate…")
 
+    def cancel_followup(self):
+        self.awaiting_direction = None
+        self.check_timer.stop()
+        self.check_context = None
+        if self.travel.active:
+            self.travel.active.check_after = None
+
     def cancel(self):
+        self.cancel_followup()
         self.hands_free.setChecked(False)
         self.transport.cancel()
         self.voice.stop()
@@ -436,6 +461,8 @@ class AgentTab(ProviderControls, QWidget):
         self.apply.hide()
 
     def stop_scan(self):
+        pending_check = self.check_timer.isActive()
+        self.cancel_followup()
         # Dispatch stop locally before dealing with any in-flight request.
         if self.travel.active:
             self.travel.stop()
@@ -443,12 +470,22 @@ class AgentTab(ProviderControls, QWidget):
             self.line("App", "Stop requested. An in-flight motor command can still finish.")
             return
         if not self.host.autoscan_tab.worker:
-            self.line("App", "There is no active scan.")
+            self.line("App", "Pending check cancelled." if pending_check else "There is no active scan.")
             return
         self.host.autoscan_tab.stop_scan()
         self.dismiss()
         self.line("App", "Stop requested. An in-flight motor command can still finish.")
         self.refresh()
+
+    def busy_scan_question(self, text):
+        if not self.host.autoscan_tab.worker:
+            return False
+        request = field_request(text) or navigation(text, True)
+        if request and request.action in ("row_status", "previous_row", "new_hits", "status", "view_status"):
+            self.line("You", text)
+            self.report_scan(request.action)
+            return True
+        return False
 
     def shortcut(self, action):
         self.request_key = state_key(self.host)
@@ -465,6 +502,9 @@ class AgentTab(ProviderControls, QWidget):
             self.cancel()
             return
         if self.transport.job:
+            if self.busy_scan_question(text):
+                self.entry.clear()
+                return
             self.cancel()
             self.line("App", "Cancelled.")
             return
@@ -493,6 +533,12 @@ class AgentTab(ProviderControls, QWidget):
                 self.say("That was the first candidate.")
             else:
                 self.receive(Reply("Review the next field.", "visit", number=n))
+            return
+        direction, self.awaiting_direction = self.awaiting_direction, None
+        waiting = direction and direction[0] == self.request_key and monotonic() < direction[1]
+        request = field_request(text, waiting)
+        if request:
+            self.receive(request)
             return
         local = ("status", "scan status", "how many", "slow down", "slower")
         motion = local_motion(text)
@@ -525,7 +571,7 @@ class AgentTab(ProviderControls, QWidget):
             details.append("Verify USB, port and firmware before moving.")
         if scan and scan["errors"]:
             details.append("Check capture permissions and the detector with a saved photo.")
-        if self.last_check and self.last_check[0] == state_key(self.host):
+        if self.last_check and self.last_check[0] == self.view_key():
             result = self.last_check[1]
             details.append(f"Last test: {result['points']} matching points at {result['spacing_px']} px. "
                            "Say missed flake to compare finer sampling.")
@@ -537,7 +583,7 @@ class AgentTab(ProviderControls, QWidget):
     def ask(self, image=None):
         self.image_request = image is not None
         data = snapshot(self.host)
-        if self.last_check and self.last_check[0] == state_key(self.host):
+        if self.last_check and self.last_check[0] == self.view_key():
             data["local_detector_test"] = self.last_check[1]
         query = prompt(self.history, data)
         self.busy(True)
@@ -562,7 +608,41 @@ class AgentTab(ProviderControls, QWidget):
         self.dismiss()
         action = "none" if self.image_request else reply.action
         self.image_request = False
-        text = describe(snapshot(self.host)) if action == "status" else reply.text
+        scan = self.host.autoscan_tab
+        text = reply.text
+        if action == "folders":
+            self.show_folders()
+            return
+        if action == "ask_direction":
+            self.awaiting_direction = (self.request_key, monotonic()+60)
+            text = "Which way should I move before checking? Left, right, up or down?"
+        if action == "view_status" and not scan.worker:
+            if self.capture_context or self.check_timer.isActive() or self.travel.active:
+                text = "Still waiting for the new view."
+            elif self.last_check and self.last_check[0] == self.view_key():
+                summary = self.last_check[1]
+                text = "Last check. " + field_summary(summary.get("finer_regions", summary["regions"]),
+                                                      summary.get("finer_points", summary["points"]))
+            elif scan.scan_counts and (not self.last_check or self.last_check[1]["scan"] != scan.scan_number):
+                action = "status"
+            elif self.last_check:
+                text = "The view, stage or detector changed. Check the current view again?"
+                action = "inspect"
+            else:
+                text, action = "Check this view with the local detector?", "inspect"
+        if scan.worker and action in ("inspect", "view_status"):
+            self.report_scan("view_status")
+            return
+        if action in ("new_hits", "row_status", "previous_row", "status"):
+            self.report_scan(action)
+            return
+        needs_detector = action in CHECK_JOGS or action == "inspect"
+        if needs_detector and not scan.worker and self.host.A_Eye_Tab.pipeline._model is None:
+            text, action = "Choose a flake detector first. You can also ask me to list models.", "load"
+        if action in CHECK_JOGS:
+            text = f"Move {CHECK_JOGS[action]} by 10 motor steps and check the settled view locally?"
+        if action == "inspect" and self.check_timer.isActive():
+            text, action = "Waiting for the stage to settle before checking.", "none"
         if action in ("repeat", "continue", "reverse"):
             last, moves = self.travel.last(self.request_key)
             if action == "repeat" and last == "slower":
@@ -623,7 +703,9 @@ class AgentTab(ProviderControls, QWidget):
             result = apply_action(self, *proposal[:2], proposal[3], proposal[4], spoken)
         except Exception:
             result = "Action failed. Check the app state before trying again."
-        if resume and self.isVisible() and (self.travel.active or proposal[0] in ("focus", "slower", "scan", "visit", "origin", "smart_edge", "smart_base", "seek_edge", "seek_base")):
+        resume_actions = ("focus", "slower", "scan", "visit", "origin", "smart_edge", "smart_base",
+                          "seek_edge", "seek_base", "inspect", "diagnose", "load", "second")
+        if resume and self.isVisible() and (self.travel.active or proposal[0] in resume_actions):
             self.hands_free.blockSignals(True)
             self.hands_free.setChecked(True)
             self.hands_free.blockSignals(False)
@@ -631,6 +713,14 @@ class AgentTab(ProviderControls, QWidget):
             self.reset_mic()
         if result:
             self.say(result)
+        if proposal[0] in STARTERS or proposal[0] in ("load", "second"):
+            pipeline = self.host.A_Eye_Tab.pipeline
+            path = pipeline.second_path if proposal[0] == "second" else pipeline.active_path
+            if path:
+                self.log.folder(Path(path).parent, "Active detector folder")
+        elif proposal[0] in ("colour", "neural", "review"):
+            self.log.folder(library_root(), "Training reviews")
+            self.log.folder(library_root() / "models", "Trained detectors")
         if self.travel.active:
             if spoken and self.speak.isChecked():
                 self.voice.speak("Moving.")
@@ -643,11 +733,12 @@ class AgentTab(ProviderControls, QWidget):
             if find.pipeline._model is None:
                 return "Choose a model first."
             previous = find.worker
-            find.check_current_window()
+            self.last_check = None
+            self.capture_context = self.view_key()
+            find.check_current_window(done=self.inspected, failed=self.inspection_failed)
             if find.worker is previous:
+                self.capture_context = None
                 return "Capture failed. Check screen permissions."
-            find.worker.done.connect(self.inspected)
-            find.worker.error.connect(self.inspection_failed)
             return "Checking locally…"
         if self.provider.currentIndex() == OFFLINE:
             return "Select a vision-capable model, or choose Check view locally."
@@ -674,7 +765,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def recheck(self):
         find = self.host.A_Eye_Tab
-        if not self.last_check or self.last_check[0] != state_key(self.host):
+        if not self.last_check or self.last_check[0] != self.view_key():
             return "Check the current window locally with your model first."
         _, summary, source = self.last_check
         spacing = max(1, summary["spacing_px"] // 2)
@@ -686,6 +777,7 @@ class AgentTab(ProviderControls, QWidget):
         find.worker = InferenceWorker(find.pipeline, source, spacing, batch, radius)
         find._set_busy(True)
         find.worker.done.connect(find._show_result)
+        self.capture_context = self.view_key()
         find.worker.done.connect(self.compared)
         find.worker.error.connect(find._on_inference_error)
         find.worker.error.connect(self.inspection_failed)
@@ -693,41 +785,136 @@ class AgentTab(ProviderControls, QWidget):
         return "Rechecking the same pixels locally…"
 
     def compared(self, mask, image, stats):
-        if not self.last_check:
+        if not self.valid_result() or not self.last_check:
             return
         summary = self.last_check[1]
         spacing = max(1, summary["spacing_px"] // 2)
         summary["finer_spacing_px"] = spacing
         summary["finer_points"] = int(stats["filtered"])
+        summary["finer_regions"] = candidate_count(mask, stats)
         message = (f"Same frame. At {summary['spacing_px']} px spacing, {summary['points']} matching points. "
                    f"At {spacing} px, {summary['finer_points']} points. ")
         if not summary["points"] and summary["finer_points"]:
-            message += "Finer sampling found candidates. Check the marked region in Find."
+            message += "Finer sampling found candidates in the preview."
         elif not summary["finer_points"]:
             message += "Check objective, illumination and substrate colour, then review this example for training."
         else:
             message += "Point counts depend on grid spacing. Compare locations, not totals."
-        self.say(message + " Scan settings unchanged.")
+        self.announce(message + " Scan settings unchanged.")
+        self.log.picture(image, "Finer grid")
+
+    def detector_key(self):
+        find = self.host.A_Eye_Tab
+        return (id(find.pipeline._model), id(find.pipeline.second_model), find._get_params(),
+                self.chat_generation)
+
+    def view_key(self):
+        return (state_key(self.host), self.travel.view_key(), self.detector_key())
+
+    def schedule_check(self, job, area):
+        scan = self.host.autoscan_tab
+        if (not self.isVisible() or job.mc is not scan.mc() or not scan._controller_ready()
+                or job.mc.revision != job.revision or area != self.travel.view_key()
+                or job.check_after != self.detector_key()):
+            self.announce("Move acknowledged. View, stage or detector changed. Check skipped.")
+            return
+        self.check_context = self.view_key()
+        self.check_timer.start(500)
+        self.line("App", "Move acknowledged. Waiting for the camera to settle…")
+
+    def check_after_move(self):
+        context, self.check_context = self.check_context, None
+        scan = self.host.autoscan_tab
+        if (not self.isVisible() or self.host.isMinimized() or not scan._controller_ready()
+                or context != self.view_key() or self.travel.active):
+            self.announce("View or stage changed. Check skipped.")
+            return
+        result = apply_action(self, "inspect", context[0])
+        if result:
+            self.line("App", result)
+
+    def valid_result(self):
+        expected, self.capture_context = self.capture_context, None
+        if expected is None:
+            return False
+        if expected != self.view_key():
+            self.last_check = None
+            self.say("The view or detector changed during the check. Please check again.")
+            return False
+        return True
 
     def inspected(self, mask, image, stats):
+        if not self.valid_result():
+            return
         worker = self.sender()
-        if worker and hasattr(worker, "ratio"):
-            self.last_check = (state_key(self.host),
-                               {"spacing_px": worker.ratio, "points": int(stats["filtered"])},
-                               worker.image)
-        self.say(f"{stats['filtered']} matching sample points. Review the overlay in Find.")
-        pix = self.host.A_Eye_Tab._last_pixmap
-        if pix and self.isVisible():
-            box = QMessageBox(self)
-            box.setWindowTitle("Local detector result")
-            box.setIconPixmap(pix.scaled(540, 420, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            box.exec_()
+        n = candidate_count(mask, stats)
+        summary = dict(spacing_px=worker.ratio, points=int(stats["filtered"]), regions=n,
+                       scan=self.host.autoscan_tab.scan_number)
+        self.last_check = (self.view_key(), summary, worker.image)
+        message = field_summary(n, summary["points"])
+        if "per_model" in stats:
+            message += " Green is A, magenta is B, yellow is both."
+        self.announce(message)
+        self.log.picture(image, "Local detector")
 
     def inspection_failed(self, message):
-        self.last_check = None
-        self.say("Detector check failed. See Find for details.")
+        if self.valid_result():
+            self.last_check = None
+            self.say("Detector check failed. Check the model and capture size.")
+
+    def scan_complete(self):
+        if self.isVisible():
+            self.refresh()
+            self.report_scan("status", finished=True)
+
+    def report_scan(self, action, finished=False):
+        scan = self.host.autoscan_tab
+        counts = scan.scan_counts
+        preview = scan.latest_match or scan.latest_frame
+        if action == "view_status":
+            preview = scan.latest_frame
+            if preview:
+                r, field, _, regions, points = preview
+                text = f"Last checked field in row {r}, field {field}. " + field_summary(regions, points)
+            else:
+                text = ("Waiting for the first detector result." if counts["detectors"]
+                        else "No detector is active for this scan.")
+        elif action in ("row_status", "previous_row"):
+            text, row = row_summary(scan, action == "previous_row")
+            if preview and preview[0] != row:
+                preview = scan.latest_frame if scan.latest_frame and scan.latest_frame[0] == row else None
+        elif action == "new_hits":
+            text = extra_summary(scan, self.count_baseline)
+            if self.count_baseline == (scan.scan_number, counts.get("candidate_regions", 0)):
+                preview = scan.latest_frame
+        else:
+            text = describe(snapshot(self.host))
+        if counts and not finished and action in ("status", "new_hits"):
+            self.count_baseline = (scan.scan_number, counts.get("candidate_regions", 0))
+        if not finished:
+            self.history.append({"assistant": text})
+        self.announce(text)
+        if preview and counts.get("detectors"):
+            r, field, image, regions, _ = preview
+            caption = "Latest match" if regions else "Last field"
+            self.log.picture(image, f"{caption} · row {r}, field {field}")
+        self.log.folder(scan.scan_folder, "Open scan folder")
+
+    def show_folders(self):
+        self.say("Here are the available local folders.")
+        self.log.folder(self.host.autoscan_tab.scan_folder, "Scan results")
+        find = self.host.A_Eye_Tab.pipeline
+        folders = {PROJECT_ROOT: "Project", PROJECT_ROOT / "models": "Bundled detectors",
+                   library_root(): "Training reviews", library_root() / "models": "Trained detectors"}
+        for path in (find.active_path, find.second_path):
+            if path:
+                folders.setdefault(Path(path).parent, "Loaded detector folder")
+        for path, name in folders.items():
+            self.log.folder(path, name)
 
     def shutdown(self):
+        self.cancel_followup()
+        self.capture_context = None
         self.returns.clear()
         self.travel.stop()
         self.timer.stop()

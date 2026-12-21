@@ -27,6 +27,8 @@ optional edge and full-frame modes, and how to compare colour detectors.
 For [returning to scan results, stop phrases, offline downloads and training help](docs/AGENT_GUIDE.md),
 open **Agent → Offline models** for local chat setup or **Actions** for shortcuts.
 Hover over the microphone or waveform to see what each does.
+[Check a view, move and check, or ask about a row](docs/AGENT_GUIDE.md#check-and-move-from-agent)
+to see marked images and local folder links directly in Agent.
 
 ## Try Agent
 

@@ -16,7 +16,11 @@ STARTERS = {
     for objective in (5, 100)
 }
 JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
-ACTIONS = (*JOGS, "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base", "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan", "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
+CHECK_JOGS = {"check_" + direction: direction for direction in JOGS}
+ACTIONS = (*JOGS, *CHECK_JOGS, "ask_direction", "row_status", "previous_row", "view_status", "new_hits", "folders",
+           "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base",
+           "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan",
+           "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["reply", "action", "points", "number"],
     "properties": {"number": {"type": "integer"}, "points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
@@ -29,7 +33,11 @@ Local starter detectors sample colour or contrast at grid centres, then filter c
 regions by size. Code paths include local_detector.py, dual_detector.py and pipeline.py.
 Use inspect for local detector checks of the microscope view, vision for requesting an image
 for visual advice. For an attached image, answer only, action none. Use left/right/up/down
-for a small jog of 10 motor steps only. Use scan for opening scan setup, connect for a stage
+for a small jog of 10 motor steps only. For a jog followed by a local detector check,
+use check_left, check_right, check_up or check_down. If unspecified use ask_direction.
+Use row_status for detections on this scan row, previous_row for the preceding row,
+new_hits for additional detections, view_status for the last image and folders for
+links to local folders. Use seek_edge to propose a single pass to the row end. Use scan for opening scan setup, connect for a stage
 connection, load or second for a local model picker. Never run commands.
 Answer briefly in the user's language. Return exactly one JSON object with reply (text)
 and action (one allowed ID), plus points (empty array unless action=path) and number

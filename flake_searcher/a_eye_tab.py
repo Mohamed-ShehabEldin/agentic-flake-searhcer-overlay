@@ -276,7 +276,7 @@ class A_Eye_Tab(QWidget):
             self.radius_spin.value(),
         )
 
-    def _run_inference(self, image):
+    def _run_inference(self, image, *, done=None, failed=None):
         if self.pipeline._model is None:
             self._set_status("Choose a detector model first.", "warning")
             report("[A-Eye] Please load a model first.")
@@ -287,6 +287,10 @@ class A_Eye_Tab(QWidget):
         self._set_status("Running inference…", "busy")
         self.worker.done.connect(self._show_result)
         self.worker.error.connect(self._on_inference_error)
+        if done:
+            self.worker.done.connect(done)
+        if failed:
+            self.worker.error.connect(failed)
         self.worker.start()
 
     def check_image(self):
@@ -315,11 +319,11 @@ class A_Eye_Tab(QWidget):
         self.worker.error.connect(self._on_folder_error)
         self.worker.start()
 
-    def check_current_window(self):
+    def check_current_window(self, *, done=None, failed=None):
         try:
             rgb = self.image_frame_manager.get_screenshot()
             bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-            self._run_inference(bgr)
+            self._run_inference(bgr, done=done, failed=failed)
         except Exception as e:
             self._set_status(f"Microscope capture failed — {e}", "error")
             report(f"[A-Eye] Screenshot failed: {e}")
