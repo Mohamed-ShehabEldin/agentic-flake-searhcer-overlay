@@ -156,8 +156,10 @@ class AgentTab(QWidget):
         provider = self.provider.currentIndex()
         self.account.setVisible(provider != OFFLINE)
         self.model.setVisible(provider == OLLAMA)
-        self.account.setText("Reload" if provider == OLLAMA else
-                             ("Sign in" if codex_program() else "Get CLI"))
+        if provider == CHATGPT:
+            self.account.setText("Sign in" if codex_program() else "Get CLI")
+        elif provider == OLLAMA:
+            self.account.setText("Reload")
         self.clear_chat()
         if provider == OLLAMA:
             self.account_action()
@@ -174,6 +176,8 @@ class AgentTab(QWidget):
                 "Sign out here and in the browser before leaving a shared PC.",
                 "Ollama receives messages and scan summaries on this PC. Choose a local model."][self.provider.currentIndex()]
         self.line("Guide", text + " Images require separate approval. Use Actions for shortcuts.")
+        if sys.platform == "win32":
+            self.line("Voice", "Hands-free sends each recognized phrase. Say “stop listening” to end.")
 
     def line(self, who, text):
         color = "#95531b" if who == "You" else "#096584"
@@ -271,6 +275,9 @@ class AgentTab(QWidget):
             return
         if self.transport.job:
             return
+        if self.entry.text():
+            self.line("App", "Voice input skipped to keep your draft.")
+            return
         self.entry.setText(text)
         self.send()
 
@@ -359,9 +366,8 @@ class AgentTab(QWidget):
         self.request_key = state_key(self.host)
         data = snapshot(self.host)
         self.history.append({"user": text})
-        if text.lower().strip(".!?") in ("status", "scan status", "how many", "slow down", "slower"):
-            self.receive(self.guide.respond(text, data))
-        elif self.provider.currentIndex() == OFFLINE:
+        local = ("status", "scan status", "how many", "slow down", "slower")
+        if self.provider.currentIndex() == OFFLINE or text.lower().strip(".!?") in local:
             self.receive(self.guide.respond(text, data))
         else:
             self.ask()
@@ -397,6 +403,9 @@ class AgentTab(QWidget):
             return
         if self.request_key != state_key(self.host):
             self.line("App", "The scan or stage changed. Ask again.")
+            return
+        if self.host.autoscan_tab.worker and action not in ("slower", "stop"):
+            self.line("App", "Finish the scan first. The current detector stays fixed.")
             return
         self.pending = (action, self.request_key, monotonic() + 60)
         self.apply.setText(LABELS[action])
@@ -519,3 +528,5 @@ class AgentTab(QWidget):
         self.hands_free.setChecked(False)
         self.voice.stop()
         self.transport.close()
+        self.last_check = None
+        self.history.clear()

@@ -128,7 +128,7 @@ class ScanPlan(QDialog):
 
     def update_travel(self):
         nx, dx, _, ny, dy, _ = [c.value() for _, c in self.fields]
-        self.travel.setText(f"{nx*ny} positions · From start to X +{(nx-1)*dx}, Y +{(ny-1)*dy} steps")
+        self.travel.setText(f"{nx*ny} positions · Planned travel from start X 0…+{(nx-1)*dx}, Y 0…+{(ny-1)*dy} steps")
 
     def run_scan(self):
         if not self.destination:

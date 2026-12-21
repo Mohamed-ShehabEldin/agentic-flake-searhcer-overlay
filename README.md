@@ -70,11 +70,15 @@ be transcribed. Never rely on voice for an emergency stop.
 | “Scan status”, “slow down” | Get counts, or approve a 20% reduction on both axes for future moves of this scan. |
 | “Train a model”, “train a neural network”, “resume review” | Open guided training. You choose the photos, verify labels, save and activate models. |
 
-**Connect** ranks likely USB serial adapters first. Opening a port can reset
+**Connect** lists likely Arduino and ESP boards first, then common USB
+adapters such as CP210x, CH340 and FTDI. Enumeration opens no ports.
+A board name alone cannot establish that this device controls the stage. Opening a port can reset
 a board. Only select the stage port. The check waits up to four seconds for
 the supplied firmware greeting and sends no commands. Boards that do not
 greet on open may need manual setup in Stage. Software zero is relative to
-connection. Verify actual position and travel in the lab.
+connection. Verify actual position and travel in the lab. The supplied
+sketch targets the Arduino Nano. An ESP requires its own compatible stage
+firmware, serial settings and wiring. Keep the Nano sketch off ESP boards.
 
 **Stop scan** works locally even while the AI is busy. The software reports
 candidate frames. It cannot verify flake quality, diagnose a motor from its

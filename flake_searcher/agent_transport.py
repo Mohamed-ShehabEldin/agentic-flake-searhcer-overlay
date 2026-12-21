@@ -96,6 +96,9 @@ class Transport(QObject):
     def codex(self, command, text=None, image=None):
         program = codex_program()
         if not program:
+            if command == "logout":
+                self.clear_session()
+                self.connected.emit(False)
             self.error.emit("Install the official Codex CLI first, then reopen the app.")
             return
         if command == "login":

@@ -27,6 +27,11 @@ def main():
     print("Loaded 8 colour models and 6 neural networks.", flush=True)
     app = QApplication([])
     assert app.platformName() == "windows"
+    try:
+        from PyQt5.QtTextToSpeech import QTextToSpeech
+        print("Speech engines available", QTextToSpeech.availableEngines(), flush=True)
+    except ImportError:
+        print("Speech module unavailable. Text chat is still supported.", flush=True)
     window = MainWindow()
     try:
         assert window.tab_widget.count() == 5

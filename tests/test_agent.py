@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,7 +16,7 @@ from PyQt5.QtWidgets import QApplication
 
 from flake_searcher.agent import Guide, Reply, STARTERS, parse_reply, starter_path
 from flake_searcher.agent_actions import ScanPlan, snapshot
-from flake_searcher.agent_port import BANNER, verified_controller
+from flake_searcher.agent_port import BANNER, ports, verified_controller
 from flake_searcher.agent_transport import private_environment
 from flake_searcher.autoscan_tab import ScanWorker
 from flake_searcher.main_window import MainWindow
@@ -48,10 +49,19 @@ class PolicyTests(unittest.TestCase):
             starter_path("../other")
         self.assertEqual(parse_reply('{"reply":"hello","action":"none"}'), Reply("hello"))
 
-    def test_port_verification_reads_once_and_never_writes(self):
+    def test_arduino_esp_and_common_bridges_rank_ahead_of_unrelated_ports(self):
+        devices = [SimpleNamespace(device=f"COM{i}", description=desc) for i, desc in enumerate(
+            ["Other device", "CH340", "CP210x", "Arduino Nano", "ESP32-S3"])]
+        with patch("flake_searcher.agent_port.list_ports.comports", return_value=devices), \
+                patch("flake_searcher.agent_port.serial.Serial") as opened:
+            self.assertEqual(list(ports().values()), ["COM3", "COM4", "COM1", "COM2", "COM0"])
+            opened.assert_not_called()
+
+    def test_port_verification_accepts_boot_messages_and_never_writes(self):
         self.assertIn(BANNER, (FIRMWARE_ROOT / "stage_controller.ino").read_bytes())
         for greeting in (BANNER, b"other serial device", b""):
-            device = FakeSerial([greeting + b"\r\n"])
+            device = FakeSerial([b"ESP-ROM boot\r\n", greeting + b"\r\n"])
+            device.read_until = lambda marker, size: device.readline()
             mc = verified_controller("test", lambda *a, **k: device)
             self.assertEqual(mc.is_connected(), greeting == BANNER)
             self.assertEqual(device.is_open, greeting == BANNER)

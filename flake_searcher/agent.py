@@ -96,6 +96,11 @@ class Guide:
 
     def respond(self, message, snapshot):
         text = message.lower().strip(" .?!").replace("×", "x")
+        text = re.sub(r"\b(one hundred|hundred)\s*(times|x)?\b", "100x ", text)
+        text = re.sub(r"\bfive\s*(times|x)?\b", "5x ", text)
+        text = re.sub(r"\bh[ -]?b[ -]?n\b", "hbn", text)
+        if re.search(r"\b(arduino|esp32|esp8266|esp)\b", text):
+            return Reply("Check the selected board for the stage firmware greeting?", "connect")
         if re.search(r"missed|miss a flake|didn.t detect|not detected|false negative|debug", text):
             return Reply("Try a finer grid on the same view without changing your settings?", "diagnose")
         if re.search(r"\b(find|check|test|detect) (the |a )?(ports?|motors?|controller)\b", text) or re.fullmatch(r"(please )?(connect|connect (the )?(stage|motors?))", text):
