@@ -21,7 +21,9 @@ MIN_CAPTURE_FRAME_SIZE = QSize(46, 46)
 PANEL_MIN_WIDTH = 300
 PANEL_PREFERRED_WIDTH = 360
 PANEL_MAX_WIDTH = 360
-PANEL_MIN_HEIGHT = 300
+# Keep chat, the action review and Stop legible even with a tiny overlay.
+# The microscope frame retains its requested dimensions independently.
+PANEL_MIN_HEIGHT = 580
 
 
 class PanelTabs(QTabBar):
@@ -74,6 +76,7 @@ class MainWindow(QMainWindow):
         self.ai_tab.use_model.connect(self.use_model)
         self.tab_widget.currentChanged.connect(self.refresh_library)
         self.set_expert(False)
+        self.tab_widget.setCurrentWidget(self.agent)
 
         self._normal_geometry = QRect()
         self._normal_capture_size = QSize(INITIAL_CAPTURE_FRAME_SIZE)

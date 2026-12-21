@@ -1,5 +1,10 @@
 # A supervised search
 
+Agent opens first in beginner mode. Choose **List models**, **Check view** or
+**Start scan**, or type a question. The status shows whether the stage axes
+have been checked. Choose **Check axes** before the first movement. Once you
+find a corner, the travel preview rejects a pitch that points out of the chip.
+
 ## Check and move from Agent
 
 Choose a flake detector first, for example by asking “list models”. All of
@@ -161,9 +166,9 @@ already in progress may finish after Stop.
    new travel limits before starting. After a trial, return to the scan
    start and check the corner again before the full scan.
 
-Mapping applies to Agent directional jogs, edge and corner searches, and the smart
-plan and its trial in Agent. Manual Stage, fixed grids, paths and the
-standalone Scan tab keep their original motor coordinates. Use the
+Mapping applies to Agent directional jogs, edge and corner searches, fixed grids,
+trials and smart plans. Manual Stage, custom paths and the standalone Scan
+tab keep their original motor coordinates. Use the
 Agent plan when scanning with a swapped or reversed motor pair.
 
 ### Enhanced smart scan

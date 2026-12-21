@@ -262,6 +262,66 @@ class SetupTests(unittest.TestCase):
         self.assertIsNone(self.scan.worker)
         self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
 
+    def test_menu_chat_and_regular_grid_use_same_calibrated_plan(self):
+        self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("down", "left")
+        self.p.axes.anchor = self.p.axes.location(), "bottom right"
+        self.send("start a vertical scan for photos only")
+        self.send("x 7 and y 12")
+        self.p.shortcut("smart_edge")
+        d = self.p.scan_chat.draft
+        self.assertTrue(d.smart and d.vertical and d.photos_only)
+        self.assertEqual((d.step_x, d.step_y, d.boundary), (-7, 12, "edge"))
+        self.assertEqual(self.p.scan_chat.public_state()["coordinates"], "view")
+        self.p.shortcut("scan")
+        self.assertFalse(self.p.scan_chat.draft.smart)
+        self.assertIn("up first, step left", self.p.axes.direction())
+        fields = []
+        def camera(*args):
+            fields.append((self.mc.get_x(), self.mc.get_y()))
+            return field()
+        with patch.object(self.window.image_frame_manager, "get_screenshot", side_effect=camera):
+            self.p.apply.click()
+            self.wait()
+        self.assertEqual(fields, [(0, 0), (-12, 0), (-12, 7), (0, 7)])
+
+    def test_mapped_jog_label_and_changes_invalidate_approval(self):
+        self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("down", "left")
+        self.send("move right")
+        self.assertIn("Y -10", self.p.apply.text())
+        self.p.axes.mapping = Axes("right", "up")
+        with patch("flake_searcher.agent_actions.confirm") as confirm:
+            self.p.apply.click()
+            confirm.assert_not_called()
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
+        self.send("move left")
+        self.p.stop_scan()
+        self.assertIsNone(self.p.pending)
+        self.assertIsNone(self.p.request_key)
+
+    def test_smart_review_blocks_outward_travel_from_any_corner(self):
+        for start in CORNERS:
+            dialog = ChipDialog(self.p, field(), "folder", axes=Axes("left", "down"), start_corner=start)
+            dialog.show()
+            self.app.processEvents()
+            dx, dy = (-7 if "right" in start else 7), (12 if "bottom" in start else -12)
+            dialog.dx.setValue(dx)
+            dialog.dy.setValue(dy)
+            QTest.mouseClick(dialog.image, Qt.LeftButton)
+            dialog.review.click()
+            for vertical in (False, True):
+                dialog.vertical.setChecked(vertical)
+                for box, pitch in ((dialog.dx, dx), (dialog.dy, dy)):
+                    dialog.confirm.setChecked(True)
+                    self.assertTrue(dialog.start.isEnabled())
+                    box.setValue(-pitch)
+                    dialog.confirm.setChecked(True)
+                    self.assertIsNone(dialog.plan)
+                    self.assertFalse(dialog.start.isEnabled())
+                    box.setValue(pitch)
+                    self.assertFalse(dialog.start.isEnabled())
+            dialog.reject()
+            dialog.deleteLater()
+
     def test_vertical_fixed_grid_preserves_field_counts(self):
         self.send("start a regular vertical scan for photos only")
         self.send("3 by 2")

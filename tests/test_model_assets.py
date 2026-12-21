@@ -36,8 +36,36 @@ class ModelAssetTests(unittest.TestCase):
 
         for path in sorted(MODELS_ROOT.glob("*.h5")):
             with self.subTest(model=path.name):
-                model = keras.models.load_model(str(path), compile=False)
-                self.assertIsNotNone(model)
+                from flake_searcher.pipeline import AutoScanPipeline
+                pipe = AutoScanPipeline()
+                pipe.load_model_from_path(path)
+                self.assertIsNotNone(pipe._model)
+
+    def test_incompatible_weights_and_image_network_keep_selected_models(self):
+        try:
+            import h5py
+            from tensorflow import keras
+        except ImportError:
+            self.skipTest("TensorFlow required")
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from flake_searcher.pipeline import AutoScanPipeline
+
+        pipe = AutoScanPipeline()
+        pipe.load_model_from_path(MODELS_ROOT / "TIT_10x.h5")
+        before = pipe._model, pipe.active_path
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "weights.h5"
+            with h5py.File(path, "w") as f:
+                f.create_dataset("weights", data=[1., 2.])
+            with self.assertRaisesRegex(ValueError, "weights only"):
+                pipe.load_model_from_path(path)
+            image = keras.Sequential([keras.Input((16, 16, 3)), keras.layers.Flatten(), keras.layers.Dense(2)])
+            image.save(str(path))
+            with self.assertRaisesRegex(ValueError, "six colour"):
+                pipe.load_model_from_path(path, second=True)
+        self.assertEqual(before, (pipe._model, pipe.active_path))
+        self.assertIsNone(pipe.second_model)
 
 
 if __name__ == "__main__":

@@ -146,9 +146,25 @@ class AutoScanPipeline:
 
             model = LocalDetector.load(model_path)
         elif model_path.suffix.lower() == ".h5":
+            import h5py
+            import numpy as np
+
+            # A weights-only file (e.g. Flinder) cannot be used by the grid detector.
+            # This is a compatibility check. Only load models from trusted sources.
+            with h5py.File(model_path, "r") as archive:
+                if "model_config" not in archive.attrs:
+                    raise ValueError("This .h5 contains weights only. Choose a complete Flake Searcher "
+                                     "network or a .flake.json colour detector.")
             from tensorflow import keras
 
             model = keras.models.load_model(str(model_path), compile=False)
+            if (model.input_shape != (None, 6) or model.output_shape != (None, 3)
+                    or len(model.inputs) != 1 or len(model.outputs) != 1):
+                raise ValueError("Expected six colour inputs and three class scores. "
+                                 "Image classifiers require a different detector.")
+            scores = np.asarray(model(np.full((2, 6), .5, np.float32), training=False))
+            if scores.shape != (2, 3) or not np.isfinite(scores).all():
+                raise ValueError("The network failed the two-point prediction check.")
         else:
             raise ValueError("Choose a .flake.json or .h5 model.")
         if other is not None:

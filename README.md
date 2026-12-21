@@ -8,6 +8,9 @@ Stage, Find, Scan and Train still run without an AI service.
 > speed and clearances on your instrument before motion. Keep the physical
 > disconnect accessible. **Stop scan** lets a command already in progress finish.
 
+[Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
+ · [AI developer handoff](AGENTS.md)
+
 ## Open the preview
 
 1. Install [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install)
@@ -42,6 +45,10 @@ starts with this build and survives restarting the app. Ask “What time is
 it now?” for the lab computer’s clock.
 
 ## Before your first motor scan
+
+The app opens on **Agent** with Expert off. Choose **List models**, **Check
+view** or **Start scan**. **Check view** always uses the local detector.
+The standalone Scan tab uses raw motor axes. Use Agent for calibrated directions.
 
 In **Agent**, say **“Check motor directions”**. Review each five-step probe
 separately. Report which side shows **new material**, then say “save directions”.

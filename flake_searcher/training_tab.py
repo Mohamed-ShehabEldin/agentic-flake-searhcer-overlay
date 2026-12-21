@@ -93,8 +93,8 @@ class TrainingAiTab(QWidget):
         self.review_note.setText(
             "Confirm the flake, then a background patch. The network learns the difference."
             if self.neural else
-            ("Match the colours of flakes you mark. Use photos at one magnification.",
-             "Match each flake’s colour difference from the image border.",
+            ("Start here for consistent lighting. Confirm flakes at one magnification, then compare methods.",
+             "Try when brightness varies. Use photos with bare substrate around the edges.",
              "Match colour contrast, then filter regions by area and shape. Use one magnification."
              )[self.colour_method.currentIndex()])
         for control in (self.workspace_group, self.samples_group, self.data_settings_group,

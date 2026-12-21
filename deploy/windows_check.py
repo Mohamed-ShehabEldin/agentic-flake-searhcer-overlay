@@ -53,6 +53,8 @@ def main():
     window = MainWindow()
     try:
         assert window.tab_widget.count() == 5
+        assert window.tab_widget.currentWidget() is window.agent and not window.expert.isChecked()
+        assert window.agent.options == ("List models", "Check view", "Start scan")
         for i in range(window.tab_widget.count()):
             window.tab_widget.setCurrentIndex(i)
             app.processEvents()
@@ -144,6 +146,17 @@ def main():
         app.processEvents()
         assert panel.scan_chat.draft.smart and panel.scan_chat.operation == "connect"
         assert panel.trial_btn.isVisible() and panel.edit_scan.isVisible()
+        from PyQt5.QtCore import QSize
+        original_size = window.image_frame.size()
+        window.resize_capture_frame(QSize(320, 240))
+        app.processEvents()
+        assert window.image_frame.size() == QSize(320, 240)
+        assert panel.log.height() >= 90 and panel.stop.isVisible()
+        assert panel.apply.geometry().bottom() < panel.entry.y()
+        assert panel.entry.geometry().bottom() < panel.quick.y()
+        window.resize_capture_frame(original_size)
+        app.processEvents()
+        print("Beginner panel and independent small capture geometry passed.", flush=True)
         panel.trial_btn.click()
         assert panel.scan_chat.draft.trial_only and panel.scan_chat.draft.step_y == -10
         assert scan.worker is None

@@ -58,6 +58,7 @@ class ProviderControls:
         self.effort.hide()
         provider = self.provider.currentIndex()
         self.account.setVisible(provider != OFFLINE)
+        self.offline_btn.setVisible(provider in (OFFLINE, OLLAMA))
         if provider == CHATGPT:
             self.account.setText("Sign in" if codex_program() else "Get CLI")
         elif provider == OLLAMA:

@@ -96,6 +96,20 @@ class ChipTests(unittest.TestCase):
                                     for x in ((20,10,0) if y == -10 else (0,10,20))])
         self.assertIn("No chip", job.reason)
 
+    def test_frozen_camera_stops_smart_scan_before_another_move(self):
+        stage = FakeStage()
+        class Camera:
+            def get_screenshot(self):
+                return field("full")
+        job = ScanWorker(stage, Camera(), EmptyPipeline(), "x", 21, 10, .1, 5, -10, .1,
+                         False, "", 5, 100, 1, True, object())
+        job.route = ChipRoute(ChipPlan(CHIP))
+        with patch("flake_searcher.autoscan_tab.time.sleep"):
+            job.run()
+        self.assertEqual((stage.x, stage.y), (20, 0))
+        self.assertTrue(job._stop)
+        self.assertIn("identical", job.reason)
+
     def test_preview_requires_sample_and_reapproval(self):
         d = ChipDialog(None, field("full"), "output")
         d.show()

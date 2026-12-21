@@ -53,14 +53,14 @@ class AxisGuide:
             return (f"First pass on motor {fast} {job.fast_angle:+} steps. "
                     f"Between passes {slow} {job.slow_angle:+} steps.")
         vertical = bool(draft and draft.vertical)
-        if draft and draft.mode == "grid":
+        if draft and draft.mode == "grid" and not self.active():
             return ("Regular grid uses raw +Y first, then +X between columns." if vertical else
                     "Regular grid uses raw +X first, then +Y between rows.")
         dx = draft.dx if draft else 10
         dy = draft.dy if draft else 10
         if self.active():
             return route_description(corner, self.active(), -dx if corner.endswith("right") else dx,
-                                     dy if corner.startswith("bottom") else -dy, vertical)
+                                     dy if corner.startswith("bottom") else -dy, vertical, draft.zigzag if draft else True)
         if vertical:
             return "Vertical smart scan starts on motor −Y, steps along +X and reverses Y. Check motor directions to learn the view orientation."
         return "Default smart scan starts on motor +X, steps along −Y and reverses X. Check motor directions to learn the view orientation."
@@ -82,6 +82,7 @@ class AxisGuide:
         self.requested = corner
         if not self.scan._controller_ready():
             self.panel.say("Connect the XY stage first, then ask again.")
+            self.panel.suggest("Connect stage", "Check view")
             return
         if self.scan.worker or self.panel.travel.active or self.panel.check_timer.isActive():
             self.panel.say("Wait for current motion to finish.")

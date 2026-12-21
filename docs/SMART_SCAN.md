@@ -44,7 +44,9 @@ boundary at the travel limit, capture failure, moved overlay, time limit
 (one hour) or frame limit (10,000) ends the scan. Progress is relative to
 the maximum. Camera lag, shadows, a frozen image, changes in white balance
 or a base close in colour to the chip can make boundaries unreliable.
-Software limits are relative to the start. They cannot sense a physical stop.
+Smart scanning stops before another move if three consecutive captures are
+pixel-identical after movement. Check the camera and stage. A changing timestamp
+or camera noise can hide a frozen view. Software limits are relative to the start. They cannot sense a physical stop.
 
 ## Compare detectors
 
@@ -74,3 +76,5 @@ of chip finding and flake classification. Its public quick scan uses brightness
 and contours to identify wafers. Its AI and calibration panels do not provide
 a trained detector to import. The colour sampling, boundary and shape filters
 here are independent implementations. No Flinder2 model or code is bundled.
+The original Flinder includes trained crop classifiers. See the
+[measured comparison and transfer test](DETECTORS.md#what-flinder-actually-does).

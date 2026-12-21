@@ -259,7 +259,8 @@ class AgentTab(ProviderControls, QWidget):
 
     def hideEvent(self, event):
         self.cancel_followup()
-        self.suggest()
+        self.dismiss()
+        self.request_key = self.question_key = None
         self.returns.clear()
         self.travel.stop()
         self.timer.stop()
@@ -283,7 +284,9 @@ class AgentTab(ProviderControls, QWidget):
             text += (f"{stats['candidate_frames']} flagged" if stats['detectors'] else "No detector")
             text += f" · {stats['errors']} errors"
         else:
-            text = "Stage ready" if scan._controller_ready() else "Stage offline"
+            text = ("Stage offline" if not scan._controller_ready() else
+                    "Stage ready · directions checked" if self.axes.active() else
+                    "Stage ready · axes unverified")
         self.live.setText(text)
         if self.options and monotonic() >= self.options_until:
             self.suggest()
@@ -309,13 +312,19 @@ class AgentTab(ProviderControls, QWidget):
         self.log.clear()
         self.entry.clear()
         provider = self.provider.currentIndex()
-        text = ["Try “List models” or “Smart scan”. For local AI chat, choose Offline models above.",
+        text = ["What are you looking for? Try “Graphene for a gate at 5×”.\n\n"
+                "Start with a known photo in Find, or place the overlay on your microscope and check the view. "
+                "Before moving, ask me to check motor directions.",
                 "ChatGPT uses Codex. Sign in in your browser. Messages and scan summaries go to OpenAI. "
                 "Sign out here and in the browser before leaving a shared PC.",
                 "Ollama receives messages and scan summaries on this PC. Choose a local model."][provider] if provider not in API else (
                     "Connect with a session API key. This provider receives messages and a short scan summary. "
                     "API usage is billed separately.")
-        self.line("Guide", text + " Images require separate approval. Use Actions for shortcuts.")
+        if provider != OFFLINE:
+            text += " Images require separate approval."
+        self.line("Guide", text)
+        if not self.host.autoscan_tab.worker:
+            self.suggest("List models", "Check view", "Start scan")
         self.reset_mic()
 
     def reset_mic(self):
@@ -583,6 +592,9 @@ class AgentTab(ProviderControls, QWidget):
     def stop_scan(self):
         pending_check = self.check_timer.isActive()
         self.cancel_followup()
+        self.dismiss()
+        self.request_key = self.question_key = None
+        self.returns.clear()
         # Dispatch stop locally before dealing with any in-flight request.
         if self.travel.active:
             self.travel.stop()
@@ -627,7 +639,10 @@ class AgentTab(ProviderControls, QWidget):
         self.axes.handle(text)
 
     def shortcut(self, action):
-        self.scan_chat.clear()
+        if action not in ("scan", "smart_edge", "smart_base"):
+            self.scan_chat.clear()
+        elif self.scan_chat.draft and not self.scan_chat.public_state():
+            self.scan_chat.clear()
         self.request_key = state_key(self.host)
         self.receive(Reply(LABELS.get(action, "Status"), action), manual=True)
 
@@ -702,12 +717,18 @@ class AgentTab(ProviderControls, QWidget):
             self.say(shortcut.text)
             return
         phrase = normalize(text)
+        if phrase in ("check view", "check the view", "check this view", "test this view"):
+            self.receive(Reply("Run the local detector on the microscope view?", "inspect"))
+            return
+        if phrase in ("connect stage", "connect the stage"):
+            self.receive(Reply("Choose the stage port and check its firmware.", "connect"))
+            return
         if phrase in ("what can you see", "what do you know about my setup", "what can you control"):
             self.say(self.diagnostics(data) + " " +
                      (self.axes.active().describe() + ". " if self.axes.active() else "") +
                      "I can review actions in this app. Check view uses the local detector. "
                      "A vision model sees only an image you approve. I can't operate other apps.")
-            self.suggest("Check view", "List models", "Check motor directions")
+            self.suggest("Check view", "List models", "Check axes")
             return
         if phrase in ("diagnostics", "what went wrong", "debug status", "check the system"):
             self.say(self.diagnostics(data))
@@ -862,11 +883,18 @@ class AgentTab(ProviderControls, QWidget):
                     or not self.scan_chat.follow_up(TRIAL_REQUESTS[action])):
                 self.say("I need a current trial. Ask for a new scan and choose Try 2 × 2.")
             return
-        if action == "scan" and not manual:
+        if action in ("scan", "smart_edge", "smart_base"):
             if self.request_key != state_key(self.host):
                 self.say("Stage changed. Ask for a fresh scan plan.")
                 return
-            self.scan_chat.prepare()
+            if self.scan_chat.draft and not self.scan_chat.public_state():
+                self.scan_chat.clear()
+            if action.startswith("smart_"):
+                self.scan_chat.revise((("mode", "smart"), ("boundary", action.split("_")[1])))
+            elif manual:
+                self.scan_chat.revise((("mode", "grid"),))
+            else:
+                self.scan_chat.prepare()
             return
         if action == "folders":
             self.show_folders()
@@ -955,7 +983,12 @@ class AgentTab(ProviderControls, QWidget):
             self.line("App", "Finish the scan first. The current detector stays fixed.")
             return
         self.pending = (action, self.request_key, monotonic() + 60, reply.points, reply.number)
-        self.apply.setText(LABELS[action])
+        button_label = LABELS[action]
+        if action in ("left", "right", "up", "down") and self.axes.active():
+            from .agent import JOGS
+            motor, steps = self.axes.active().command(*JOGS[action])
+            button_label = f"Jog {action} · {motor} {steps:+d} steps"
+        self.apply.setText(button_label)
         self.apply.show()
 
     def accept(self, checked=False, *, spoken=False):
@@ -1008,6 +1041,8 @@ class AgentTab(ProviderControls, QWidget):
         elif proposal[0] in ("colour", "neural", "review"):
             self.log.folder(library_root(), "Training reviews")
             self.log.folder(library_root() / "models", "Trained detectors")
+        if proposal[0] == "connect" and self.host.autoscan_tab._controller_ready():
+            self.suggest("Check axes", "Check view", "Start scan")
         if self.travel.active:
             if spoken and self.speak.isChecked():
                 self.voice.speak("Moving.")

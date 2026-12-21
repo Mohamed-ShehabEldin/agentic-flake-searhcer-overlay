@@ -95,7 +95,7 @@ class ScanWorker(QThread):
 
     def _move_fast(self, mc, steps):
         speed = self.speeds()[0]
-        if self._stop:
+        if self.motion_cancelled():
             return
         if self.axes:
             axis, delta = self.axes.command(self.fast_axis.upper(), steps)
@@ -107,7 +107,7 @@ class ScanWorker(QThread):
 
     def _move_slow(self, mc):
         speed = self.speeds()[1]
-        if self._stop:
+        if self.motion_cancelled():
             return
         if self.axes:
             axis, delta = self.axes.command("X" if self.fast_axis == "y" else "Y", self.slow_angle)
@@ -139,6 +139,8 @@ class ScanWorker(QThread):
         mc    = self.mc
         total = self.slow_n * self.fast_n
         done  = 0
+        previous = None
+        identical = 0
 
         try:
             for slow_i in range(self.slow_n):
@@ -163,7 +165,18 @@ class ScanWorker(QThread):
                         grab = self.image_frame_manager.get_screenshot
                         rgb = grab(self.capture_region) if self.capture_region else grab()
                         if self.route:
+                            # The stage has moved between captures. An exact repeat can be
+                            # a slow camera. Stop if the next frame is still unchanged.
+                            same = (previous is not None and previous.shape == rgb.shape and
+                                    cv2.norm(previous, rgb, cv2.NORM_INF) == 0)
+                            identical = identical + 1 if same else 0
+                            previous = rgb.copy()
                             moves = self.route.observe(rgb)
+                            if moves and identical >= 2:
+                                self.reason = ("Three identical frames after motion. Check the camera, "
+                                               "stage and live view before restarting.")
+                                self.stop()
+                                moves = ()
                         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
                     except Exception as e:
                         self.step_done.emit({'error': str(e), 'done': done, 'total': total,
@@ -241,7 +254,11 @@ class ScanWorker(QThread):
 
                     if self.route:
                         if not moves:
-                            self.reason = self.route.reason
+                            if not self._stop:
+                                self.reason = self.route.reason
+                                if ("before the boundary" in self.reason or self.reason.startswith(
+                                        ("Time limit", "No chip at start", "No clear starting edge"))):
+                                    self.stop()
                             return
                         self._smart_move(moves)
                         if self.route.row != slow_i:
@@ -402,7 +419,7 @@ class AutoScan(QWidget):
         self.boundary.currentIndexChanged.connect(explain)
         self.boundary.setCurrentIndex(1)
         paragraph("Set up a preview").setProperty("heading", True)
-        paragraph("1   Position the view at a chip corner.")
+        paragraph("1   Start at a corner. This tab uses raw motors. For calibrated directions use Agent.")
         paragraph("2   Open Preview chip and click bare substrate. Check the green area.")
         paragraph("3   Review travel limits and where to save frames before starting.")
         self.example_btn = QPushButton("Try an example without a stage")
@@ -718,10 +735,10 @@ class AutoScan(QWidget):
                             axes=draft.axes if draft else None, start_corner=draft.corner if draft else "")
         if draft:
             dialog.width_limit.setValue(draft.x_limit)
-            dialog.height_limit.setValue(draft.y_limit)
+            dialog.height_limit.setValue(0 if single else draft.y_limit)
             dialog.gap.setValue(draft.gap)
-            dialog.vertical.setChecked(draft.vertical)
-            dialog.enhanced.setChecked(bool(draft.corner and draft.enhanced))
+            dialog.vertical.setChecked(not single and draft.vertical)
+            dialog.enhanced.setChecked(bool(not single and draft.corner and draft.enhanced))
             dialog.dx.setValue(draft.step_x)
             dialog.dy.setValue(draft.step_y)
             dialog.speed.setValue(draft.sx)
@@ -731,7 +748,7 @@ class AutoScan(QWidget):
             folder, plan, speed = dialog.folder, dialog.plan, dialog.speed.value()
         finally:
             dialog.deleteLater()
-        if (self.mc() is not mc or not self._controller_ready() or mc.revision != revision
+        if (self.window().isMinimized() or self.mc() is not mc or not self._controller_ready() or mc.revision != revision
                 or self.image_frame_manager.region() != region or (still_valid and not still_valid())):
             self._set_scan_status("Stage or view changed. Review the scan again.", "warning")
             return self.scan_info.text()
@@ -812,7 +829,7 @@ class AutoScan(QWidget):
         if job.axes:
             from .stage_map import route_description
             dx, dy = (smart.dx, smart.dy) if smart else (draft.step_x, draft.step_y)
-            job.direction_note = route_description("", job.axes, dx, dy, fast_axis == "y")
+            job.direction_note = route_description("", job.axes, dx, dy, fast_axis == "y", zigzag)
         if draft and max(draft.nx, draft.ny) <= 2:
             job.trial_frames = []
             job.smart_trial = draft.mode == "base"
@@ -967,7 +984,8 @@ class AutoScan(QWidget):
         self.stop_btn.setEnabled(False)
         if self._scan_error is None:
             state = "Scan stopped." if self.scan_counts["state"] == "stopped" else "Scan finished."
-            self._set_scan_status(f"{state} {reason}".strip(), "connected")
-            report("[AutoScan] Scan finished.")
+            self._set_scan_status(f"{state} {reason}".strip(),
+                                  "warning" if self.scan_counts["state"] == "stopped" else "connected")
+            report(f"[AutoScan] {state} {reason}".strip())
         self.journal.finish(self.scan_counts)
         self.scan_completed.emit()

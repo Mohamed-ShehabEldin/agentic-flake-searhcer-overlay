@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ("README.md", "LICENSE", "assets", "docs", "deploy", "deploy_flake_searcher.py", "environment.yml",
+APP = ("README.md", "AGENTS.md", "tools/compare_methods.py", "LICENSE", "assets", "docs", "deploy", "deploy_flake_searcher.py", "environment.yml",
        "requirements", "main.py", "pyproject.toml", "flake_searcher", "models", "firmware")
 
 

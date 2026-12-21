@@ -106,7 +106,9 @@ def state_key(window):
     if not worker and mc and mc.is_position_valid():
         position = (mc.get_x(), mc.get_y(), mc.get_z(), mc.revision)
     return (scan.scan_number, worker, worker.speeds() if worker else None, mc, position,
-            pipeline.active_path, pipeline.second_path, window.agent.travel.version)
+            pipeline.active_path, pipeline.second_path, window.agent.travel.version,
+            getattr(mc, "connection_id", None), window.agent.axes.active(),
+            window.agent.travel.view_key(), window.agent.detector_key())
 
 
 class ScanPlan(QDialog):
@@ -199,7 +201,7 @@ class ScanPlan(QDialog):
 
     def update_travel(self):
         nx, dx, _, ny, dy, _ = [c.value() for _, c in self.fields]
-        if self.draft and self.draft.mode == "base":
+        if self.draft:
             dx = -dx if self.draft.step_x < 0 else dx
             dy = -dy if self.draft.step_y < 0 else dy
             if self.draft.smart:
@@ -277,9 +279,10 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False):
         return "Firmware greeting verified. Coordinates start at zero. No motion tested."
     if action in ("visit", "origin"):
         return panel.travel.revisit(key, number, lambda: state_key(window), spoken)
-    if action in ("smart_edge", "smart_base", "seek_edge", "seek_base"):
-        kind, mode = action.split("_")
-        return scan.smart_scan(mode, kind == "seek")
+    if action in ("seek_edge", "seek_base"):
+        from .quick_scan import QuickScan
+        draft = QuickScan(axes=panel.axes.active(), corner=panel.axes.corner())
+        return scan.smart_scan(action.split("_")[1], True, draft=draft, still_valid=unchanged)
     if action in CHECK_JOGS:
         if find.pipeline._model is None:
             return "Choose a flake detector before moving and checking."

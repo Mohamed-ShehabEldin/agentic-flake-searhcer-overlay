@@ -1,0 +1,161 @@
+# Agentic Flake Searcher • handoff for the next developer
+
+Start here if the original chat is gone. Read the [operator guide](docs/AGENT_GUIDE.md)
+and [smart scan guide](docs/SMART_SCAN.md) with this file. This repository is
+the experimental assistant. The [standard application](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay)
+is a separately deployable baseline. Share validated detector improvements
+deliberately. Preserve the standard app's independence from chat providers.
+
+## What we are building
+
+A lab operator should be able to place a transparent overlay on an optical
+microscope window, identify promising exfoliated flakes and return to them
+with an XY stage. The operator cares about material, thickness, size and
+intended use, such as a graphene gate or thin hBN. A colour match is a
+candidate. It cannot establish layer count or device suitability. Preserve
+the raw photos so a scientist can check both hits and misses.
+
+**Design for someone new to the microscope.** Keep the ordinary workflow
+short, in task order, with plain names, units, suggested defaults and an
+obvious next step. Show choices when needed. Keep advanced parameters,
+manual collection and checkpoints in Expert. Never hide Stop, travel limits,
+the active detector, output location or a failed check. Check small capture
+frames and Windows font metrics. A UI improvement must preserve overlay
+origin and pixel dimensions. Keep double-click launchers and first-run
+environment setup usable without a Python editor.
+
+## Project map and invariants
+
+- `main.py` launches `flake_searcher/main_window.py`. The overlay captures
+  a trimmed screen rectangle via `image_frame_manager.py`. It is sensitive
+  to monitor scale, occlusion, camera lag, exposure and white balance.
+- **Stage** uses `manual_tab.py`, `motion_controller.py` and the stage firmware
+  under `firmware/`. A port name or USB vendor is insufficient evidence of a
+  compatible controller. Arduino and ESP hardware still need a compatible
+  protocol. Coordinates count acknowledged steps, with no inherent conversion
+  to microns, homing guarantee or obstacle sensing. Do not guess position
+  after a disconnect or failed command.
+- **Find** uses `a_eye_tab.py`, `library.py` and `pipeline.py`. Keep both
+  detector slots pinned. A running worker retains the detector selection it
+  started with. Check objective compatibility and preserve A/B overlap.
+  `local_detector.py` handles JSON colour/contrast/contour formats.
+  `detector.py` preserves the historical neural grid and class handling.
+  Read [detector evidence](docs/DETECTORS.md) before claiming a winner.
+  [Evaluation](docs/EVALUATION.md) explains the legacy nonzero-class caveat.
+- **Scan** uses `autoscan_tab.py`, `chip_dialog.py` and `chip_scan.py`.
+  Capture the starting field before motion. Smart zigzag defaults to one
+  full base frame (under 2% chip). Edge mode turns earlier. Use independent
+  X/Y travel caps. Clicking bare substrate sets a temporary colour reference.
+  It never trains a detector. A frozen feed can defeat any vision loop.
+  Three identical smart frames stop further travel, but compression noise
+  can defeat this guard. Hardware disconnect must stay accessible.
+- **Train** uses `training_tab.py`, `review_dialog.py` and `training/`.
+  A review is per target and objective. Multiple positives on one photo
+  remain together in validation. Adaptive suggestions use confirmed examples.
+  No automatic relabelling, overwriting, retraining or detector switching.
+  Guided neural training needs both classes. SAM 2 is optional for expert
+  sample collection. Preserve [the training workflow](docs/TRAINING.md).
+- Preserve private reviews, capture folders and model versions across upgrades.
+  Never commit personal photos, local labels, trained experiments, checkpoints,
+  API keys, auth sessions or hardware profiles. Keep benchmark output aggregate.
+  For third-party assets check provenance, compatibility and reuse terms.
+  The public Flinder classifier is a separate experiment in
+  `tools/compare_methods.py`. No external weights ship with this app.
+
+## How to finish a change
+
+1. Read `git status`, recent commits, the relevant guide and tests before
+   editing. Preserve unrelated work. Keep the other project independent.
+   Update this handoff if behavior or assumptions change.
+2. Reproduce failures with synthetic images and simulated serial responses.
+   Include reversed axes, stop, disconnected or uncertain position, stale
+   approvals, missing capture and unwritable output when applicable.
+   Run `python -m unittest discover -s tests -v` in the project environment
+   with `QT_QPA_PLATFORM=offscreen`. See [development](docs/DEVELOPMENT.md).
+3. Inspect the actual Qt workflow at desktop and small overlay sizes. Follow
+   the operator from first launch through review, cancellation and retry.
+   Validate packaged assets with the native Windows workflow. The established
+   test branch is `codex/windows-compatibility`. Compare the tested commit
+   with the intended main commit. A source preview, a release tag and the
+   installed launcher version are distinct.
+4. Keep bench validation separate from simulation. First use an unseen known
+   target and blank field. Check exposure, actual objective, overlay alignment
+   and live refresh. Then verify tiny signed moves with clearance and a
+   physical stop. Try a 2 × 2 scan, check overlap, model, output and stop
+   response. Only then try a short bounded smart run on one chip. Record
+   stage, OS, camera, objective, pitch, detector version and observed failures
+   locally. Never claim hardware validation based on CI alone.
+
+## The assistant's role
+
+The long-term goal is an operator who can describe a scientific objective
+conversationally, ask questions during a scan, inspect the evidence, and
+revise a plan without navigating several panels. Treat example phrases as
+tests of a more general capability. Prefer one state model, structured
+actions, local validation and contextual choices over individual phrase
+exceptions. Keep the original tabs useful for manual work.
+
+- **Reasoning and action are separate.** `agent_tab.py` handles typed,
+  dictated and hands-free messages. `agent.py` defines allowed proposals
+  and their schema. `agent_actions.py` builds instrument context, checks
+  state and dispatches operations. `agent_transport.py`, `agent_api.py` and
+  `provider_controls.py` support isolated ChatGPT/Codex login, OpenAI,
+  Claude, DeepSeek and local Ollama. The offline guide is deterministic.
+  No AI account is needed for detection, scanning or training. Never put
+  a provider call on the detector or motor loop. Local Stop must work
+  during a stalled request. A command already sent can still complete.
+- **Context has limits.** Send only the recent 12 entries, necessary
+  instrument readings and a redacted draft. Keep paths and personal names
+  out of generated context. The actual objective is operator-verified.
+  A vision-capable model receives one previewed, approved frame at a time.
+  Its reply and the training coach are advice only. No unrestricted PC
+  control, continuous provider video, shell execution or self-modification.
+  Local image checks, candidates and folder links appear in chat.
+- **Plan once, review before moving.** `quick_scan.py` and `scan_edits.py`
+  hold the draft, proposals and undo/redo. A plan can use a temporary
+  starter without replacing Find's detector. Ask for missing targets.
+  Match the lowest available objective only as a suggestion. Never invent
+  a missing detector. Offer a trusted user file or guided training instead.
+  `trial.py` estimates overlap from 2 × 2 images. Suggestions need review.
+  Do not silently promote a trial into a full scan.
+- **View axes differ from motor axes.** `axis_guide.py` and `stage_map.py`
+  probe each positive motor independently. Ask where NEW material enters.
+  Save only a reviewed pair of perpendicular directions. Confirm reuse,
+  allow retesting after changes and invalidate stale approvals. Agent
+  jogs and reviewed grids, trials and smart plans respect this mapping.
+  Standalone Stage, Scan and custom paths keep raw coordinates. A found
+  corner determines inward signs. Vertical-first exchanges pass order,
+  never X/Y meaning. Enhanced tilt correction is experimental and opt-in.
+  Keep signed limits visible and test both pass orders on all eight mappings.
+- **Dialogue and safety.** `stage_plans.py` and `travel_controls.py`
+  supervise bounded travel, return, focus and supported Z sweeps.
+  `scan_memory.py`, `scan_history.py`, `field_dialogue.py` and
+  `scan_alerts.py` separate current-run positions from historical metadata.
+  Never navigate to an old session's coordinates. Voice return requires
+  explicit arming for this run. Dictation fills a draft. Hands-free mode
+  sends speech. Stop, cancel, disconnect and changed setup must invalidate
+  stale requests. `training_guide.py` advises from review counts.
+- **Local state.** The home folder `Agentic Flake Searcher` contains personal
+  reviews, `models/`, scan outputs by default, `stage-directions.json` and
+  `scan-history.jsonl`. Clearing chat leaves saved runs and calibration
+  intact. Custom outputs can live elsewhere. Start with
+  `Start Agentic Flake Searcher.cmd` or the Mac `.command` in the extracted
+  source. Use `Check Agentic Windows.cmd` after setup.
+
+## Current evidence and next work
+
+The last pre-lab audit used simulated motion, mocked chat transports and
+native application tests. In `tools/benchmark_agent_scan.py` a 20-field
+dual-detector simulation with 0.5 s settling, one warm-up and two timed runs
+gave medians of 10.69 s for standard, 10.55 s for Agentic idle and 10.66 s
+with frequent local status queries. Serial commands, filenames and image
+bytes matched. This small timing check cannot establish equivalence on a
+real microscope or a live paid account.
+
+Next collect real Windows lab evidence using step 4 above. Check microphone,
+speech language, provider authentication, signed XY motion, reversal backlash,
+focus, camera delay and edge masks. Record missed flakes and distractors with
+reviewed labels before changing thresholds. Experimental needs include tilt
+tracking on irregular chips, a locally trained crop classifier with matched
+optics, and richer user-approved visual reasoning. Keep them separate from
+features already validated.

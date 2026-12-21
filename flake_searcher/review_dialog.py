@@ -1,6 +1,7 @@
 """Offline, per-photo review. Decisions save immediately, training is explicit."""
 
 import json
+from statistics import median
 from pathlib import Path
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, QThread, pyqtSignal
@@ -555,9 +556,11 @@ class ReviewDialog(QDialog):
                 total = sum(row[mode]["targets"] for row in results)
                 regions = sum(row[mode]["regions"] for row in results)
                 self.last_comparison[mode] = dict(hits=hits, targets=total, regions=regions)
-                lines.append(f"{mode.upper()}   {hits}/{total} points found, {regions} total regions")
-            self.info.setText("   •   ".join(lines) + "\nHeld out by photo at grid 5, without size filters. "
-                              "Other regions are unreviewed. This cannot establish accuracy.")
+                ms = median(row[mode]["region_ms"] for row in results)
+                label = {"rgb": "RGB", "contrast": "Border contrast", "contour": "Contours"}[mode]
+                lines.append(f"{label}  ·  {hits}/{total} points  ·  {regions} regions  ·  {ms:.1f} ms")
+            self.info.setText("\n".join(lines) + "\nOne photo held out at a time. Median detection per photo "
+                              "at 5 px spacing, excluding display. Extra regions need review.")
         except InterruptedError:
             pass
         except Exception as exc:

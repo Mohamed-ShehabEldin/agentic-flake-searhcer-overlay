@@ -1,6 +1,7 @@
 """Build and update one review per target, microscope and objective."""
 
 import hashlib
+from time import perf_counter
 import json
 import os
 from pathlib import Path
@@ -227,13 +228,15 @@ def compare(project, progress=None):
         result = {"name": row["name"], "sha256": row["sha256"]}
         for mode in ("rgb", "contrast", "contour"):
             model = fit(dict(project, images=others), mode)
+            started = perf_counter()
             mask, _, _, count = model.regions(image, 5)
+            region_ms = (perf_counter() - started)*1000
             largest, _ = largest_region(mask)
             points = [(min(y//5, mask.shape[0]-1), min(x//5, mask.shape[1]-1))
                       for x, y in (p["xy"] for p in positives(row))]
             point = points[0]
             first = largest is not None and bool(largest[point])
-            result[mode] = dict(regions=count, hit=bool(mask[point]), largest_hit=first,
+            result[mode] = dict(regions=count, region_ms=region_ms, hit=bool(mask[point]), largest_hit=first,
                                 hits=sum(bool(mask[pt]) for pt in points), targets=len(points),
                                 coverage=float(mask.mean()))
         results.append(result)

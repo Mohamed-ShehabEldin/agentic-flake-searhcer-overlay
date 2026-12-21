@@ -1,5 +1,9 @@
 # Local review and training
 
+[Compare measured detector speed, marked targets, training effort and Flinder compatibility](DETECTORS.md).
+**Compare methods** reports median region detection time on your machine,
+excluding display. The guided neural network needs separately labelled non-targets.
+
 The **runtime** installation supports both guided training methods.
 After setup, review, training and inference work offline without any provider,
 account or API key. Training stays local. Agent chat has separate [sharing controls](../README.md#try-agent).

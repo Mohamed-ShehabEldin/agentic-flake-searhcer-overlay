@@ -79,11 +79,11 @@ class QuickScan:
 
     @property
     def step_x(self):
-        return -self.dx if self.mode == "base" and self.corner.endswith("right") else self.dx
+        return -self.dx if self.corner.endswith("right") else self.dx
 
     @property
     def step_y(self):
-        return -self.dy if self.mode == "base" and not self.corner.startswith("bottom") else self.dy
+        return -self.dy if (self.mode == "base" or self.axes) and not self.corner.startswith("bottom") else self.dy
 
     def values(self):
         return self.nx, self.dx, self.sx, self.ny, self.dy, self.sy
@@ -226,8 +226,9 @@ class QuickScan:
         except ValueError:
             folder = str(self.destination)
         units = "View " if self.axes else ""
-        orientation = (route_description(self.corner, self.axes, self.step_x, self.step_y, self.vertical) + "\n"
-                       if self.axes else ("Motor Y first\n" if self.vertical else "Motor X first\n"))
+        orientation = (route_description(self.corner, self.axes, self.step_x, self.step_y, self.vertical, self.zigzag) + "\n"
+                       if self.axes else ("Motor Y first" if self.vertical else "Motor X first") +
+                       " · View directions unverified\n")
         if self.corner in EDGES:
             orientation += "Starting partway along an edge may miss part of the chip.\n"
         if self.smart:
@@ -237,15 +238,15 @@ class QuickScan:
                     f"after {self.gap} full non-chip frame{'s' if self.gap > 1 else ''} (<2% chip)")
             return (f"{name}\n{orientation}Zigzag · turn {turn}\n"
                     f"{units}X {self.step_x:+}, Y {self.step_y:+} steps · {self.sx:g} rev/s\n"
-                    f"Review limits in the chip preview (X {self.x_limit}, Y {self.y_limit} steps).\n"
-                    f"Stage {'ready' if ready else 'required'} · Alerts {alerts}\n"
-                    f"Save all frames in {folder}\n"
-                    "Check the objective and live view. Pick bare chip in the preview, then confirm travel.")
+                    f"Travel limits · X {self.x_limit}, Y {self.y_limit} steps\n"
+                    f"Alerts {alerts} · Save all frames\n"
+                    f"{folder}\n"
+                    "Verify the objective. Try 2 × 2 or preview the chip.")
         return (f"{name}\n{orientation}{self.nx} × {self.ny} fields · {'zigzag' if self.zigzag else 'return each pass'}\n"
-                f"{pair(self.dx, self.dy)} steps · {pair(self.sx, self.sy)} rev/s\n"
+                f"X {self.step_x:+}, Y {self.step_y:+} steps · {pair(self.sx, self.sy)} rev/s\n"
                 f"{units}travel from start  X {(self.nx-1)*self.step_x:+}, Y {(self.ny-1)*self.step_y:+} steps\n"
-                f"Stage {'ready' if ready else 'required'} · Alerts {alerts}\n"
-                f"Save all frames in {folder}\n"
+                f"Alerts {alerts} · Save all frames\n"
+                f"{folder}\n"
                 "Verify the objective, live view and clearance. Confirm below or tell me what to change.")
 
 
@@ -274,7 +275,9 @@ class ScanConversation:
         if not self.draft or monotonic() >= self.until:
             return None
         data = settings(self.draft)
-        data.update(can_undo=bool(self.past), can_redo=bool(self.future),
+        data.update(coordinates="view" if self.draft.axes else "motor",
+                    start_boundary=self.draft.corner or None,
+                    can_undo=bool(self.past), can_redo=bool(self.future),
                     next_step=self.operation, full_grid=self.full_grid)
         if self.past:
             before = settings(self.past[-1][0])
@@ -398,14 +401,13 @@ class ScanConversation:
         self.operation = self.preview = self.token = None
         try:
             candidate = validate_plan(updated or self.draft or QuickScan())
-            mapped = candidate.mode == "base"
-            corner = self.panel.axes.corner() if mapped else ""
-            if mapped and candidate.corner and not corner:
+            corner = self.panel.axes.corner()
+            if candidate.corner and not corner:
                 self.panel.say("This plan began at the " + candidate.corner +
                                ". Return to the scan start or find the boundary again. Say “new plan” to start here.")
                 return
-            candidate = replace(candidate, axes=self.panel.axes.active() if mapped else None,
-                                corner=corner, enhanced=bool(corner in CORNERS and candidate.enhanced))
+            candidate = replace(candidate, axes=self.panel.axes.active(), corner=corner,
+                                enhanced=bool(candidate.mode == "base" and corner in CORNERS and candidate.enhanced))
             preview, name = candidate.detector(self.window.A_Eye_Tab.pipeline)
         except (ValueError, OSError) as exc:
             self.panel.say(str(exc) if isinstance(exc, ValueError) else "Could not read that detector.")
@@ -443,6 +445,9 @@ class ScanConversation:
                 if ready:
                     button = "Preview chip…" if self.draft.smart else "Start full scan"
             self.panel.say(self.draft.summary(name, ready, alerts), heading)
+            self.panel.refresh()
+            if not self.draft.axes and ready:
+                self.panel.suggest("Check axes", "Change folder")
             if not ready:
                 self.panel.line("App", "Connect an XY stage with a known position to continue.")
             self.panel.edit_scan.show()
@@ -480,7 +485,7 @@ class ScanConversation:
             note += " Say “retry” or change a setting, for example “15 steps”."
         self.panel.line("Trial review", note)
         if not self.panel.pending and draft.corner and not self.panel.axes.corner():
-            self.panel.suggest("To scan start", "Find a corner")
+            self.panel.suggest("To scan start", "Find an edge" if draft.corner in EDGES else "Find a corner")
         elif not self.panel.pending:
             options = ["Try suggestion"] if report["suggested_steps"] else []
             self.panel.suggest(*options, "Retry", "Full scan")

@@ -139,6 +139,35 @@ class AgentTests(unittest.TestCase):
         self.panel.accept()
         self.assertEqual(self.window.A_Eye_Tab.pipeline.active_path, starter_path("bn-thin-5x"))
 
+    def test_beginner_on_small_capture_keeps_plan_and_controls_separate(self):
+        from PyQt5.QtCore import QSize
+        p = self.panel
+        self.assertEqual(p.options, ("List models", "Check view", "Start scan"))
+        self.window.resize_capture_frame(QSize(320, 240))
+        self.send("start a scan for graphene gate")
+        self.assertEqual(self.window.image_frame.size(), QSize(320, 240))
+        self.assertGreaterEqual(p.log.height(), 90)
+        self.assertLess(p.apply.geometry().bottom(), p.entry.y())
+        self.assertLess(p.entry.geometry().bottom(), p.quick.y())
+        self.assertTrue(p.stop.isVisible())
+        self.assertIsNone(self.scan.worker)
+
+    def test_check_view_remains_local_and_rejects_stale_capture(self):
+        p = self.panel
+        p.provider.setCurrentIndex(1)
+        p.transport.signed_in = True
+        self.window.A_Eye_Tab.select_model(str(starter_path("bn-thin-5x")))
+        with patch.object(p.transport, "codex") as ask, patch.object(p, "capture") as capture:
+            self.send("Check view")
+            self.assertEqual(p.pending[0], "inspect")
+            self.window.move(self.window.x()+4, self.window.y())
+            p.accept()
+            capture.assert_not_called()
+            self.send("Check view")
+            p.accept()
+            capture.assert_called_once_with(False)
+            ask.assert_not_called()
+
     def test_hands_free_dialogue_rearms_and_stops(self):
         p = self.panel
         with patch.object(p.voice, "speak", return_value=True), patch.object(p.voice, "listen") as listen:

@@ -1,0 +1,130 @@
+# Choosing a detector
+
+**First lab run** — load the starter matching your material, target and actual
+objective in **Find**. Test a known flake and a blank field before connecting a
+stage. For a new target start with **Train → Colour → RGB colour**, then try
+**Compare methods**. Choose the fastest method that still catches the hard
+examples and leaves a manageable number of regions to inspect. Save a new
+version and keep your existing detector until the new one passes fresh tests.
+
+## What to train
+
+| Choice | Training effort | Where it helps | What to check |
+|---|---|---|---|
+| Bundled colour starter, `.flake.json` | None. Pick target and objective | A first check on graphene or hBN. Local contrast at 5×, radial illumination estimate at 100× | Same optical setup? Different targets often overlap. [Starter evidence](../models/starters/README.md) |
+| RGB colour, `.flake.json` | Low. Confirm an interior point per flake | Stable illumination and consistent camera settings | White balance and brightness shifts |
+| Border contrast, `.flake.json` | Low. Reuse the same review | Lighting changes with bare chip around the border | Base, dirt or large flakes at the edges can corrupt the reference |
+| Calibrated contours, `.flake.json` | Low to moderate. Reuse the points. Optional size calibration in Expert | Reject very small or elongated regions by area and shape | Thin or irregular targets can be removed. Area in pixels changes with scale |
+| Guided neural network, `.h5` | Moderate. Confirm flakes and non-targets, especially confusing distractors | Colour relationships that simple thresholds miss | Learns six colour features. It cannot see flake shape. Test on other fields |
+| Manual samples + SAM 2, `.h5` | High. Expert mode, full setup, checkpoint, collect valid and invalid samples | More control over sampling and labelling | SAM 2 helps prepare training data. Inference uses the six-input classifier. Speed depends on the saved network and grid |
+| Two detectors in Find | Load two trusted models at one objective | Search for either target in one pass | Extra computation and overlapping detections. Yellow means both fired at a sampled point |
+
+The first three trainable colour methods share labels. **+ Add another** marks
+more targets in one photo. Adaptive suggestions start after two suitable
+confirmed photos. The app saves each trained version separately. A
+`.review.json` is a labelling project. It cannot run in Find.
+
+## What the measurements show
+
+On this **5× hBN gate** set I would try RGB first. All three colour methods
+covered every marked point. RGB left the fewest regions to review and had
+the lowest median latency. This is a small development check for one setup.
+Do not use these timings or rankings as guarantees for graphene or another
+microscope.
+
+| Method | Median ms per photo | 90th percentile ms | Marked points covered | In largest region | Regions over 7 photos | Median fit, save and reload |
+|---|---:|---:|---:|---:|---:|---:|
+| RGB | 50.1 | 51.3 | 7/7 | 7/7 | 61 | 1.32 ms |
+| Border contrast | 53.1 | 56.9 | 7/7 | 7/7 | 72 | 0.84 ms |
+| Calibrated contours | 252.6 | 256.4 | 7/7 | 7/7 | 92 | 0.79 ms |
+| Guided network with provisional negatives | 1,215.2 | 1,265.9 | 7/7 | 5/7 | 593 | 1.89 s |
+| Experimental contours + external hBN CNN | 307.1 | 479.9 | 0/7 | 0/7 | 0 | Pretrained CNN |
+
+**Interpret the counts carefully.** Each of the seven photos had one
+operator-confirmed target. Each run omitted that entire photo from local
+training, including duplicates by content hash. A hit means a surviving
+region covered its marked grid cell. Regions include true targets, possible
+distractors and fragments. There are no exhaustive negative labels or
+independent test chips. Precision, false-positive rate and material or layer
+accuracy remain unknown. The guided network used one automatically suggested
+substrate point on each of the six training photos per fold. These proxies
+were temporary, never entered the review and are weaker than labelled
+distractors. No manual SAM 2 training comparison was run.
+
+**Timing protocol.** Apple Silicon arm64, macOS 15.7.3, Python 3.12.16,
+OpenCV 4.13, NumPy 2.4.3 and TensorFlow 2.21. Each 5,440 × 3,648 photo was
+already decoded. Grid 5 px, batch size 23,000, marker radius 2. One warm-up
+and three timed calls per held-out photo, 21 calls per method. Wall time
+includes mask generation and detector overlay, excluding imports, file
+decode, camera, motor, saving frames and GUI display. Training times use
+six photos and exclude human work and proxy selection. Timings vary with
+hardware, image size, candidate density and model version.
+
+### How much does adding a second starter cost?
+
+The same seven files were used for timing only. The gate starter has already
+seen these images. The smaller size simulates the default overlay's pixel
+workload by resizing each photo. Resizing changes scale and colour, so it
+does not test detection quality.
+
+| 5× starters | Full photo median | 591 × 581 median |
+|---|---:|---:|
+| hBN gate | 80.19 ms | 2.50 ms |
+| hBN gate + thin hBN | 223.35 ms | 5.56 ms |
+
+## What Flinder actually does
+
+[Clement Collignon's original Flinder](https://github.com/ClementCollignon/Flinder)
+uses calibrated colour bands and contours to generate candidate regions.
+Its [hunter](https://github.com/ClementCollignon/Flinder/blob/59edf8edbd4bf1aff1deac4ed4fcb3d18e8302d3/Flinder/Hunter_parallele.py#L831-L849)
+can then score candidate crops with a convolutional network. The
+[trainer](https://github.com/ClementCollignon/Flinder/blob/59edf8edbd4bf1aff1deac4ed4fcb3d18e8302d3/Flinder/ThreadedTrainer.py)
+and [six model directories](https://github.com/ClementCollignon/Flinder/tree/59edf8edbd4bf1aff1deac4ed4fcb3d18e8302d3/Flinder/Materials/Default)
+are public. [Flinder2](https://github.com/ClementCollignon/Flinder2)
+is a separate work in progress. Its public main tree did not contain
+equivalent trained weights at the time of this check.
+
+The `.h5` extension alone does not imply compatibility. Flinder stores
+weights separately from the architecture. Its hBN CNN takes a 100 × 100 RGB
+crop and returns two scores. Find expects a complete six-input, three-score
+network. Our calibrated contours are an independent implementation.
+
+The experimental row uses **our** contour proposals, clipped boxes padded by
+100 pixels, nearest-neighbour RGB resizing, the original
+[hBN weights](https://github.com/ClementCollignon/Flinder/tree/59edf8edbd4bf1aff1deac4ed4fcb3d18e8302d3/Flinder/Materials/Default/hBN)
+and a class-1 softmax threshold above 0.5. The comparison uses raw fields
+without Flinder's microscope calibration, colour correction or JPEG crop
+round trip. All 92 proposals were rejected, including every marked target.
+This tests transfer to these images only. It cannot measure accuracy of
+the original Flinder system. The external weights are neither bundled nor
+downloaded by the app. Keep that test out of production scanning.
+
+## Repeat on your own lab PC
+
+1. Keep optics, exposure, camera resolution and objective fixed. Collect
+   independent chips, backgrounds, edge fields and hard negatives. Set aside
+   unseen fields before starting.
+2. In **Train**, confirm targets in at least two photos, then choose **Compare
+   methods**. It reports held-out point hits and median region detection
+   time at grid 5, excluding overlay rendering. The table above includes
+   overlay rendering, so expect different timings.
+3. Confirm both classes for guided training. In **Find**, test each version
+   on the same unseen photos and blanks. Count misses, spurious regions and
+   duplicates separately. Save all frames for the first short scan.
+
+For a reproducible development run, use a source checkout and its runtime
+Python. Provide a trusted review. The script verifies image hashes, uses
+temporary training files and prints aggregate JSON. Keep reviews and results
+private. Omit `--neural` for colour methods only.
+
+```sh
+python tools/compare_methods.py "my.review.json" --neural
+python tools/compare_methods.py "my.review.json" --time-model "models/starters/bn-good_for_gate-5x.flake.json"
+```
+
+Repeat `--time-model` for model B. To reproduce the exploratory table on a
+positive-only review, use `--neural --proxy-background` and optionally
+`--flinder-hbn "/path/to/hBN/trained_model.h5"`. Only the exact reference
+weights are accepted, verified by SHA-256. The script constructs the inference
+layers locally. It never downloads code or imports an external model definition.
+See [evaluation limits](EVALUATION.md) for the historical neural class handling.

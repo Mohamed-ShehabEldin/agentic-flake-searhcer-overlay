@@ -90,7 +90,7 @@ class ChipDialog(QDialog):
         form.addRow(self.vertical)
         form.addRow(self.mirror)
         self.enhanced = QCheckBox("Enhanced smart scan · follow tilt (experimental)")
-        self.enhanced.setVisible(bool(start_corner in CORNERS and axes))
+        self.enhanced.setVisible(bool(not single and start_corner in CORNERS and axes))
         form.addRow(self.enhanced)
         self.dx, self.dy = spin(-1000, 1000, 10), spin(-1000, 1000, -10)
         self.width_limit, self.height_limit = spin(1, 20000, 200), spin(0, 20000, 0 if single else 100)
@@ -218,7 +218,11 @@ class ChipDialog(QDialog):
                                 self.height_limit.value(), self.tolerance.value(), self.gap.value(),
                                 self.mirror.isChecked(), self.enhanced.isChecked(), self.vertical.isChecked()).validate()
                 pitch = plan.dx if plan.vertical else plan.dy
-                if plan.enhanced and (self.start_corner not in CORNERS or not self.axes or abs(pitch) < 2
+                if self.start_corner:
+                    for axis, outward in seek_axes(self.start_corner):
+                        if (plan.dx if axis == "X" else plan.dy) * outward > 0:
+                            raise ValueError(f"Reverse the {axis} pitch to scan into the chip from {self.start_corner}.")
+                if plan.enhanced and (plan.rows == 1 or self.start_corner not in CORNERS or not self.axes or abs(pitch) < 2
                                       or (plan.dy < 0) != self.start_corner.startswith("top")
                                       or (plan.dx > 0) != self.start_corner.endswith("left")):
                     raise ValueError("Use an inward scan and at least two steps between passes.")
@@ -242,6 +246,10 @@ class ChipDialog(QDialog):
                         message = (route_description(self.start_corner, self.axes, plan.dx, plan.dy, plan.vertical) +
                                    " Motor limits " + self.axes.travel((plan.cols-1)*plan.dx, (plan.rows-1)*plan.dy, plan.vertical)
                                    + f" steps. Save all frames, up to {plan.cols*plan.rows}.")
+                    if plan.rows == 1:
+                        motor, count = self.axes.command("X", plan.dx) if self.axes else ("X", plan.dx)
+                        message = (f"Single pass · motor {motor} {count:+} per move. "
+                                   f"Up to {(plan.cols-1)*abs(count)} steps and {plan.cols} saved frames.")
                     if plan.enhanced:
                         margin = min(5, abs(pitch)//2)
                         raw, extra = self.axes.command("X" if plan.vertical else "Y", margin if pitch < 0 else -margin)

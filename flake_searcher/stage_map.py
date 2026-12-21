@@ -54,13 +54,16 @@ def seek_axes(target):
     return tuple(sides[word] for word in target.split())
 
 
-def route_description(corner, axes, dx, dy, vertical=False):
+def route_description(corner, axes, dx, dy, vertical=False, zigzag=True):
     across = "right" if dx > 0 else "left"
     next_row = "up" if dy > 0 else "down"
     if vertical:
         across, next_row = next_row, across
     start = corner.capitalize() if corner else "From here"
-    return f"{start} · {across} first, step {next_row}, then reverse. Motors {axes.travel(dx, dy, vertical)}."
+    if corner in EDGES:
+        start += " edge"
+    turn = "reverse" if zigzag else "return to the start line"
+    return f"{start} · {across} first, step {next_row}, then {turn}. Motors {axes.travel(dx, dy, vertical)}."
 
 
 def device_key(mc):

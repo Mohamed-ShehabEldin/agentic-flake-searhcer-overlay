@@ -41,6 +41,23 @@ class GuidedReviewTests(unittest.TestCase):
         self.project = make_review(self.photos, "Sample 5×")
         self.rows = self.project["images"]
 
+    def test_detector_report_is_aggregate_and_leaves_review_intact(self):
+        from tools.compare_methods import compare
+        for i, row in enumerate(self.rows):
+            row.update(decision="yes", xy=[45, 80], rgb=[140+i*12, 190+i*12, 110+i*12])
+        self.rows.append(copy.deepcopy(self.rows[0]))
+        before = copy.deepcopy(self.project)
+        report = compare(self.project, 1, False, False, None)
+        self.assertEqual(self.project, before)
+        self.assertEqual(report["photos"], 3)
+        self.assertEqual(set(report["methods"]), {"rgb", "contrast", "contour"})
+        self.assertTrue(all(m["points"] == 3 for m in report["methods"].values()))
+        self.assertNotIn(self.root.name, json.dumps(report))
+        self.assertNotIn(self.rows[0]["name"], json.dumps(report))
+        self.rows[0]["sha256"] = "changed"
+        with self.assertRaisesRegex(ValueError, "Photo has changed"):
+            compare(self.project, 1, False, False, None)
+
     def dialog(self, neural=False):
         dlg = ReviewDialog(self.path, self.project, neural=neural)
         self.addCleanup(dlg.close)
@@ -67,6 +84,10 @@ class GuidedReviewTests(unittest.TestCase):
         self.assertEqual(len(fit(saved, "contour").data["include"]), 4)
         result = compare(saved)
         self.assertEqual(len(result), 2)
+        self.assertTrue(all(r[m]["region_ms"] >= 0 for r in result for m in ("rgb", "contrast", "contour")))
+        dlg.compare_methods()
+        self.assertIn("ms", dlg.info.text())
+        self.assertIn("4/4 points", dlg.info.text())
         self.assertTrue(all(row["contrast"]["hits"] == 2 for row in result))
         dlg.go(0)
         dlg.clear_labels()
