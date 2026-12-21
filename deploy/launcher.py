@@ -17,9 +17,9 @@ import urllib.request
 from urllib.parse import urlparse
 from zipfile import BadZipFile, ZipFile
 
-REPO = "Mohamed-ShehabEldin/flake-sreacher-overlay"
+REPO = "Mohamed-ShehabEldin/agentic-flake-searhcer-overlay"
 API = f"https://api.github.com/repos/{REPO}"
-ROOT = Path.home() / "Flake Searcher" / "app"
+ROOT = Path.home() / "Agentic Flake Searcher" / "app"
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 MAX_SIZE = 64 * 1024 * 1024
 HOSTS = {"github.com", "api.github.com", "release-assets.githubusercontent.com",
@@ -156,7 +156,7 @@ def check_installed():
     folder = ROOT / tag
     state = json.loads((folder / ".flake-searcher/install-state.json").read_text(encoding="utf-8"))
     prefix = Path(state["environment_prefix"])
-    if not prefix.is_absolute() or prefix.name != "flake-searcher-" + tag:
+    if not prefix.is_absolute() or prefix.name != "agentic-flake-searcher-" + tag:
         raise ValueError("The installation record does not match the selected release.")
     script = Path(__file__).with_name("windows_check.py")
     subprocess.run([str(prefix / "python.exe"), "-I", "-X", "utf8", str(script), str(folder)],
@@ -177,7 +177,7 @@ def run(args):
         release = api("/releases/latest")
         tag = checked_tag(release["tag_name"])
     folder = ROOT / tag
-    print(f"Flake Searcher {tag}  |  Conda environment flake-searcher-{tag}\n{folder}", flush=True)
+    print(f"Flake Searcher {tag}  |  Conda environment agentic-flake-searcher-{tag}\n{folder}", flush=True)
     if not folder.exists():
         release = release or api("/releases/tags/" + tag)
         if release["tag_name"] != tag:
@@ -196,7 +196,7 @@ def run(args):
     profile = "full" if args.full or state.get("profile") == "full" else "runtime"
     prefix = Path(state.get("environment_prefix", ""))
     python = prefix / ("python.exe" if os.name == "nt" else "bin/python")
-    if (args.repair or state.get("environment") != "flake-searcher-" + tag
+    if (args.repair or state.get("environment") != "agentic-flake-searcher-" + tag
             or state.get("profile") != profile or not python.is_file()):
         print(f"Setting up {profile}. The first installation can take several minutes.", flush=True)
         subprocess.run(command + ["--setup", profile], cwd=folder, check=True)
@@ -209,8 +209,33 @@ def run(args):
         os.replace(tmp.name, current)
 
 
+def source_start(folder, check=False):
+    """Use only the extracted preview. Never fetch or activate a stable release."""
+    installer = folder / "deploy_flake_searcher.py"
+    if not installer.is_file():
+        raise ValueError("Extract the entire Agentic preview ZIP first.")
+    command = [sys.executable, "-u", str(installer)]
+    state = folder / ".flake-searcher/install-state.json"
+    config = json.loads(state.read_text()) if state.exists() else {}
+    prefix = Path(config.get("environment_prefix", ""))
+    interpreter = prefix / ("python.exe" if os.name == "nt" else "bin/python")
+    ready = (config.get("environment") == "agentic-flake-searcher"
+             and prefix.is_absolute() and prefix.name == "agentic-flake-searcher"
+             and interpreter.is_file())
+    if check:
+        if not ready:
+            raise ValueError("Start the Agentic preview first.")
+        subprocess.run([str(interpreter), "-I", str(folder / "deploy/windows_check.py"),
+                        str(folder)], cwd=folder, check=True)
+        return
+    if not ready:
+        subprocess.run(command + ["--setup", "runtime"], cwd=folder, check=True)
+    subprocess.run(command + ["--launch"], cwd=folder, check=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", action="store_true", help="run this extracted preview")
     versions = parser.add_mutually_exclusive_group()
     versions.add_argument("--version", help="install or reopen an exact tag, e.g. v0.3.0")
     versions.add_argument("--latest", action="store_true", help="switch to the latest stable release")
@@ -224,7 +249,9 @@ def main(argv=None):
     try:
         if sys.version_info < (3, 10):
             raise ValueError("Run this file using Miniconda with Python 3.10 or later.")
-        if args.check:
+        if args.source:
+            source_start(Path(__file__).resolve().parents[1], args.check)
+        elif args.check:
             check_installed()
         else:
             run(args)

@@ -53,7 +53,7 @@ class LocalReviewTests(unittest.TestCase):
                     return_value=str(self.photos)) as folder,
               patch("flake_searcher.review_dialog.QInputDialog.getText",
                     return_value=("Few-layer graphene 5×", True))):
-            library = self.root / "Flake Searcher"
+            library = self.root / "Agentic Flake Searcher"
             window = MainWindow()
             self.addCleanup(window.close)
             find, train = window.A_Eye_Tab, window.ai_tab

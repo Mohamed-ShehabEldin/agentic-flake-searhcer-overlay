@@ -4,6 +4,7 @@ from PyQt5 import uic
 import os
 import cv2
 import time
+from threading import Lock
 from collections import deque
 from copy import copy
 
@@ -58,21 +59,47 @@ class ScanWorker(QThread):
         self.zigzag              = zigzag
         self.owner               = owner
         self._stop               = False
+        self._speed_lock = Lock()
+
+    def speeds(self):
+        with self._speed_lock:
+            return self.fast_speed, self.slow_speed
+
+    def reduce_speed(self, expected):
+        """Only the scan owner issues serial commands, at the next move boundary."""
+        with self._speed_lock:
+            if self._stop or expected != (self.fast_speed, self.slow_speed):
+                return False
+            proposed = tuple(round(v * 0.8, 6) for v in expected)
+            try:
+                for before, after in zip(expected, proposed):
+                    if MotionController._speed_to_delay(after) <= MotionController._speed_to_delay(before):
+                        return False
+            except MotionError:
+                return False
+            self.fast_speed, self.slow_speed = proposed
+            return True
 
     def stop(self):
         self._stop = True
 
     def _move_fast(self, mc, steps):
+        speed = self.speeds()[0]
+        if self._stop:
+            return
         if self.fast_axis == 'x':
-            mc.move_x(steps, speed=self.fast_speed, owner=self.owner)
+            mc.move_x(steps, speed=speed, owner=self.owner)
         else:
-            mc.move_y(steps, speed=self.fast_speed, owner=self.owner)
+            mc.move_y(steps, speed=speed, owner=self.owner)
 
     def _move_slow(self, mc):
+        speed = self.speeds()[1]
+        if self._stop:
+            return
         if self.fast_axis == 'x':
-            mc.move_y(self.slow_angle, speed=self.slow_speed, owner=self.owner)
+            mc.move_y(self.slow_angle, speed=speed, owner=self.owner)
         else:
-            mc.move_x(self.slow_angle, speed=self.slow_speed, owner=self.owner)
+            mc.move_x(self.slow_angle, speed=speed, owner=self.owner)
 
     def run(self):
         mc    = self.mc
@@ -92,6 +119,8 @@ class ScanWorker(QThread):
 
                     # screenshot at current position first (no pre-move)
                     time.sleep(SETTLE_S)
+                    if self._stop:
+                        return
                     if not mc.is_connected() or not mc.is_position_valid():
                         raise MotionError("Stage disconnected or its position became unknown.")
                     x, y, z = mc.get_x(), mc.get_y(), mc.get_z()
@@ -175,6 +204,8 @@ class AutoScan(QWidget):
         self.image_frame_manager = image_frame_manager
         self.a_eye_tab           = a_eye_tab
         self.worker              = None
+        self.scan_number = 0
+        self.scan_counts = {}
         self._workers            = []   # strong refs — prevent GC while thread runs
         self._move_queue         = deque()
         self._worker_busy        = False
@@ -514,6 +545,11 @@ class AutoScan(QWidget):
             save_all, save_folder,
             ratio, batch_size, radius, zigzag, owner,
         )
+        self.scan_number += 1
+        self.scan_counts = dict(state="running", positions=0, total=slow_n * fast_n,
+                                candidate_frames=0, errors=0,
+                                detectors=1 + int(bool(self.worker.pipeline.second_path))
+                                if self.worker.pipeline._model is not None else 0)
         self.worker.step_done.connect(self.on_step_done)
         self.worker.stage_failed.connect(self.on_stage_failed)
         self.worker.save_failed.connect(self.on_save_failed)
@@ -534,14 +570,17 @@ class AutoScan(QWidget):
     def stop_scan(self):
         if self.worker:
             self.worker.stop()
+            self.scan_counts["state"] = "stopping"
             self._set_scan_status("Stopping after the current operation…", "warning")
             report("[AutoScan] Stop requested.")
 
     def on_save_failed(self, message):
+        self.scan_counts["state"] = "save failed"
         self._scan_error = message
         self._set_scan_status(f"Scan stopped. Could not save the frame at {message}", "error")
 
     def on_stage_failed(self, message):
+        self.scan_counts["state"] = "stage error"
         self._scan_error = message
         self._set_scan_status(f"Scan aborted — stage error: {message}", "error")
         self.manual_tab._set_controller_status(f"Stage error — {message}", "error")
@@ -549,6 +588,12 @@ class AutoScan(QWidget):
         report(f"[AutoScan] Scan aborted — stage error: {message}")
 
     def on_step_done(self, info):
+        if self.scan_counts:
+            # A failed inference also emits a normal progress event for this position.
+            visited = info["slow_i"] * self.worker.fast_n + info["fast_j"] + 1
+            self.scan_counts["positions"] = visited
+            self.scan_counts["errors"] += int("error" in info)
+            self.scan_counts["candidate_frames"] += int(bool(info.get("flake_found")))
         self._set_progress(info.get('done', 0), info.get('total', 1))
         if 'error' in info:
             self._set_scan_status(f"Frame error: {info['error']}", "warning")
@@ -563,6 +608,8 @@ class AutoScan(QWidget):
         )
 
     def on_finished(self):
+        if self.scan_counts.get("state") in ("running", "stopping"):
+            self.scan_counts["state"] = "stopped" if self.worker._stop else "finished"
         mc = self.mc()
         if mc is not None and self._scan_owner is not None:
             mc.release_exclusive(self._scan_owner)

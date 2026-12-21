@@ -59,7 +59,7 @@ class ResponsiveMainWindowTests(unittest.TestCase):
 
         tab_bar = self.window.all_tabWidget.tabBar()
         self.assertEqual([tab_bar.tabText(i) for i in range(tab_bar.count())],
-                         ["Stage", "Find", "Scan", "Train"])
+                         ["Stage", "Find", "Scan", "Train", "Agent"])
         self.assertFalse(tab_bar.usesScrollButtons())
         for index in range(tab_bar.count()):
             with self.subTest(index=index):

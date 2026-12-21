@@ -1,20 +1,15 @@
-# Flake Searcher launcher
+# Agentic launcher
 
-[Download the small launcher ZIP](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
-
-## First use
-
-1. Install [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install) if this PC has no Conda installation. Anaconda and Miniforge also work. Use a distribution with Python 3.10 or newer.
-2. Extract the ZIP and keep the **deploy** folder together. On Windows 10/11 x64 double-click **Start Flake Searcher.cmd**. On an Apple Silicon Mac open **Start Flake Searcher.command**. If macOS does not open it directly, run `bash "Start Flake Searcher.command"` in Terminal from this folder.
-3. Leave the console open. The first run downloads the latest stable application, builds its own Conda environment, verifies the included detectors and opens the app. Allow several minutes, a network connection and about 5 GB of free space. No Git, VS Code, manual environment creation or AI service account is needed.
-4. In **Find**, select a model matching your objective and use **Test photo**. Add a second model if desired. Start with known examples and blank substrate.
-
-Open the same Start file again to run offline. The launcher remembers your version when the app exits successfully. Your reviews and saved colour models live in **Flake Searcher** in your home folder. Each downloaded application has its own subfolder under **Flake Searcher/app** and its own environment such as `flake-searcher-v0.4.0`. The separate source checkout environment `flake-searcher` stays available.
+For this preview, extract the entire repository and use **Start Agentic
+Flake Searcher.cmd** or **Start Agentic Flake Searcher.command** one folder
+above this one. These files pass `--source` to the launcher to install and run
+the extracted code. The standalone version picker is reserved for future
+packaged releases of the agentic project.
 
 ## Check a Windows installation
 
-After the first launch, close Flake Searcher and double-click **Check Windows.cmd**.
-It uses the selected version offline, opens all four tabs, loads all 14 included
+After the first launch, close Flake Searcher and double-click **Check Agentic Windows.cmd**.
+It uses the selected version offline, opens all five tabs, loads all 14 included
 models and checks dual detection on a synthetic image. Look for **PASS** in the
 console. It does not operate the stage, take screenshots of the microscope,
 train a model or change the selected version. If a check fails, save the console
@@ -25,9 +20,9 @@ compare **Check microscope view** with the same field on screen. Confirm the
 capture area and objective before filtering scans. Check serial drivers,
 stage directions and motion on the actual hardware following your lab procedure.
 
-## Changing versions
+## Packaged releases only
 
-On Windows double-click **Choose version.cmd**. For other systems, run `python launcher.py --choose` from this folder using your Conda base Python. Pick a number to install or switch. The list includes packaged stable releases starting at v0.3.0. If offline, previously downloaded versions are available. You can always reopen one by tag. Earlier GitHub versions use their original setup instructions.
+On Windows double-click **Choose version.cmd**. For other systems, run `python launcher.py --choose` from this folder using your Conda base Python. Pick a number to install or switch. The list requires packaged stable releases on this repository. If offline, previously downloaded versions are available. You can always reopen one by tag. Earlier GitHub versions use their original setup instructions.
 
 | Command in a Conda prompt | Action |
 | --- | --- |

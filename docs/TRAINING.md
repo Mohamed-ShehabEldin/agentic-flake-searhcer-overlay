@@ -2,7 +2,7 @@
 
 The **runtime** installation supports both guided training methods.
 After setup, review, training and inference work offline without any provider,
-account or API key. Files stay on this computer unless you copy them elsewhere.
+account or API key. Training stays local. Agent chat has separate [sharing controls](../README.md#try-agent).
 
 ## Find flakes with an existing model
 
@@ -14,7 +14,7 @@ can skip the Stage tab entirely when working with image files.
 - `.h5` is a compatible Keras neural network. Load trusted files only.
 - `.review.json` saves decisions for **Train**. It is not a detector.
 
-The dropdown reads local files only. It checks `Flake Searcher/models` in
+The dropdown reads local files only. It checks `Agentic Flake Searcher/models` in
 your home folder, plus these project folders when present
 
 - `models/starters`, `models/detector` and `models/pilot`
@@ -90,7 +90,7 @@ No suggestions train, save or replace an active detector automatically.
 5. The app reloads the new model to verify that its outputs survive saving.
    Choose **Use in Find** to try it, then check known targets and blank
    photos under the same conditions. The default destination is the
-   **Flake Searcher/models** folder in your home directory.
+   **Agentic Flake Searcher/models** folder in your home directory.
 
 Guided training uses the runtime installation. It takes pixels close in
 colour to each confirmed point within a 5 × 5 patch, balances positive and
@@ -113,7 +113,7 @@ requires no SAM2 checkpoint or separate data collection.
    next pending photo. **Skip photo** withholds the positive sample.
    **Clear photo labels** resets that photo. The outline is approximate.
 4. Select **Train and save**. Beginner mode creates an RGB model without
-   physical size filters. The app saves reviews under `Flake Searcher` in
+   physical size filters. The app saves reviews under `Agentic Flake Searcher` in
    your home folder and models in its `models` subfolder. No additional
    output folder is required. Every training run creates a separate file.
 5. Choose **Use in Find** to load this exact version or close the review

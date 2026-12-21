@@ -29,7 +29,7 @@ def main():
     assert app.platformName() == "windows"
     window = MainWindow()
     try:
-        assert window.tab_widget.count() == 4
+        assert window.tab_widget.count() == 5
         for i in range(window.tab_widget.count()):
             window.tab_widget.setCurrentIndex(i)
             app.processEvents()
@@ -50,7 +50,7 @@ def main():
         find._show_result(*result)
         app.processEvents()
         assert not find.graphicsView.grab().isNull()
-        print("PASS - All four tabs opened and both graphene detectors matched the test image.")
+        print("PASS - All five tabs opened and both graphene detectors matched the test image.")
         print("No hardware was connected. Camera capture and stage movement still require lab checks.")
     finally:
         window.close()

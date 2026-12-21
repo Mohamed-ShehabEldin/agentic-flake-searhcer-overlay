@@ -58,7 +58,7 @@ class LauncherTests(unittest.TestCase):
             self.assertTrue(check)
             commands.append(cmd)
             if "--setup" in cmd:
-                prefix = self.root / "envs" / ("flake-searcher-" + TAG)
+                prefix = self.root / "envs" / ("agentic-flake-searcher-" + TAG)
                 python = setup.environment_python(prefix)
                 python.parent.mkdir(parents=True, exist_ok=True)
                 python.touch()
@@ -85,7 +85,7 @@ class LauncherTests(unittest.TestCase):
         state = folder / ".flake-searcher"
         state.mkdir(parents=True)
         (self.root / "current.txt").write_text(TAG)
-        prefix = self.root / "envs" / ("flake-searcher-" + TAG)
+        prefix = self.root / "envs" / ("agentic-flake-searcher-" + TAG)
         (state / "install-state.json").write_text(json.dumps({"environment_prefix": str(prefix)}))
         with patch.object(launcher, "fetch", side_effect=AssertionError("no network")), \
                 patch.object(launcher.subprocess, "run") as run:
@@ -137,8 +137,8 @@ class LauncherTests(unittest.TestCase):
                 launcher.check_url(url)
 
     def test_setup_scoped_to_release(self):
-        with patch.object(setup, "CONDA_ENVIRONMENT", "flake-searcher"), patch.object(setup, "setup") as install:
+        with patch.object(setup, "CONDA_ENVIRONMENT", "agentic-flake-searcher"), patch.object(setup, "setup") as install:
             self.assertEqual(setup.main(["--release", "v0.0.0", "--setup", "runtime"]), 1)
             install.assert_not_called()
             self.assertEqual(setup.main(["--release", TAG, "--setup", "runtime"]), 0)
-            self.assertIn("flake-searcher-" + TAG, setup.conda_environment_command(Path("conda"), False))
+            self.assertIn("agentic-flake-searcher-" + TAG, setup.conda_environment_command(Path("conda"), False))

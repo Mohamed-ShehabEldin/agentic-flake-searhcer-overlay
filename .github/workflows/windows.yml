@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ fromJSON(github.event_name == 'release' && '["published"]' || '["preview","full","published"]') }}
+        build: ${{ fromJSON(github.event_name == 'release' && '["published"]' || '["preview","full"]') }}
     defaults:
       run:
         shell: pwsh
@@ -45,14 +45,14 @@ jobs:
           & $env:CONDA_PYTHON_EXE tools/package_release.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $version = Get-ChildItem dist -Directory | Select-Object -First 1 -ExpandProperty Name
-          $app = "$HOME\Flake Searcher\app\$version"
+          $app = "$HOME\Agentic Flake Searcher\app\$version"
           Expand-Archive -LiteralPath "dist\$version\Flake-Searcher-$version.zip" -DestinationPath $app
           Copy-Item "dist\$version\Flake-Searcher-Deploy.zip" "$env:RUNNER_TEMP\launcher.zip"
           "TEST_TAG=$version" >> $env:GITHUB_ENV
       - name: Download the public launcher
         if: matrix.build == 'published'
         run: |
-          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip' -OutFile "$env:RUNNER_TEMP\launcher.zip"
+          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/latest/download/Flake-Searcher-Deploy.zip' -OutFile "$env:RUNNER_TEMP\launcher.zip"
       - name: Install with the Windows launcher and reopen offline
         if: matrix.build != 'full'
         run: |
@@ -66,9 +66,9 @@ jobs:
           $env:HTTPS_PROXY = 'http://127.0.0.1:1'
           & $cmd --install-only
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tag = (Get-Content "$HOME\Flake Searcher\app\current.txt" -Raw).Trim()
+          $tag = (Get-Content "$HOME\Agentic Flake Searcher\app\current.txt" -Raw).Trim()
           if ($env:GITHUB_EVENT_NAME -eq 'release' -and $tag -ne $env:GITHUB_REF_NAME) { throw "Installed $tag instead of $env:GITHUB_REF_NAME" }
-          "APP_ROOT=$HOME\Flake Searcher\app\$tag" >> $env:GITHUB_ENV
+          "APP_ROOT=$HOME\Agentic Flake Searcher\app\$tag" >> $env:GITHUB_ENV
           "TEST_TAG=$tag" >> $env:GITHUB_ENV
       - name: Verify runtime and all included models
         run: |
@@ -91,7 +91,7 @@ jobs:
             if (!(Test-Path $check)) { $check = '.\deploy\Check Windows.cmd' }
             & $check --no-pause
           } else {
-            & $env:APP_PYTHON -I deploy/windows_check.py $env:APP_ROOT
+            & '.\Check Agentic Windows.cmd' --no-pause
           }
       - name: Segment a synthetic patch with the CPU checkpoint
         if: matrix.build == 'full'

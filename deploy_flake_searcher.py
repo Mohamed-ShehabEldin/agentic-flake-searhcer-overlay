@@ -34,7 +34,7 @@ MANIFEST_PATH = PROJECT_ROOT / "assets" / "manifest.json"
 CHECKPOINT_PATH = PROJECT_ROOT / "assets" / "checkpoints" / "sam2.1_hiera_small.pt"
 LEGACY_CHECKPOINT_PATH = PROJECT_ROOT / "ai" / "auto_scan_v1" / "sam2.1_hiera_small.pt"
 
-CONDA_ENVIRONMENT = "flake-searcher"
+CONDA_ENVIRONMENT = "agentic-flake-searcher"
 PYTHON_VERSION = "3.12"
 MIN_HOST_PYTHON = (3, 10)
 MINICONDA_URL = "https://www.anaconda.com/docs/getting-started/miniconda/install"
@@ -681,7 +681,7 @@ def main(arguments: list[str] | None = None) -> int:
             from flake_searcher import __version__
             if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.release) or args.release != f"v{__version__}":
                 raise DeploymentError("Release tag does not match this application version.")
-            CONDA_ENVIRONMENT = f"flake-searcher-{args.release}"
+            CONDA_ENVIRONMENT = f"agentic-flake-searcher-{args.release}"
         if args.setup:
             setup(args.setup, conda_hint=args.conda, preview=args.preview)
         elif args.verify:

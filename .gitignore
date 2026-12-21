@@ -61,3 +61,10 @@ evaluation-results/
 *.review.json
 *.flake.json
 !models/starters/*.flake.json
+
+flakes/
+datapoints/
+.env
+.env.*
+*.wav
+*.m4a

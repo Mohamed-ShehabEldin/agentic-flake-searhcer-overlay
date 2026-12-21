@@ -5,6 +5,7 @@ from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
 
 from .window_interaction_handler import WindowInteractionHandler
 
+from .agent_tab import AgentTab
 from .manual_tab import ManualTab
 from .training_tab import TrainingAiTab
 from .autoscan_tab import AutoScan
@@ -46,6 +47,10 @@ class MainWindow(QMainWindow):
         self.tab_widget.addTab(self.A_Eye_Tab,     "Find")
         self.tab_widget.addTab(self.autoscan_tab,  "Scan")
         self.tab_widget.addTab(self.ai_tab,        "Train")
+        self.agent = AgentTab(self)
+        self.tab_widget.addTab(self.agent, "Agent")
+        self.setWindowTitle("Agentic Flake Searcher · Preview")
+        self.window_title_label.setText("Flake Agent")
         self.expert = QCheckBox("Expert")
         self.expert.setToolTip("Show manual training, detector settings and extra stage controls")
         self.window_header_layout.insertWidget(2, self.expert)
@@ -107,7 +112,7 @@ class MainWindow(QMainWindow):
             # The Windows Qt style reports wider tab text metrics than Cocoa.
             # Keep every full label visible inside the bounded control panel.
             self.tab_widget.tabBar().setStyleSheet(
-                "QTabBar::tab { min-width: 0; padding: 7px 2px; }"
+                "QTabBar::tab { min-width: 0; padding: 7px 2px; min-width: 46px; }"
             )
         requested = max(PANEL_PREFERRED_WIDTH, self.tab_widget.tabBar().sizeHint().width())
         self.panel_width = min(PANEL_MAX_WIDTH, max(PANEL_MIN_WIDTH, requested))
@@ -239,6 +244,18 @@ class MainWindow(QMainWindow):
         super().hideEvent(event)
 
     def closeEvent(self, event):
+        if self.autoscan_tab.worker:
+            self.autoscan_tab.stop_scan()
+            self.tab_widget.setCurrentWidget(self.autoscan_tab)
+            event.ignore()
+            return
+        if self.manual_tab.has_active_motion() or self.autoscan_tab.has_active_jogging():
+            event.ignore()
+            return
+        if any(tab.worker and tab.worker.isRunning() for tab in (self.A_Eye_Tab, self.ai_tab)):
+            event.ignore()
+            return
+        self.agent.shutdown()
         if self._external_handle_ready:
             self.move_mark_2.close()
         super().closeEvent(event)

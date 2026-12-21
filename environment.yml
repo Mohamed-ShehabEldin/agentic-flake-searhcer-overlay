@@ -1,4 +1,4 @@
-name: flake-searcher
+name: agentic-flake-searcher
 channels:
   - conda-forge
   - nodefaults

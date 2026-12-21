@@ -205,7 +205,7 @@ class DeploymentTests(unittest.TestCase):
         conda = Path("/miniconda/bin/conda")
         commands = []
         with tempfile.TemporaryDirectory() as folder:
-            prefix = Path(folder) / "flake-searcher"
+            prefix = Path(folder) / "agentic-flake-searcher"
             python = prefix / "bin" / "python"
             python.parent.mkdir(parents=True)
             python.touch()
@@ -228,7 +228,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertLess(dependency_index, sam2_index)
 
     def test_windows_environment_python_is_conda_prefix_python(self):
-        prefix = Path("C:/Users/QMLab/miniconda3/envs/flake-searcher")
+        prefix = Path("C:/Users/QMLab/miniconda3/envs/agentic-flake-searcher")
         self.assertEqual(deploy.environment_python(prefix, "Windows"), prefix / "python.exe")
 
     def test_launch_uses_conda_environment_python_directly(self):
@@ -240,7 +240,7 @@ class DeploymentTests(unittest.TestCase):
         }
         for system in ("Windows", "Darwin"):
             with self.subTest(system=system), tempfile.TemporaryDirectory() as folder:
-                prefix = Path(folder) / "flake-searcher"
+                prefix = Path(folder) / "agentic-flake-searcher"
                 python = deploy.environment_python(prefix, system)
                 python.parent.mkdir(parents=True)
                 python.touch()
@@ -264,11 +264,11 @@ class DeploymentTests(unittest.TestCase):
                 deploy.launch()
 
     def test_conda_environment_list_parses_json(self):
-        output = json.dumps({"envs": ["C:/miniconda3", "C:/miniconda3/envs/flake-searcher"]})
+        output = json.dumps({"envs": ["C:/miniconda3", "C:/miniconda3/envs/agentic-flake-searcher"]})
         result = type("Result", (), {"stdout": output})()
         with patch.object(deploy.subprocess, "run", return_value=result):
             prefixes = deploy.conda_environment_prefixes(Path("conda.exe"))
-        self.assertEqual(prefixes[-1].name, "flake-searcher")
+        self.assertEqual(prefixes[-1].name, "agentic-flake-searcher")
 
     def test_conda_commands_use_classic_solver_for_compatibility(self):
         self.assertEqual(deploy.command_environment()["CONDA_SOLVER"], "classic")

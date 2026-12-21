@@ -2,11 +2,8 @@
 
 ## Lab computers
 
-[Download the launcher ZIP](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
-and follow the [launcher instructions](../deploy/README.md). This is the
-simplest setup. The launcher defaults to runtime and isolates each version
-in a separate Conda environment. The remaining instructions cover installing
-a source checkout directly.
+Use the [preview instructions](../README.md#open-the-preview) to run the
+extracted source with one double-click. The details below cover manual setup.
 
 ## Requirements
 
@@ -15,7 +12,7 @@ a source checkout directly.
 - Approximately 5 GB free for runtime setup or 10 GB for full setup.
 - Internet access during setup.
 
-The deployer uses Conda to create an environment named `flake-searcher` with
+The deployer uses Conda to create an environment named `agentic-flake-searcher` with
 Python 3.12. It does not modify the base environment, install system-wide
 packages, or request administrator access. Intel macOS is detected, but the
 pinned TensorFlow and PyTorch versions do not provide Intel Mac wheels, so this
@@ -89,11 +86,11 @@ segmentation using a synthetic image on Windows Server 2022 x64. The runtime
 profile uses native TensorFlow wheels without CUDA. SAM2 is only needed for
 manual collection in the full profile.
 
-For the lab PC, close the app and run **Check Windows.cmd** in the extracted
-deploy folder. Check the live image, display scaling, COM port and stage
+For the lab PC, close the app and run **Check Agentic Windows.cmd** in the extracted
+project folder. Check the live image, display scaling, COM port and stage
 separately on the microscope. See the [lab checklist](../deploy/README.md#check-a-windows-installation).
 
-After setup, the deployer prints the exact `flake-searcher` interpreter path.
+After setup, the deployer prints the exact `agentic-flake-searcher` interpreter path.
 In VS Code press **Ctrl+Shift+P**, choose **Python: Select Interpreter**, and
 select that path. Alternatively, use deployer option 4; it launches through
 that exact environment interpreter and therefore cannot accidentally use the

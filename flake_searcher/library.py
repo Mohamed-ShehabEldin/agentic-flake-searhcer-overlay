@@ -8,7 +8,7 @@ from .paths import PROJECT_ROOT, MODELS_ROOT
 
 
 def library_root():
-    return Path.home() / "Flake Searcher"
+    return Path.home() / "Agentic Flake Searcher"
 
 
 def review_files():

@@ -1,0 +1,233 @@
+"""Local review of proposed actions. No model-provided paths, commands or speeds."""
+from pathlib import Path
+
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                             QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
+                             QLabel, QMessageBox, QPushButton, QSpinBox)
+
+from .agent import JOGS, STARTERS, starter_path
+from .library import catalog, display_name, model_files
+from .motion_controller import MotionController, MotionError
+
+LABELS = {
+    "connect": "Choose stage port…", "scan": "Set up scan…",
+    "vision": "Preview image for AI…", "inspect": "Check view locally",
+    "colour": "Choose colour training photos…", "neural": "Choose neural training photos…",
+    "review": "Resume training review…", "load": "Choose primary model…",
+    "second": "Choose second model…", "stop": "Request scan stop",
+    "slower": "Reduce both speeds by 20%",
+}
+LABELS.update({key: f"Load {label}" for key, label in STARTERS.items()})
+LABELS.update({key: f"Jog {key} · {axis} {steps:+d} steps" for key, (axis, steps) in JOGS.items()})
+
+
+def confirm(parent, title, text):
+    box = QMessageBox(QMessageBox.Question, title, text, QMessageBox.Ok | QMessageBox.Cancel, parent)
+    box.setTextFormat(Qt.PlainText)
+    box.setDefaultButton(QMessageBox.Cancel)
+    return box.exec_() == QMessageBox.Ok
+
+
+def snapshot(window):
+    scan = window.autoscan_tab
+    mc = scan.mc()
+    ready = bool(mc and mc.is_connected() and mc.is_position_valid())
+    pipeline = scan.worker.pipeline if scan.worker else window.A_Eye_Tab.pipeline
+    # No paths, custom model names, raw exceptions or images in ordinary requests.
+    models = []
+    for path in (pipeline.active_path, pipeline.second_path):
+        if path:
+            key = Path(path).name.removesuffix(".flake.json")
+            models.append(STARTERS.get(key, "custom detector"))
+    data = dict(stage="ready" if ready else "disconnected or position unknown",
+                models=models, scan=scan.scan_counts.copy())
+    if ready:
+        data["motor_steps"] = [mc.get_x(), mc.get_y()]
+    if scan.worker:
+        data["fast_axis"] = scan.worker.fast_axis
+        data["fast_and_slow_rev_s"] = scan.worker.speeds()
+    return data
+
+
+def state_key(window):
+    """Bind proposals to the exact scan, stage and detector configuration."""
+    scan = window.autoscan_tab
+    worker = scan.worker
+    mc = scan.mc()
+    pipeline = window.A_Eye_Tab.pipeline
+    position = None
+    if not worker and mc and mc.is_position_valid():
+        position = (mc.get_x(), mc.get_y())
+    return (scan.scan_number, worker, worker.speeds() if worker else None, mc, position,
+            pipeline.active_path, pipeline.second_path)
+
+
+class ScanPlan(QDialog):
+    def __init__(self, parent, scan):
+        super().__init__(parent)
+        self.setWindowTitle("Review a new scan")
+        self.scan = scan
+        layout = QFormLayout(self)
+        self.fields = []
+        for axis in "xy":
+            row = QHBoxLayout()
+            for field, low, high, initial, suffix in [
+                ("multible", 1, 100, 2, " fields"), ("angle_bx", 1, 1000, 10, " steps"),
+                ("speed_bx", 0.008, 0.4, 0.1, " rev/s")
+            ]:
+                target = getattr(scan, f"{axis}_{field}")
+                control = QDoubleSpinBox() if field == "speed_bx" else QSpinBox()
+                if field == "speed_bx":
+                    control.setDecimals(3)
+                    control.setSingleStep(0.01)
+                control.setRange(low, high)
+                control.setValue(initial)
+                control.setSuffix(suffix)
+                row.addWidget(control)
+                self.fields.append((target, control))
+            layout.addRow(axis.upper(), row)
+        self.zigzag = QCheckBox("Zigzag rows")
+        self.zigzag.setChecked(True)
+        layout.addRow(self.zigzag)
+        self.travel = QLabel()
+        layout.addRow(self.travel)
+        for _, control in self.fields:
+            control.valueChanged.connect(self.update_travel)
+        self.zigzag.toggled.connect(self.update_travel)
+        self.update_travel()
+        pipeline = scan.a_eye_tab.pipeline
+        names = [display_name(p) for p in (pipeline.active_path, pipeline.second_path) if p]
+        info = QLabel("X first · Save all frames\n" + (" + ".join(names) or "No detector loaded"))
+        info.setTextFormat(Qt.PlainText)
+        info.setWordWrap(True)
+        layout.addRow(info)
+        self.folder = QPushButton("Choose output folder…")
+        self.folder.clicked.connect(self.choose)
+        self.destination = None
+        layout.addRow(self.folder)
+        layout.addRow(QLabel("Check travel and clearance. Keep the power disconnect accessible."))
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.start = buttons.button(QDialogButtonBox.Ok)
+        self.start.setText("Start scan")
+        self.start.setEnabled(False)
+        self.start.setAutoDefault(False)
+        buttons.button(QDialogButtonBox.Cancel).setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+    def choose(self):
+        path = QFileDialog.getExistingDirectory(self, "Save frames here")
+        if path:
+            self.destination = path
+            self.folder.setText(Path(path).name or path)
+            self.folder.setToolTip(path)
+            self.start.setEnabled(True)
+
+    def update_travel(self):
+        nx, dx, _, ny, dy, _ = [c.value() for _, c in self.fields]
+        self.travel.setText(f"{nx*ny} positions · From start to X +{(nx-1)*dx}, Y +{(ny-1)*dy} steps")
+
+    def run_scan(self):
+        if not self.destination:
+            return
+        for target, control in self.fields:
+            target.setValue(control.value())
+        self.scan.fast_x_rad.setChecked(True)
+        self.scan.zigizag_chkbx.setChecked(self.zigzag.isChecked())
+        self.scan.save_all_rad.setChecked(True)
+        self.scan.saving_folder_lineEdit.setText(self.destination)
+        self.scan.start_scan()
+
+
+def apply_action(panel, action, key):
+    window = panel.host
+    scan, stage, find = window.autoscan_tab, window.manual_tab, window.A_Eye_Tab
+
+    def unchanged():
+        return key == state_key(window)
+
+    if action not in LABELS or not unchanged():
+        return "Settings changed. Ask again."
+    if action == "stop":
+        panel.stop_scan()
+        return
+    if action == "slower":
+        worker = scan.worker
+        if not worker or not worker.isRunning() or not scan._controller_ready():
+            return "No active scan with a valid stage position."
+        if worker.reduce_speed(key[2]):
+            fast, slow = worker.speeds()
+            return f"Next moves use {fast:g} and {slow:g} rev/s on the fast and slow axes. This scan only."
+        return "Cannot reduce the speed further or the scan is stopping."
+    if scan.worker or stage.has_active_motion() or scan.has_active_jogging():
+        return "Stage busy. Wait for motion to finish."
+    if find.worker and find.worker.isRunning():
+        return "Wait for the current image check."
+    if action == "connect":
+        ports = stage.combo_connect_M
+        if not ports.count():
+            return "No serial ports found. Check USB and the driver, then reopen the app."
+        name, ok = QInputDialog.getItem(panel, "Connect stage", "Port",
+                                        [ports.itemText(i) for i in range(ports.count())], 0, False)
+        if ok and unchanged():
+            ports.setCurrentText(name)
+            stage.connect_M_device()
+            return stage.MController_status.text()
+        return "Connection cancelled."
+    if action in JOGS or action == "scan":
+        if not scan._controller_ready():
+            return "Connect the stage and confirm its position first."
+        if action == "scan":
+            plan = ScanPlan(panel, scan)
+            if plan.exec_() and unchanged() and scan._controller_ready():
+                plan.run_scan()
+                return scan.scan_info.text()
+            return "Scan cancelled."
+        axis, steps = JOGS[action]
+        mc = scan.mc()
+        speed = min(0.1, getattr(stage, axis.lower() + "_speed_bx").value())
+        try:
+            MotionController._speed_to_delay(speed)
+        except MotionError:
+            return "Invalid stage speed. Check Stage."
+        question = (f"Move {axis} by {steps:+d} steps at {speed:g} rev/s?\n"
+                    "Check clearance and axis orientation. Image motion can be reversed.")
+        if not confirm(panel, "Confirm one jog", question):
+            return "Jog cancelled."
+        if not unchanged() or not stage._require_controller(axis) or stage.has_active_motion() or scan.has_active_jogging():
+            return "Stage changed. Jog cancelled."
+        move = mc.move_x if axis == "X" else mc.move_y
+        stage._run(lambda: move(steps, speed=speed, owner=stage))
+        stage._current_worker.done.connect(panel.jog_done)
+        stage._current_worker.failed.connect(panel.jog_failed)
+        return "Jog requested. Waiting for the controller."
+    if action in ("colour", "neural", "review"):
+        train = window.ai_tab
+        if train.worker and train.worker.isRunning():
+            return "Training is busy."
+        if action != "review":
+            train.training_method.setCurrentIndex(int(action == "neural"))
+        train.review(action != "review")
+        return "Review closed."
+    if action in ("inspect", "vision"):
+        return panel.capture(action == "vision")
+    if action in STARTERS:
+        path = starter_path(action)
+    else:
+        entries = list(catalog(model_files()))
+        choice, ok = QInputDialog.getItem(panel, "Choose a trusted detector", "Model",
+            [name for name, _ in entries] + ["Browse…"], 0, False)
+        if not ok:
+            return "Selection cancelled."
+        if choice == "Browse…":
+            path, _ = QFileDialog.getOpenFileName(panel, "Trusted model", "", "Models (*.flake.json *.h5)")
+            if not path:
+                return "Selection cancelled."
+        else:
+            path = dict(entries)[choice]
+    if not unchanged():
+        return "Selection changed. Try again."
+    find.select_model(path, second=action == "second")
+    return find.info.text()

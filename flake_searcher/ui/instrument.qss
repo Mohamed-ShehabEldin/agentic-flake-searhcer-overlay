@@ -21,6 +21,8 @@ QWidget#window_header QCheckBox {
     padding-right: 4px;
 }
 
+QFrame#control_panel QPushButton#agentSend,
+QFrame#control_panel QPushButton#agentApply,
 QFrame#control_panel QPushButton#new_review_btn,
 QFrame#control_panel QPushButton#check_an_img_btn:enabled {
     background: #135d84;
@@ -57,8 +59,8 @@ QFrame#control_panel QTabWidget::pane {
 }
 
 QFrame#control_panel QTabBar::tab {
-    min-width: 54px;
-    padding: 7px 8px;
+    min-width: 46px;
+    padding: 7px 4px;
     color: #33424f;
     background: #dfe5ea;
     border: 0;

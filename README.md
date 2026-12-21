@@ -1,40 +1,63 @@
-# Flake Searcher Overlay
+# Agentic Flake Searcher · Experimental preview
 
-Find candidate flakes in saved photos or a live microscope view. You can
-also train a detector locally or scan with an Arduino-controlled X/Y stage.
+A microscope overlay with an optional conversational assistant. This is a
+separate project based on [Flake Searcher v0.4.0](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/tag/v0.4.0).
+Stage, Find, Scan and Train still run without an AI service.
 
-> Before moving the stage, clear its path and keep the physical power
-> disconnect within reach.
+> Test first with saved images and a disconnected stage. Confirm the axes,
+> speed and clearances on your instrument before motion. Keep the physical
+> disconnect accessible. **Stop scan** lets a command already in progress finish.
 
-## Install on a lab PC
-
-On **Windows 10/11 x64**, setup needs internet and about **5 GB** of free space.
-**Miniconda includes Python.** No separate Python installation, Git, VS Code
-or AI account is required.
+## Open the preview
 
 1. Install [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install)
-   with the default settings. Skip this if you have Miniconda, Anaconda or
-   Miniforge with Python 3.10 or newer.
-2. [Download the launcher ZIP](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
-   and extract it. Keep the **deploy** folder together.
-3. Double-click **Start Flake Searcher.cmd**. Leave the window open while
-   it downloads the latest stable release, sets up Python 3.12 and opens
-   the app.
+   if needed. Python comes with it. Allow internet and about 5 GB for setup.
+2. [Download the preview ZIP](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/archive/refs/heads/main.zip)
+   and extract the **whole folder**.
+3. Double-click **Start Agentic Flake Searcher.cmd** on Windows x64 or
+   **Start Agentic Flake Searcher.command** on Apple Silicon. Use the file in
+   the top folder. Keep the console open. The first run creates a separate
+   `agentic-flake-searcher` environment. Later launches reuse it.
+4. On Windows, close the app and run **Check Agentic Windows.cmd** to test
+   the five tabs and bundled models on a synthetic image. No hardware moves.
 
-On an Apple Silicon Mac, open **Start Flake Searcher.command** instead.
-See the [launcher guide](deploy/README.md) for setup help.
+## Try Agent
 
-### Which file do I double-click?
+Start with **Agent → Offline guide**. Type “I want boron nitride”, then “thin”,
+then “5×”. Click the proposed model to load it. Try **Actions** for shortcuts.
+You can also select a provider for open-ended conversation.
 
-| File in `deploy` | What it does |
+| Choice | Getting started |
 | --- | --- |
-| **Start Flake Searcher.cmd** | Opens the app. Works offline after setup. |
-| **Choose version.cmd** | Switch releases. Type the number beside your choice and press Enter. |
-| **Check Windows.cmd** | Close the app first. This loads all 14 models and tests two together on a synthetic image without moving the stage. Look for **PASS**. |
+| Offline guide | Built-in commands and follow-up questions. No account or language model. |
+| ChatGPT · Codex | Install the [official Codex CLI](https://developers.openai.com/codex/cli/) once. Click **Sign in** and finish in the browser with a Codex-enabled account. No API key to paste. |
+| Ollama | Start [Ollama](https://ollama.com/) with a downloaded chat model. Click **Reload** and select it. A vision model is needed to discuss pictures. |
 
-Each release gets its own Conda environment (e.g. `flake-searcher-v0.4.0`).
-The launcher remembers your choice when the app closes normally. Switch between
-installed versions offline. For versions before v0.3.0, see [older releases](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases).
+**Privacy** — Online chat sends your messages, recent turns and a short
+instrument summary to the selected provider. Only **Preview image for AI**
+can attach a microscope image, after you approve it. The scan loop never calls
+an AI service. Never put credentials in chat. On a shared PC, **Sign out** in
+Agent and in your browser. Use a separate OS account per operator.
+
+**Voice** — Enable **Speak replies** for system speech. On Windows, **Talk**
+listens once and sends the recognized text to the selected assistant. To edit
+before sending, click the text box and use Win + H or macOS Dictation. Your
+OS speech settings determine availability and whether dictation uses the cloud.
+
+| Try saying | What happens |
+| --- | --- |
+| “Connect”, “move a little right” | Choose a serial port or review a 10-step jog. Confirm movement separately. |
+| “Load a model”, “add a second model” | Choose a trusted detector from the library or another folder. |
+| “Check the current window” | Run the selected detector locally and see the marked view. |
+| “Take a look” | Preview one capture before asking the selected AI about it. |
+| “Start a scan” | Review the grid, travel, speeds and folder. Only **Start scan** authorizes motion. |
+| “Scan status”, “slow down” | Get counts, or approve a 20% reduction on both axes for future moves of this scan. |
+| “Train a model”, “train a neural network”, “resume review” | Open guided training. You choose the photos, verify labels, save and activate models. |
+
+**Stop scan** works locally even while the AI is busy. The software reports
+candidate frames. It cannot verify flake quality, diagnose a motor from its
+connection or guarantee that model advice is correct. Check the live status
+and action labels. The assistant cannot run arbitrary code or serial commands.
 
 ## Try a photo
 
@@ -52,33 +75,11 @@ cannot confirm layer count or gate suitability.
 
 ## Where are my files?
 
-On Windows, press **Win + R**, paste the path below and press **Enter**.
-
-```text
-%USERPROFILE%\Flake Searcher
-```
-
-Your saved work sits alongside the installed versions. Here’s an example with v0.4.0.
-
-```text
-Flake Searcher
-├── models/                  Your trained models, shared across versions
-├── *.review.json            Saved labels to resume in Train
-└── app/
-    ├── current.txt          Selected version
-    └── v0.4.0/
-        ├── README.md        Project overview
-        ├── docs/            Installation and training guides
-        ├── main.py          App entry point
-        ├── flake_searcher/  Python source code
-        └── models/
-            ├── starters/    8 colour models (.flake.json)
-            └── detector/    6 neural networks (.h5)
-```
-
-**To read the code**, use **File → Open Folder** in VS Code and select
-`app\v0.4.0` or your version. Edits affect the installed app. For development,
-use a [separate checkout](#run-from-a-source-checkout).
+The extracted folder contains `main.py`, `flake_searcher/`, `docs/` and
+`models/` with 8 colour starters and 6 neural networks. Your reviews and
+personal models go in `Agentic Flake Searcher` in your home folder. On Windows,
+press Win + R and enter `%USERPROFILE%\Agentic Flake Searcher` after saving
+your first review. To use an original model, open its file in Find or Agent.
 
 ## Use or train a model
 
@@ -125,7 +126,7 @@ Connect in **Stage** before moving. [Check the live view and motion](deploy/READ
 <summary>Developer setup and commands</summary>
 
 Run `python deploy_flake_searcher.py` from the repository in a Conda base
-prompt. This creates the separate `flake-searcher` environment. Alternatively,
+prompt. This creates the separate `agentic-flake-searcher` environment. Alternatively,
 choose a command below.
 
 ```text

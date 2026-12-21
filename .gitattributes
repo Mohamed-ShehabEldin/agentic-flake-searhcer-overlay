@@ -1,2 +1,5 @@
 deploy/*.cmd text eol=crlf
 deploy/*.command text eol=lf
+
+/*.cmd text eol=crlf
+/*.command text eol=lf

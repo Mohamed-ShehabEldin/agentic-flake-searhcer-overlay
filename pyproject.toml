@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "flake-searcher-overlay"
+name = "agentic-flake-searcher-overlay"
 version = "0.4.0"
 description = "Microscope overlay with validated XY stage control and flake detection"
 readme = "README.md"
@@ -36,7 +36,7 @@ full = [
 # setuptools are available in the target environment.
 
 [project.scripts]
-flake-searcher = "flake_searcher.main_window:main"
+agentic-flake-searcher = "flake_searcher.main_window:main"
 
 [tool.setuptools.packages.find]
 include = ["flake_searcher*"]

@@ -92,7 +92,7 @@ class TrainingAiTab(QWidget):
         elif self.expert:
             self._set_status("New models save in the models folder beside your review.")
         else:
-            self._set_status("Models save in Flake Searcher → models in your home folder.")
+            self._set_status("Models save in Agentic Flake Searcher → models in your home folder.")
         self.training_status.setToolTip("" if self.expert else str(library_root() / "models"))
 
     def eventFilter(self, obj, event):

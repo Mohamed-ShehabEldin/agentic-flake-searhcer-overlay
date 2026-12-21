@@ -16,7 +16,7 @@ image collections, or microscope captures.
 With the full Conda environment:
 
 ```text
-conda run --name flake-searcher python -m unittest discover -s tests -v
+conda run --name agentic-flake-searcher python -m unittest discover -s tests -v
 ```
 
 Tests use fake serial and stage objects and do not require microscope hardware.
