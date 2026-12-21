@@ -6,12 +6,13 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBo
                              QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                              QLabel, QMessageBox, QPushButton, QSpinBox)
 
+from .agent_port import ports, verified_controller
 from .agent import JOGS, STARTERS, starter_path
 from .library import catalog, display_name, model_files
 from .motion_controller import MotionController, MotionError
 
 LABELS = {
-    "connect": "Choose stage port…", "scan": "Set up scan…",
+    "diagnose": "Recheck missed flake locally", "connect": "Find and check stage port…", "scan": "Set up scan…",
     "vision": "Preview image for AI…", "inspect": "Check view locally",
     "colour": "Choose colour training photos…", "neural": "Choose neural training photos…",
     "review": "Resume training review…", "load": "Choose primary model…",
@@ -166,16 +167,35 @@ def apply_action(panel, action, key):
     if find.worker and find.worker.isRunning():
         return "Wait for the current image check."
     if action == "connect":
-        ports = stage.combo_connect_M
-        if not ports.count():
-            return "No serial ports found. Check USB and the driver, then reopen the app."
-        name, ok = QInputDialog.getItem(panel, "Connect stage", "Port",
-                                        [ports.itemText(i) for i in range(ports.count())], 0, False)
-        if ok and unchanged():
-            ports.setCurrentText(name)
-            stage.connect_M_device()
-            return stage.MController_status.text()
-        return "Connection cancelled."
+        if stage._controller_connected():
+            return "Stage already connected. Disconnect in Stage before testing another port."
+        choices = ports()
+        if not choices:
+            return "No ports detected. Check USB cable and driver, then try again."
+        name, ok = QInputDialog.getItem(panel, "Identify controller",
+            "Select the stage port. Opening it may reset the board.\n"
+            "Listen for firmware for 4 seconds without sending commands.",
+            list(choices), 0, False)
+        if not ok or not unchanged():
+            return "Connection cancelled."
+        port = choices[name]
+        # Don't attach a serial device until the expected firmware identifies itself.
+        mc = verified_controller(port)
+        if not mc.is_connected():
+            return "No matching firmware greeting. Port closed. Check the board, port and reset settings."
+        if not unchanged():
+            mc.disconnect()
+            return "Stage changed. Connection cancelled."
+        stage.motion_controller = mc
+        combo = stage.combo_connect_M
+        if combo.findText(port) < 0:
+            combo.addItem(port)
+        combo.setCurrentText(port)
+        stage._set_controller_status("Verified firmware · connected", "connected")
+        stage._refresh_axis_controls()
+        stage._refresh_connection_controls()
+        stage.show_coords()
+        return "Firmware greeting verified. Coordinates start at zero. No motion tested."
     if action in JOGS or action == "scan":
         if not scan._controller_ready():
             return "Connect the stage and confirm its position first."
@@ -211,6 +231,8 @@ def apply_action(panel, action, key):
             train.training_method.setCurrentIndex(int(action == "neural"))
         train.review(action != "review")
         return "Review closed."
+    if action == "diagnose":
+        return panel.recheck()
     if action in ("inspect", "vision"):
         return panel.capture(action == "vision")
     if action in STARTERS:

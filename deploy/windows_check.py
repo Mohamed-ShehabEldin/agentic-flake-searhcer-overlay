@@ -34,6 +34,16 @@ def main():
             window.tab_widget.setCurrentIndex(i)
             app.processEvents()
             assert window.tab_widget.currentWidget().isVisible()
+        window.tab_widget.setCurrentWidget(window.agent)
+        for text in ("boron nitride", "thin", "5x"):
+            window.agent.entry.setText(text)
+            window.agent.send()
+        app.processEvents()
+        assert window.agent.apply.isVisible()
+        assert window.agent.pending[0] == "bn-thin-5x"
+        assert window.agent.transport.job is None
+        bar = window.tab_widget.tabBar()
+        assert all(bar.rect().contains(bar.tabRect(i)) for i in range(bar.count()))
         find = window.A_Eye_Tab
         window.tab_widget.setCurrentWidget(find)
         for slot, target in enumerate(("gr-monolayer-5x", "gr-good_for_gate-5x")):

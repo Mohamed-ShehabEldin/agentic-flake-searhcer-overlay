@@ -22,6 +22,7 @@ try {
 
 class Voice(QObject):
     transcript = pyqtSignal(str)
+    failed = pyqtSignal()
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -59,7 +60,10 @@ class Voice(QObject):
             return
         text = bytes(self.listener.readAllStandardOutput()).decode("utf-8", "replace") if code == 0 else ""
         self.stop()
-        self.transcript.emit(text.strip())
+        if code:
+            self.failed.emit()
+        else:
+            self.transcript.emit(text.strip())
 
     def stop(self):
         self.limit.stop()

@@ -10,7 +10,8 @@ from PyQt5.QtGui import QDesktopServices, QImage, QPixmap, QTextCursor
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
                              QMenu, QMessageBox, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
-from .agent import Guide, Reply, describe, prompt
+from .a_eye_tab import InferenceWorker
+from .agent import STARTERS, Guide, Reply, describe, prompt
 from .agent_actions import LABELS, apply_action, snapshot, state_key
 from .agent_transport import Transport, codex_program
 from .agent_voice import Voice
@@ -30,6 +31,8 @@ class AgentTab(QWidget):
         self.image_request = False
         self.jog_error = False
         self.last_scan = None
+        self.last_check = None
+        self.next_listen = 0
         self.layout_box = QVBoxLayout(self)
         self.layout_box.setContentsMargins(8, 8, 8, 8)
         self.layout_box.setSpacing(6)
@@ -73,17 +76,24 @@ class AgentTab(QWidget):
         self.row(self.entry, self.send_btn)
         self.quick = QPushButton("Actions")
         menu = QMenu(self.quick)
-        for name in ("status", "connect", "load", "second", "inspect", "vision", "scan", "slower",
+        for name in ("status", "connect", "load", "second", "inspect", "diagnose", "vision", "scan", "slower",
                      "left", "right", "up", "down", "colour", "neural", "review"):
             menu.addAction(LABELS.get(name, "Scan status"), lambda checked=False, k=name: self.shortcut(k))
         self.quick.setMenu(menu)
-        self.talk = QPushButton("Talk")
+        self.talk = QPushButton("Talk", self)
         self.talk.setVisible(sys.platform == "win32")
         self.talk.setToolTip("Speak once. Recognized speech is sent to the selected assistant.")
         self.talk.clicked.connect(self.listen)
-        self.speak = QCheckBox("Speak replies")
+        self.speak = QCheckBox("Speak replies", self)
         self.speak.toggled.connect(self.toggle_speech)
-        self.row(self.quick, self.talk, self.speak)
+        self.hands_free = QCheckBox("Hands-free", self)
+        self.hands_free.setVisible(sys.platform == "win32")
+        self.hands_free.toggled.connect(self.conversation)
+        if sys.platform == "win32":
+            self.row(self.quick, self.talk)
+            self.row(self.speak, self.hands_free)
+        else:
+            self.row(self.quick, self.speak)
         hint = self.hint = QLabel("Dictate with Win + H" if sys.platform == "win32" else "Use system dictation to type by voice")
         hint.setProperty("secondary", True)
         hint.setWordWrap(True)
@@ -92,6 +102,7 @@ class AgentTab(QWidget):
         self.transport.error.connect(self.failure)
         self.transport.models.connect(self.list_models)
         self.transport.connected.connect(self.signed)
+        self.voice.failed.connect(self.speech_failed)
         self.voice.transcript.connect(self.heard)
         self.provider.currentIndexChanged.connect(self.switch)
         self.model.activated.connect(self.clear_chat)
@@ -116,11 +127,13 @@ class AgentTab(QWidget):
 
     def hideEvent(self, event):
         self.timer.stop()
+        self.hands_free.setChecked(False)
         self.voice.stop()
         self.talk.setText("Talk")
         super().hideEvent(event)
 
     def refresh(self):
+        self.listen_again()
         scan = self.host.autoscan_tab
         self.stop.setEnabled(scan.worker is not None)
         stats = scan.scan_counts
@@ -151,6 +164,7 @@ class AgentTab(QWidget):
 
     def clear_chat(self):
         self.cancel()
+        self.last_check = None
         self.guide.reset()
         self.history.clear()
         self.log.clear()
@@ -169,6 +183,7 @@ class AgentTab(QWidget):
 
     def say(self, text, who="App"):
         self.line(who, text)
+        self.next_listen = monotonic() + 1
         if self.speak.isChecked() and self.isVisible() and not self.voice.listener:
             if not self.voice.speak(text):
                 self.speak.setChecked(False)
@@ -177,16 +192,59 @@ class AgentTab(QWidget):
     def toggle_speech(self, enabled):
         if enabled:
             self.say("Spoken replies on.")
-        elif self.voice.engine:
-            self.voice.engine.stop()
+        else:
+            self.hands_free.setChecked(False)
+            if self.voice.engine:
+                self.voice.engine.stop()
+
+    def conversation(self, active):
+        if not active:
+            self.voice.stop()
+            self.talk.setText("Talk")
+            self.talk.setEnabled(self.transport.job is None)
+            return
+        if not self.can_talk():
+            self.hands_free.setChecked(False)
+            return
+        self.talk.setEnabled(False)
+        self.speak.setChecked(True)
+        if self.speak.isChecked():
+            self.say("Hands-free on. Wait for Listening. Say stop listening to finish.")
+
+    def can_talk(self):
+        if self.provider.currentIndex() == CHATGPT and not self.transport.signed_in:
+            self.line("App", "Sign in before talking.")
+            return False
+        if self.provider.currentIndex() == OLLAMA and not self.model.currentText():
+            self.line("App", "Choose a model first.")
+            return False
+        return True
+
+    def listen_again(self):
+        if not self.hands_free.isChecked() or not self.isVisible() or self.voice.listener:
+            return
+        if self.transport.job or self.entry.text() or self.host.isMinimized():
+            return
+        if self.voice.engine and self.voice.engine.state() != self.voice.engine.Ready:
+            self.next_listen = monotonic() + 0.6
+            if self.voice.engine.state() == self.voice.engine.BackendError:
+                self.speech_failed()
+            return
+        if monotonic() >= self.next_listen:
+            self.talk.setText("Listening")
+            self.voice.listen()
+
+    def speech_failed(self):
+        self.hands_free.setChecked(False)
+        self.talk.setText("Talk")
+        self.line("App", "Check Windows microphone permissions and speech language, or try Win + H.")
 
     def listen(self):
         if self.voice.listener:
             self.voice.stop()
             self.talk.setText("Talk")
             return
-        if self.provider.currentIndex() == CHATGPT and not self.transport.signed_in:
-            self.line("App", "Sign in before talking.")
+        if not self.can_talk():
             return
         self.speak.setChecked(True)
         self.talk.setText("Cancel mic")
@@ -195,7 +253,21 @@ class AgentTab(QWidget):
     def heard(self, text):
         self.talk.setText("Talk")
         if not text:
-            self.line("App", "I missed that. Check microphone and Windows speech language, or use Win + H.")
+            if not self.hands_free.isChecked():
+                self.line("App", "I missed that. Check microphone and Windows speech language, or use Win + H.")
+            return
+        phrase = text.casefold().strip(" .!?")
+        if phrase in ("stop listening", "end conversation", "end chat", "mute"):
+            self.hands_free.setChecked(False)
+            self.say("Listening off.")
+            return
+        if phrase in ("load that model", "use that model") and self.pending:
+            if self.pending[0] in STARTERS:
+                self.accept()
+                return
+        if phrase in ("cancel", "cancel that"):
+            self.dismiss()
+            self.say("Cancelled.")
             return
         if self.transport.job:
             return
@@ -206,9 +278,11 @@ class AgentTab(QWidget):
         self.send_btn.setText("Cancel" if value else "Send")
         for widget in (self.account, self.quick, self.talk, self.model):
             widget.setEnabled(not value)
+        self.talk.setEnabled(not value and not self.hands_free.isChecked())
         self.entry.setPlaceholderText("Waiting for reply…" if value else "Ask about your search…")
 
     def cancel(self):
+        self.hands_free.setChecked(False)
         self.transport.cancel()
         self.voice.stop()
         self.talk.setText("Talk")
@@ -294,7 +368,10 @@ class AgentTab(QWidget):
 
     def ask(self, image=None):
         self.image_request = image is not None
-        query = prompt(self.history, snapshot(self.host))
+        data = snapshot(self.host)
+        if self.last_check and self.last_check[0] == state_key(self.host):
+            data["local_detector_test"] = self.last_check[1]
+        query = prompt(self.history, data)
         self.busy(True)
         if self.provider.currentIndex() == CHATGPT and self.transport.signed_in:
             self.transport.codex("exec", query, image)
@@ -310,6 +387,11 @@ class AgentTab(QWidget):
         self.image_request = False
         text = describe(snapshot(self.host)) if action == "status" else reply.text
         self.history.append({"assistant": text})
+        if self.hands_free.isChecked() and action in LABELS:
+            if action in STARTERS:
+                text += " " + LABELS[action] + "? Say load that model to accept."
+            else:
+                text += " Check the proposed action on screen."
         self.say(text, "Guide" if self.provider.currentIndex() == OFFLINE else "Assistant")
         if action not in LABELS:
             return
@@ -325,6 +407,10 @@ class AgentTab(QWidget):
         self.dismiss()
         if not proposal or proposal[2] < monotonic():
             return
+        if proposal[0] not in STARTERS:
+            self.hands_free.setChecked(False)
+            self.voice.stop()
+            self.talk.setText("Talk")
         try:
             result = apply_action(self, *proposal[:2])
         except Exception:
@@ -373,7 +459,49 @@ class AgentTab(QWidget):
         self.history.append({"user": "Inspect this one microscope capture. Describe candidates and uncertainty."})
         self.ask(image.tobytes())
 
+    def recheck(self):
+        find = self.host.A_Eye_Tab
+        if not self.last_check or self.last_check[0] != state_key(self.host):
+            return "Check the current window locally with your model first."
+        _, summary, source = self.last_check
+        spacing = max(1, summary["spacing_px"] // 2)
+        if spacing == summary["spacing_px"]:
+            return "Already sampling every pixel. Check contrast and the objective."
+        if source.size // (3 * spacing ** 2) > 1500000:
+            return "Reduce the capture area to try a finer grid."
+        _, batch, radius = find._get_params()
+        find.worker = InferenceWorker(find.pipeline, source, spacing, batch, radius)
+        find._set_busy(True)
+        find.worker.done.connect(find._show_result)
+        find.worker.done.connect(self.compared)
+        find.worker.error.connect(find._on_inference_error)
+        find.worker.error.connect(self.inspection_failed)
+        find.worker.start()
+        return "Rechecking the same pixels locally…"
+
+    def compared(self, mask, image, stats):
+        if not self.last_check:
+            return
+        summary = self.last_check[1]
+        spacing = max(1, summary["spacing_px"] // 2)
+        summary["finer_spacing_px"] = spacing
+        summary["finer_points"] = int(stats["filtered"])
+        message = (f"Same frame. At {summary['spacing_px']} px spacing, {summary['points']} matching points. "
+                   f"At {spacing} px, {summary['finer_points']} points. ")
+        if not summary["points"] and summary["finer_points"]:
+            message += "Finer sampling found candidates. Check the marked region in Find."
+        elif not summary["finer_points"]:
+            message += "Check objective, illumination and substrate colour, then review this example for training."
+        else:
+            message += "Point counts depend on grid spacing. Compare locations, not totals."
+        self.say(message + " Scan settings unchanged.")
+
     def inspected(self, mask, image, stats):
+        worker = self.sender()
+        if worker and hasattr(worker, "ratio"):
+            self.last_check = (state_key(self.host),
+                               {"spacing_px": worker.ratio, "points": int(stats["filtered"])},
+                               worker.image)
         self.say(f"{stats['filtered']} matching sample points. Review the overlay in Find.")
         pix = self.host.A_Eye_Tab._last_pixmap
         if pix and self.isVisible():
@@ -383,8 +511,11 @@ class AgentTab(QWidget):
             box.exec_()
 
     def inspection_failed(self, message):
+        self.last_check = None
         self.say("Detector check failed. See Find for details.")
 
     def shutdown(self):
+        self.timer.stop()
+        self.hands_free.setChecked(False)
         self.voice.stop()
         self.transport.close()

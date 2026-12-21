@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QApplication, QCheckBox, QMainWindow, QStyle, QTabWidget
+from PyQt5.QtWidgets import QApplication, QCheckBox, QMainWindow, QStyle, QTabBar, QTabWidget
 from PyQt5 import uic
 import sys
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
@@ -23,6 +23,18 @@ PANEL_MAX_WIDTH = 360
 PANEL_MIN_HEIGHT = 300
 
 
+class PanelTabs(QTabBar):
+    """Qt's Windows style can reserve more than a fifth of the panel per label."""
+
+    def tabSizeHint(self, index):
+        size = super().tabSizeHint(index)
+        size.setWidth(PANEL_MIN_WIDTH // 5 - 2)
+        return size
+
+    def minimumTabSizeHint(self, index):
+        return self.tabSizeHint(index)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -39,6 +51,7 @@ class MainWindow(QMainWindow):
 
         # tabs
         self.tab_widget: QTabWidget = self.findChild(QTabWidget, "all_tabWidget")
+        self.tab_widget.setTabBar(PanelTabs(self.tab_widget))
         self.manual_tab   = ManualTab()
         self.ai_tab       = TrainingAiTab()
         self.A_Eye_Tab    = A_Eye_Tab(self.image_frame_manager)
@@ -112,10 +125,10 @@ class MainWindow(QMainWindow):
             # The Windows Qt style reports wider tab text metrics than Cocoa.
             # Keep every full label visible inside the bounded control panel.
             self.tab_widget.tabBar().setStyleSheet(
-                "QTabBar::tab { min-width: 0; padding: 7px 2px; min-width: 46px; }"
+                "QTabBar::tab { min-width: 0; padding: 7px 2px; font-size: 13px; }"
             )
         requested = max(PANEL_PREFERRED_WIDTH, self.tab_widget.tabBar().sizeHint().width())
-        self.panel_width = min(PANEL_MAX_WIDTH, max(PANEL_MIN_WIDTH, requested))
+        self.panel_width = PANEL_MAX_WIDTH if sys.platform == "win32" else min(PANEL_MAX_WIDTH, requested)
         # Lock the session width after font-aware selection so tab contents cannot
         # negotiate a different capture-frame size later.
         self.control_panel.setFixedWidth(self.panel_width)

@@ -39,20 +39,42 @@ can attach a microscope image, after you approve it. The scan loop never calls
 an AI service. Never put credentials in chat. On a shared PC, **Sign out** in
 Agent and in your browser. Use a separate OS account per operator.
 
-**Voice** — Enable **Speak replies** for system speech. On Windows, **Talk**
-listens once and sends the recognized text to the selected assistant. To edit
-before sending, click the text box and use Win + H or macOS Dictation. Your
-OS speech settings determine availability and whether dictation uses the cloud.
+### Speak with the assistant
+
+On Windows, choose your provider and enable **Hands-free** in Agent. Wait
+for **Listening** and speak. Windows speech recognition sends the transcript
+to the selected assistant. After each reply the mic reopens. Say **stop
+listening** to finish. Leaving Agent ends the conversation mode. Try “hBN”,
+“thin”, “5x”, then “load that model”. Only a proposed bundled detector can
+be accepted this way. Confirm hardware actions and image sharing on screen.
+
+**Talk** sends a single utterance. For editable dictation use Win + H or
+macOS Dictation. **Speak replies** uses system speech. Mac users can use
+[Voice Control](https://support.apple.com/guide/mac-help/mh40719/mac)
+to dictate and press Return. Check the OS language, microphone permissions
+and dictation privacy settings. Use a headset to reduce feedback.
+
+Speech is turn-based. During a reply the mic is off. Background speech can
+be transcribed. Never rely on voice for an emergency stop.
+
+### Things to try
 
 | Try saying | What happens |
 | --- | --- |
-| “Connect”, “move a little right” | Choose a serial port or review a 10-step jog. Confirm movement separately. |
+| “Connect”, “move a little right” | Refresh ports and select one to check the firmware greeting, or review a 10-step jog. |
 | “Load a model”, “add a second model” | Choose a trusted detector from the library or another folder. |
 | “Check the current window” | Run the selected detector locally and see the marked view. |
+| “You missed a flake” | Retry the last local view with finer sampling and discuss the two results. |
 | “Take a look” | Preview one capture before asking the selected AI about it. |
 | “Start a scan” | Review the grid, travel, speeds and folder. Only **Start scan** authorizes motion. |
 | “Scan status”, “slow down” | Get counts, or approve a 20% reduction on both axes for future moves of this scan. |
 | “Train a model”, “train a neural network”, “resume review” | Open guided training. You choose the photos, verify labels, save and activate models. |
+
+**Connect** ranks likely USB serial adapters first. Opening a port can reset
+a board. Only select the stage port. The check waits up to four seconds for
+the supplied firmware greeting and sends no commands. Boards that do not
+greet on open may need manual setup in Stage. Software zero is relative to
+connection. Verify actual position and travel in the lab.
 
 **Stop scan** works locally even while the AI is busy. The software reports
 candidate frames. It cannot verify flake quality, diagnose a motor from its

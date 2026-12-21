@@ -15,13 +15,16 @@ STARTERS = {
     for objective in (5, 100)
 }
 JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
-ACTIONS = (*JOGS, "connect", "scan", "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
+ACTIONS = (*JOGS, "diagnose", "connect", "scan", "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["reply", "action"],
     "properties": {"reply": {"type": "string"}, "action": {"type": "string", "enum": list(ACTIONS)}}
 }
 SYSTEM = """You advise a microscope operator. You have only the supplied, point-in-time
 telemetry and conversation. No files, code inspection or tools. Only describe an image if explicitly attached.
+Use diagnose to recheck a missed flake at finer grid spacing on the same local capture.
+Local starter detectors sample colour or contrast at grid centres, then filter connected
+regions by size. Code paths include local_detector.py, dual_detector.py and pipeline.py.
 Use inspect for local detector checks of the microscope view, vision for requesting an image
 for visual advice. For an attached image, answer only, action none. Use left/right/up/down
 for a small jog of 10 motor steps only. Use scan for opening scan setup, connect for a stage
@@ -66,7 +69,8 @@ def describe(data):
     scan = data["scan"]
     stage = "Stage " + data["stage"] + ". "
     if not scan:
-        return stage + "No scan yet in this session."
+        names = ", ".join(data.get("models", [])) or "No detector selected"
+        return stage + names + ". No scan yet in this session."
     summary = (f"Scan {scan['state']}. {scan['positions']} of {scan['total']} positions. "
                f"{scan['errors']} frame errors. ")
     if not scan["detectors"]:
@@ -92,7 +96,9 @@ class Guide:
 
     def respond(self, message, snapshot):
         text = message.lower().strip(" .?!").replace("×", "x")
-        if re.fullmatch(r"(please )?(connect|connect (the )?(stage|motor))", text):
+        if re.search(r"missed|miss a flake|didn.t detect|not detected|false negative|debug", text):
+            return Reply("Try a finer grid on the same view without changing your settings?", "diagnose")
+        if re.search(r"\b(find|check|test|detect) (the |a )?(ports?|motors?|controller)\b", text) or re.fullmatch(r"(please )?(connect|connect (the )?(stage|motors?))", text):
             return Reply("Choose the stage port.", "connect")
         if re.fullmatch(r"(please |can you )?(start |run |set up )?(a |the )?scan(ning)?", text):
             return Reply("Review the grid, travel and destination before starting.", "scan")
