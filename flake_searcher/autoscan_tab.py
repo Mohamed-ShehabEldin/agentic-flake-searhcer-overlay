@@ -98,7 +98,7 @@ class ScanWorker(QThread):
         if self._stop:
             return
         if self.axes:
-            axis, delta = self.axes.command("X", steps)
+            axis, delta = self.axes.command(self.fast_axis.upper(), steps)
             (mc.move_x if axis == "X" else mc.move_y)(delta, speed=speed, owner=self.owner)
         elif self.fast_axis == 'x':
             mc.move_x(steps, speed=speed, owner=self.owner)
@@ -110,7 +110,7 @@ class ScanWorker(QThread):
         if self._stop:
             return
         if self.axes:
-            axis, delta = self.axes.command("Y", self.slow_angle)
+            axis, delta = self.axes.command("X" if self.fast_axis == "y" else "Y", self.slow_angle)
             (mc.move_x if axis == "X" else mc.move_y)(delta, speed=speed, owner=self.owner)
         elif self.fast_axis == 'x':
             mc.move_y(self.slow_angle, speed=speed, owner=self.owner)
@@ -263,7 +263,8 @@ class ScanWorker(QThread):
             if self.trial_frames and done == total and not self._stop:
                 from .trial import assess
                 try:
-                    self.trial_report = assess(self.trial_frames, abs(self.fast_angle), abs(self.slow_angle))
+                    pitch = abs(self.fast_angle), abs(self.slow_angle)
+                    self.trial_report = assess(self.trial_frames, *(pitch[::-1] if self.fast_axis == "y" else pitch))
                 except (cv2.error, ValueError):
                     self.reason = "Could not estimate image shift."
                 self.trial_frames.clear()
@@ -719,6 +720,7 @@ class AutoScan(QWidget):
             dialog.width_limit.setValue(draft.x_limit)
             dialog.height_limit.setValue(draft.y_limit)
             dialog.gap.setValue(draft.gap)
+            dialog.vertical.setChecked(draft.vertical)
             dialog.enhanced.setChecked(bool(draft.corner and draft.enhanced))
             dialog.dx.setValue(draft.step_x)
             dialog.dy.setValue(draft.step_y)
@@ -788,22 +790,29 @@ class AutoScan(QWidget):
         route = None
         if smart:
             route = EnhancedRoute(smart) if smart.enhanced else ChipRoute(smart)
-            fast_axis, fast_n, slow_n = "x", smart.cols, smart.rows
-            fast_angle, slow_angle = smart.dx, smart.dy
+            fast_axis = "y" if smart.vertical else "x"
+            fast_n, slow_n = route.plan.cols, route.plan.rows
+            fast_angle, slow_angle = route.plan.dx, route.plan.dy
             fast_speed = slow_speed = speed
             zigzag = save_all = True
         if draft:
             fast_axis, zigzag = "x", draft.zigzag
             fast_n, fast_angle, fast_speed, slow_n, _, slow_speed = draft.validate().values()
             fast_angle, slow_angle = draft.step_x, draft.step_y
+            if draft.vertical:
+                fast_axis = "y"
+                fast_n, slow_n = slow_n, fast_n
+                fast_angle, slow_angle = slow_angle, fast_angle
+                fast_speed, slow_speed = slow_speed, fast_speed
         job = ScanWorker(mc, self.image_frame_manager, detector if detector is not None else self.a_eye_tab.pipeline,
                          fast_axis, fast_n, fast_angle, fast_speed, slow_n, slow_angle, slow_speed,
                          save_all, save_folder, ratio, batch_size, radius, zigzag, None)
         job.route = route
         job.axes = draft.axes if draft else axes
-        if smart and axes:
+        if job.axes:
             from .stage_map import route_description
-            job.direction_note = route_description("", axes, smart.dx, smart.dy)
+            dx, dy = (smart.dx, smart.dy) if smart else (draft.step_x, draft.step_y)
+            job.direction_note = route_description("", job.axes, dx, dy, fast_axis == "y")
         if draft and max(draft.nx, draft.ny) <= 2:
             job.trial_frames = []
             job.smart_trial = draft.mode == "base"
@@ -844,7 +853,7 @@ class AutoScan(QWidget):
         self.trial_report = None
         self.scan_number += 1
         self.scan_counts = dict(state="running", positions=0, total=slow_n * fast_n,
-                                candidate_frames=0, candidate_regions=0, errors=0, smart=bool(route),
+                                candidate_frames=0, candidate_regions=0, errors=0, smart=bool(route), vertical=fast_axis == "y",
                                 detectors=1 + int(bool(self.worker.pipeline.second_path))
                                 if self.worker.pipeline._model is not None else 0)
         self.worker.step_done.connect(self.on_step_done)

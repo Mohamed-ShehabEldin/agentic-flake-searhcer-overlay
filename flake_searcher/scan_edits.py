@@ -19,7 +19,8 @@ def settings(plan):
                 ("starter" if plan.material or plan.kind or plan.objective else "current"),
                 x_steps=plan.dx, y_steps=plan.dy, x_direction=-1 if plan.step_x < 0 else 1,
                 y_direction=-1 if plan.step_y < 0 else 1,
-                zigzag=plan.zigzag, enhanced=plan.enhanced)
+                zigzag=plan.zigzag, enhanced=plan.enhanced,
+                first_axis="vertical" if plan.vertical else "horizontal")
     if plan.mode == "base":
         data.update(speed=plan.sx, boundary=plan.boundary, empty_frames=plan.gap,
                     x_limit=plan.x_limit, y_limit=plan.y_limit)
@@ -77,6 +78,11 @@ def revise(plan, edits):
             raise ValueError("An empty-frame count needs the full-frame boundary.")
         changes["boundary"] = "base"
     for name, value in fields.items():
+        if name == "first_axis":
+            if value not in ("horizontal", "vertical"):
+                raise ValueError("Choose horizontal or vertical first.")
+            changes["vertical"] = value == "vertical"
+            continue
         if name in ("mode", "detector"):
             continue
         if name in ("material", "kind", "objective"):
@@ -126,7 +132,10 @@ def local_edit(plan, message):
         grid = re.fullmatch(r"(\d+)\s*(?:by|x)\s*(\d+)(?: (?:fields|frames|grid))?", part)
         speed = re.fullmatch(r"(?:speed (?:to |at )?)?(0?\.\d+) *(?:rev/s|rps)?", part)
         steps = re.fullmatch(r"(\d+) (?:motor )?steps?", part)
-        if axis or trailing:
+        orientation = re.fullmatch(r"(?:(?:go|start|scan|run) )?(horizontal|vertical)(?:ly)?(?: first)?", part)
+        if orientation:
+            commands.append(("first_axis", orientation[1]))
+        elif axis or trailing:
             if axis:
                 key, value, unit = axis.groups()
             else:

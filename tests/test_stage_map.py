@@ -13,10 +13,10 @@ from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
-from flake_searcher.chip_scan import ChipPlan, EnhancedRoute
+from flake_searcher.chip_scan import ChipPlan, ChipRoute, EnhancedRoute
 from flake_searcher.chip_dialog import ChipDialog
 from flake_searcher.main_window import MainWindow
-from flake_searcher.stage_map import (Axes, CORNERS, CornerSearch, DIRECTIONS, device_key,
+from flake_searcher.stage_map import (Axes, CORNERS, EDGES, CornerSearch, DIRECTIONS, device_key,
                                      save_mapping, saved_mapping)
 from test_motion_controller import controller_with, DynamicSerial
 
@@ -60,6 +60,41 @@ class DirectionTests(unittest.TestCase):
                     self.assertEqual(dx, -5 if corner.endswith("left") else 5)
                     self.assertEqual(dy, 5 if corner.startswith("top") else -5)
                     self.assertEqual(route.visits, {"X": 1, "Y": 1})
+
+    def test_single_edges_never_touch_the_other_axis(self):
+        for x, y in product(DIRECTIONS, repeat=2):
+            if (x in ("left", "right")) == (y in ("left", "right")):
+                continue
+            axes = Axes(x, y)
+            for target, xy in zip(EDGES, ((0, 5), (0, -5), (-5, 0), (5, 0))):
+                route = CornerSearch(ChipPlan(CHIP), axes, target)
+                motor, steps = route.observe(field())
+                self.assertEqual(axes.logical(steps if motor=="X" else 0, steps if motor=="Y" else 0), xy)
+                self.assertIsNone(route.observe(field(xy[0]*4, xy[1]*4)))
+
+    def test_vertical_edge_turns_on_leading_side_only(self):
+        for sign, mirrored in product((-1, 1), (True, False)):
+            plan = ChipPlan(CHIP, mode="edge", vertical=True, dx=-4, dy=sign*7,
+                            width=8, height=21, mirrored=mirrored)
+            route = ChipRoute(plan)
+            front = 30*sign*(-1 if mirrored else 1)
+            self.assertEqual(route.observe(field(y=-front)), (("Y", sign*7),))
+            self.assertEqual(route.observe(field(y=front)), (("X", -4),))
+            self.assertEqual(route.observe(field(y=front)), (("Y", -sign*7),))
+            self.assertEqual(route.observe(field(y=-front)), (("X", -4),))
+        with self.assertRaises(ValueError):
+            ChipPlan(CHIP, height=0, vertical=True).validate()
+
+    def test_vertical_tilt_uses_x_margin_and_reverses(self):
+        for sx, sy in product((-1, 1), repeat=2):
+            route = EnhancedRoute(ChipPlan(CHIP, vertical=True, dx=sx*4, dy=sy*13,
+                                           width=8, height=65, enhanced=True))
+            self.assertEqual(route.margin, 2)
+            self.assertEqual(route.observe(field(-20*sx)), (("Y", sy*13),))
+            self.assertEqual(route.observe(field(-30*sx)), (("Y", sy*13), ("X", sx)))
+            self.assertEqual(route.observe(field(100)), (("Y", -sy*13), ("X", sx*3)))
+            self.assertEqual(route.observe(field()), (("Y", -sy*13),))
+            self.assertEqual(route.observe(field()), (("X", sx*4),))
 
     def test_bad_feed_outside_chip_and_limit(self):
         seek = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "bottom left")
@@ -202,6 +237,120 @@ class SetupTests(unittest.TestCase):
         self.p.apply.click()
         self.assertIsNone(self.p.travel.active)
         self.assertEqual((self.mc.get_x(), self.mc.get_y()), (1, 0))
+
+    def test_edge_disambiguation_and_scan_edits_do_not_move(self):
+        self.send("Find a horizontal edge")
+        self.assertEqual(self.p.options, ("Top edge", "Bottom edge"))
+        self.p.heard("bottom")
+        self.assertEqual(self.p.axes.requested, "bottom")
+        self.send("find an edge")
+        self.assertEqual(len(self.p.options), 4)
+        self.send("right")
+        self.assertEqual(self.p.axes.requested, "right")
+        for message, target in (("go to the top", "top"), ("find the bottom edge of the chip", "bottom"),
+                                ("go to the left edge", "left"), ("seek the right chip edge", "right")):
+            self.send(message)
+            self.assertEqual(self.p.axes.requested, target)
+        self.send("start a vertical scan for photos only")
+        self.assertTrue(self.p.scan_chat.draft.vertical)
+        self.send("horizontal first and Y eight steps")
+        self.assertFalse(self.p.scan_chat.draft.vertical)
+        self.assertEqual(self.p.scan_chat.draft.dy, 8)
+        self.send("undo")
+        self.assertTrue(self.p.scan_chat.draft.vertical)
+        self.assertEqual(self.p.scan_chat.draft.dy, 10)
+        self.assertIsNone(self.scan.worker)
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
+
+    def test_vertical_fixed_grid_preserves_field_counts(self):
+        self.send("start a regular vertical scan for photos only")
+        self.send("3 by 2")
+        self.send("X seven steps and Y twelve steps")
+        frames = []
+        def camera(*args):
+            frames.append((self.mc.get_x(), self.mc.get_y()))
+            return field()
+        with patch.object(self.window.image_frame_manager, "get_screenshot", side_effect=camera):
+            self.p.apply.click()
+            self.assertIn("Y +12", self.p.axes.direction())
+            self.wait()
+        self.assertEqual(frames, [(0, 0), (0, 12), (7, 12), (7, 0), (14, 0), (14, 12)])
+
+    def test_vertical_trial_preserves_view_pitch_with_swapped_motors(self):
+        axes = self.p.axes
+        axes.binding, axes.mapping = self.mc.connection_id, Axes("down", "left")
+        axes.anchor = axes.location(), "top right"
+        self.send("start a vertical scan from there")
+        self.send("photos only")
+        self.send("X seven steps and Y twelve steps")
+        self.send("try a trial")
+        self.assertIn("down first, step left", axes.direction())
+        frames = []
+        def camera(*args):
+            frames.append((self.mc.get_x(), self.mc.get_y()))
+            return field()
+        with patch.object(self.window.image_frame_manager, "get_screenshot", side_effect=camera), \
+             patch("flake_searcher.trial.assess", return_value=None) as check:
+            self.p.apply.click()
+            self.wait()
+        self.assertEqual(frames, [(0, 0), (12, 0), (12, 7), (0, 7)])
+        self.assertEqual(check.call_args.args[1:], (7, 12))
+
+    def test_single_edge_then_vertical_smart_scan(self):
+        axes = self.p.axes
+        axes.binding, axes.mapping = self.mc.connection_id, Axes("down", "left")
+        self.send("find a vertical edge")
+        self.assertEqual(self.p.options, ("Left edge", "Right edge"))
+        self.send("right")
+        frames = []
+        def camera(*args):
+            x, y = self.mc.get_x(), self.mc.get_y()
+            frames.append((x, y))
+            return field(100 if x >= 20 else 20 if y <= -5 else 0)
+        def approve(d):
+            d.show()
+            self.app.processEvents()
+            QTest.mouseClick(d.image, Qt.LeftButton)
+            if d.corner:
+                self.assertIn("Y -100", d.note.text())
+                self.assertNotIn("X +100", d.note.text())
+            else:
+                self.assertTrue(d.vertical.isChecked())
+                d.width_limit.setValue(10)
+                d.height_limit.setValue(30)
+                d.review.click()
+                self.assertTrue(d.enhanced.isHidden())
+                d.confirm.setChecked(True)
+                d.vertical.click()
+                self.assertFalse(d.start.isEnabled())
+                d.vertical.click()
+                self.assertIn("down first, step left", d.note.text())
+            d.confirm.setChecked(True)
+            self.assertTrue(d.start.isEnabled())
+            return 1
+        with patch.object(ChipDialog, "exec_", new=approve), \
+             patch.object(self.window.image_frame_manager, "get_screenshot", side_effect=camera):
+            self.p.apply.click()
+            self.wait()
+            self.assertEqual(axes.corner(), "right")
+            self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, -5))
+            self.send("start a vertical scan from there")
+            self.send("photos only")
+            self.send("enhanced smart scan")
+            self.assertFalse(self.p.scan_chat.draft.enhanced)
+            self.send("review plan")
+            frames.clear()
+            self.p.apply.click()
+            from flake_searcher.agent_actions import snapshot
+            data = snapshot(self.window)
+            self.assertEqual(data["active_plan"]["first_axis"], "y")
+            self.assertEqual(data["active_plan"]["y_limit"], 30)
+            self.assertEqual(data["active_plan"]["coordinates"], "view")
+            self.assertIn("elapsed_seconds", data)
+            self.wait()
+        self.assertEqual(frames[1:], [(0, -5), (10, -5), (20, -5), (10, 5), (0, 5)])
+        self.send("any flakes in this column?")
+        self.assertIn("Column 2", self.p.log.toPlainText())
 
     def test_swapped_motor_corner_then_inward_smart_scan(self):
         self.send("Go to the bottom right corner")

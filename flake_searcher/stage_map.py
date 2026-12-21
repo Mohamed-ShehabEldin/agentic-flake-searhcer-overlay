@@ -10,6 +10,7 @@ from serial.tools import list_ports
 from .library import library_root
 
 DIRECTIONS = ("left", "right", "up", "down")
+EDGES = ("top", "bottom", "left", "right")
 CORNERS = ("top left", "top right", "bottom left", "bottom right")
 VECTOR = {"right": (1, 0), "left": (-1, 0), "up": (0, 1), "down": (0, -1)}
 
@@ -38,18 +39,28 @@ class Axes:
     def describe(self):
         return f"+X reveals {self.x}, +Y reveals {self.y}"
 
-    def travel(self, dx, dy):
+    def travel(self, dx, dy, vertical=False):
         def label(axis, count):
             raw, n = self.command(axis, count)
             return f"{raw} {n:+}"
-        return f"{label('X', dx)} then {label('Y', dy)}"
+        legs = label("X", dx), label("Y", dy)
+        return " then ".join(reversed(legs) if vertical else legs)
 
 
-def route_description(corner, axes, dx, dy):
+def seek_axes(target):
+    if target not in CORNERS + EDGES:
+        raise ValueError("Choose one edge or corner.")
+    sides = {"top": ("Y", 1), "bottom": ("Y", -1), "left": ("X", -1), "right": ("X", 1)}
+    return tuple(sides[word] for word in target.split())
+
+
+def route_description(corner, axes, dx, dy, vertical=False):
     across = "right" if dx > 0 else "left"
     next_row = "up" if dy > 0 else "down"
+    if vertical:
+        across, next_row = next_row, across
     start = corner.capitalize() if corner else "From here"
-    return f"{start} · {across} first, step {next_row}, then reverse. Motors {axes.travel(dx, dy)}."
+    return f"{start} · {across} first, step {next_row}, then reverse. Motors {axes.travel(dx, dy, vertical)}."
 
 
 def device_key(mc):
@@ -110,12 +121,11 @@ def edge_distance(mask, side):
 class CornerSearch:
     """Inspect a fresh frame before each bounded single-axis movement."""
     def __init__(self, plan, axes, corner):
-        if corner not in CORNERS or not isinstance(axes, Axes):
+        if not isinstance(axes, Axes):
             raise ValueError("Choose a corner and verify both axes.")
         self.plan = plan.validate()
         self.axes, self.corner = axes, corner
-        self.vertical = "up" if corner.startswith("top") else "down"
-        self.side = corner.split()[1]
+        self.targets = seek_axes(corner)
         self.previous = None
         self.visits = {"X": 0, "Y": 0}
 
@@ -133,7 +143,8 @@ class CornerSearch:
         if stats[largest, -1] < .85 * mask.sum():
             raise ValueError("Several surfaces visible. Isolate one chip.")
         surface = (labels == largest).astype(np.uint8)
-        for axis, side in (("Y", self.vertical), ("X", self.side)):
+        for axis, sign in self.targets:
+            side = (("left", "right") if axis == "X" else ("down", "up"))[sign > 0]
             depth = edge_distance(surface, side)
             if depth is None or depth > .65:
                 raise ValueError("Unclear chip outline. Review the current view.")
@@ -142,17 +153,19 @@ class CornerSearch:
             if self.visits[axis] >= 20:
                 raise ValueError(f"{side.capitalize()} search limit reached.")
             self.visits[axis] += 1
-            sign = 1 if side in ("up", "right") else -1
             return self.axes.command(axis, sign*5)
         return None
 
     def run(self, worker):
-        for index in range(41):
+        limit = 20 * len(self.targets)
+        for index in range(limit+1):
             worker.halt.wait(.5)
             worker.guard()
             move = self.observe(worker.read_frame())
             if move is None:
-                return f"Both edges visible at the {self.corner}. Check the image before scanning."
-            worker.progress.emit(f"Finding {self.corner} · move {index+1} of 40")
+                detail = (f"Both edges visible at the {self.corner}" if len(self.targets) == 2 else
+                          f"{self.corner.capitalize()} edge visible")
+                return detail + ". Check the image before scanning."
+            worker.progress.emit(f"Finding {self.corner} · move {index+1} of {limit}")
             worker.move(*move)
         raise ValueError("Corner search limit reached.")

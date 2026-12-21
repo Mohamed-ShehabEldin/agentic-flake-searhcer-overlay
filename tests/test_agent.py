@@ -270,6 +270,55 @@ class AgentTests(unittest.TestCase):
         p.receive(Reply("go", "right"))
         self.assertIsNone(p.pending)
 
+    def test_direct_question_with_approved_frame_and_read_only_reply(self):
+        from PyQt5.QtWidgets import QMessageBox
+        p = self.panel
+        p.provider.setCurrentIndex(1)
+        p.transport.signed_in = True
+        image = np.zeros((64, 80, 3), np.uint8)
+        with patch.object(self.window.image_frame_manager, "get_screenshot", return_value=image) as shot, \
+                patch("flake_searcher.agent_tab.QMessageBox.exec_", return_value=QMessageBox.Yes), \
+                patch.object(p.transport, "codex") as ask:
+            self.send("Ask AI about this view, why did the model miss the lower flake?")
+            shot.assert_not_called()
+            ask.assert_not_called()
+            self.assertEqual(p.pending[0], "vision")
+            p.accept()
+            args = ask.call_args.args
+            context = json.loads(args[1])
+            self.assertTrue(context["current"]["image_attached"])
+            self.assertIn("lower flake", str(context["conversation"]))
+            self.assertTrue(args[2].startswith(b"\x89PNG"))
+            self.assertTrue(p.log.images)
+            p.receive(Reply("Edge visible", "edge_right"))
+            self.assertIsNone(p.pending)
+            self.assertIsNone(p.axes.requested)
+            self.send("Ask AI if I should move left or change magnification")
+            follow = json.loads(ask.call_args.args[1])
+            self.assertFalse(follow["current"]["image_attached"])
+            self.assertIsNone(ask.call_args.args[2])
+            self.assertIn("detector_settings", follow["current"])
+            self.assertEqual(shot.call_count, 1)
+            p.receive(Reply("What magnification are you using?"))
+
+    def test_provider_directions_are_checked_proposals(self):
+        p = self.panel
+        self.stage()
+        p.provider.setCurrentIndex(1)
+        p.transport.signed_in = True
+        with patch.object(p.transport, "codex"):
+            self.send("Ask AI to find the western boundary")
+            p.receive(parse_reply('{"reply":"Review","action":"edge_left"}'))
+            self.assertEqual(p.axes.requested, "left")
+            self.send("Ask AI to sweep up and down the columns")
+            p.receive(Reply("Review", "edit_scan", edits=(("first_axis","vertical"),("detector","photos"))))
+            self.assertTrue(p.scan_chat.draft.vertical)
+            self.send("Ask AI to do the opposite")
+            p.receive(Reply("Review", "edit_scan", edits=(("first_axis","diagonal"),)))
+            self.assertTrue(p.scan_chat.draft.vertical)
+            self.assertIsNone(self.scan.worker)
+            self.assertIsNone(p.travel.active)
+
     def test_chat_history_bounded_and_cleared_between_providers(self):
         p = self.panel
         for _ in range(30):

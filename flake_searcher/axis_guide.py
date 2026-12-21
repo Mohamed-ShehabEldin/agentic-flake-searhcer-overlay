@@ -5,7 +5,7 @@ from time import monotonic
 from .agent_actions import state_key
 from .chip_dialog import ChipDialog
 from .scan_memory import normalize
-from .stage_map import (Axes, CornerSearch, device_key, route_description,
+from .stage_map import (Axes, CORNERS, EDGES, CornerSearch, device_key, route_description,
                         saved_mapping, save_mapping)
 
 
@@ -45,15 +45,24 @@ class AxisGuide:
     def direction(self):
         draft = self.panel.scan_chat.draft
         corner = self.corner()
-        if self.scan.worker and getattr(self.scan.worker, "direction_note", ""):
-            return self.scan.worker.direction_note
-        if draft and draft.mode == "grid" and not corner:
-            return "Regular grid uses raw +X first, then +Y between rows."
+        if self.scan.worker:
+            job = self.scan.worker
+            if getattr(job, "direction_note", ""):
+                return job.direction_note
+            fast, slow = ("Y", "X") if job.fast_axis == "y" else ("X", "Y")
+            return (f"First pass on motor {fast} {job.fast_angle:+} steps. "
+                    f"Between passes {slow} {job.slow_angle:+} steps.")
+        vertical = bool(draft and draft.vertical)
+        if draft and draft.mode == "grid":
+            return ("Regular grid uses raw +Y first, then +X between columns." if vertical else
+                    "Regular grid uses raw +X first, then +Y between rows.")
         dx = draft.dx if draft else 10
         dy = draft.dy if draft else 10
         if self.active():
             return route_description(corner, self.active(), -dx if corner.endswith("right") else dx,
-                                     dy if corner.startswith("bottom") else -dy)
+                                     dy if corner.startswith("bottom") else -dy, vertical)
+        if vertical:
+            return "Vertical smart scan starts on motor −Y, steps along +X and reverses Y. Check motor directions to learn the view orientation."
         return "Default smart scan starts on motor +X, steps along −Y and reverses X. Check motor directions to learn the view orientation."
 
     def propose(self, operation, detail, button, value=None):
@@ -97,8 +106,10 @@ class AxisGuide:
 
     def offer_corner(self):
         c = self.requested
-        self.propose("corner", f"Find the {c} from inside one chip. Search vertically first, "
-                     "then horizontally, checking each view. Up to 100 steps per axis. "
+        target = c + (" corner" if c in CORNERS else " edge")
+        order = "Search vertically first, then horizontally." if c in CORNERS else "Search one axis only."
+        self.propose("corner", f"Find the {target} from inside one chip. {order} "
+                     "Check each view. Up to 100 steps per axis. "
                      "Pick bare chip and verify limits in the preview.", f"Preview {c}…", c)
 
     def handle(self, message):
@@ -155,6 +166,23 @@ class AxisGuide:
             return True
         if re.search(r"\b(?:not|never|don t|don't|if|unless|avoid|stop)\b", text):
             return False
+        request = re.sub(r"^(?:please |can you |could you |would you |now )+", "", text).removesuffix(" please")
+        edge = re.fullmatch(r"(?:(?:find|seek|go to|move to|take me to) )?"
+                            r"(?:the |a |an )?(?:chip )?(top|bottom|left|right|upper|lower|horizontal|vertical)?"
+                            r" ?(?:chip )?(?:edge|side|boundary)(?: of (?:the )?chip)?", request)
+        short = re.fullmatch(r"(?:go to |take me to |move to )?(?:the )?(top|bottom|left|right)"
+                             r"(?: of (?:the )?chip)?", request)
+        if (edge and (edge[1] or request not in ("edge", "chip edge"))) or (
+                short and request not in ("left", "right", "move to the left", "move to the right",
+                                          "go to the left", "go to the right")):
+            side = (edge or short)[1]
+            if side in (None, "horizontal", "vertical"):
+                options = {"horizontal": EDGES[:2], "vertical": EDGES[2:]}.get(side, EDGES)
+                self.panel.say("Which chip edge? Start with bare chip visible.")
+                self.panel.suggest(*(word.title()+" edge" for word in options))
+            else:
+                self.begin({"upper": "top", "lower": "bottom"}.get(side, side))
+            return True
         corner = re.search(r"\b(top|upper|bottom|lower) (left|right)\b", text)
         if "corner" in text and not corner and re.search(r"\b(?:go|find|move|seek)\b", text):
             self.panel.say("Which chip corner? Start with bare chip visible.")
@@ -164,13 +192,16 @@ class AxisGuide:
             top = corner[1] in ("top", "upper")
             self.begin(("top " if top else "bottom ") + corner[2])
             return True
-        if text in ("start a scan from there", "scan from there", "start from that corner",
-                    "start a scan from that corner", "scan from this corner", "scan from corner"):
-            if not self.corner():
-                self.panel.say("I don't have a current corner. Say “find a corner” first.")
+        start = re.fullmatch(r"(?:start )?(?:a )?(?:(vertical|horizontal) )?(?:scan )?from "
+                             r"(?:there|here|(?:that |this )?(?:corner|edge))", request)
+        if start:
+            if not self.corner() and not request.endswith(" here"):
+                self.panel.say("Find an edge or corner first, or say “new scan” to start here.")
             else:
                 draft = self.panel.scan_chat.draft
-                self.panel.scan_chat.prepare(updated=draft.edit("smart") if draft else None)
+                from .quick_scan import QuickScan
+                updated = (draft or QuickScan()).edit("smart")
+                self.panel.scan_chat.prepare(updated=updated.edit(start[1]) if start[1] else updated)
             return True
         return False
 
@@ -189,7 +220,7 @@ class AxisGuide:
         if self.requested:
             self.offer_corner()
         else:
-            self.panel.suggest("Find a corner", "Start scan")
+            self.panel.suggest("Find a corner", "Find an edge", "Start scan")
 
     def accept(self, key):
         if not self.proposal:
@@ -220,7 +251,7 @@ class AxisGuide:
                 return
             try:
                 if not dialog.exec_() or not dialog.start.isEnabled() or not valid() or axes != self.active():
-                    p.say("Corner search cancelled.")
+                    p.say("Boundary search cancelled.")
                     return
                 search = CornerSearch(dialog.plan, axes, value)
             finally:
@@ -242,6 +273,6 @@ class AxisGuide:
             self.panel.suggest("Left", "Right", "Up", "Down")
         else:
             self.anchor = (self.location(), job.search.corner)
-            self.panel.log.picture(job.frame[:, :, ::-1].copy(), "Corner preview")
+            self.panel.log.picture(job.frame[:, :, ::-1].copy(), "Chip boundary")
             self.panel.announce(job.result + " " + self.direction())
-            self.panel.suggest("Scan from corner", "Check view")
+            self.panel.suggest("Scan from here", "Vertical first", "Horizontal first", "Check view")

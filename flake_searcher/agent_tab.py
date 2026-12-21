@@ -156,8 +156,8 @@ class AgentTab(ProviderControls, QWidget):
             local.toggled.connect(self.local_speech)
         menu.addAction("Scan history", lambda: self.records.lookup(listing=True))
         menu.addSeparator()
-        setup = menu.addMenu("Motor directions and corners")
-        for label in ("Check motor directions", "Retest motors", "Find a corner", "Which way will the zigzag start?"):
+        setup = menu.addMenu("Motor directions and chip boundaries")
+        for label in ("Check motor directions", "Retest motors", "Find an edge", "Find a corner", "Which way will the zigzag start?"):
             setup.addAction(label, lambda checked=False, text=label: self.axis_shortcut(text))
         for title, names in (
             ("Scan", ("smart_base", "smart_edge", "scan", "status", "origin", "slower")),
@@ -540,6 +540,9 @@ class AgentTab(ProviderControls, QWidget):
     def resolve_choice(self, message):
         phrase = normalize(message)
         if self.options and monotonic() < self.options_until:
+            for option in self.options:
+                if normalize(option) == phrase + " edge":
+                    return option
             choice = re.fullmatch(r"(?:(?:use|choose|pick) )?(?:the )?(?:option |number )?(\w+)(?: one| option)?", phrase)
             index = number_of(choice[1]) if choice else None
             if self.host.autoscan_tab.scan_counts and "option" not in phrase and not self.scan_chat.draft:
@@ -676,6 +679,22 @@ class AgentTab(ProviderControls, QWidget):
         self.request_key = state_key(self.host)
         data = snapshot(self.host)
         self.axes.proposal = None
+        # A direct question bypasses local keyword shortcuts. Stop still has priority.
+        direct = re.match(r"^(?:please )?ask (?:the )?ai\b[,: ]*(.*)", text, re.I)
+        if direct:
+            question = direct[1].strip()
+            if not self.model_ready():
+                self.say("Connect a provider or choose a local chat model in Agent first.")
+            elif not question:
+                self.say("What would you like to ask? Try “Ask AI why this scan might miss thin flakes.”")
+            elif re.match(r"^(?:about|to inspect|to look at) (?:this|the|my) (?:current |microscope )?"
+                          r"(?:image|view|frame|window)\b", question, re.I):
+                self.history.append({"user": question})
+                self.receive(Reply("Preview a single microscope image for your question?", "vision"))
+            else:
+                self.history.append({"user": question})
+                self.ask()
+            return
         if self.axes.handle(text) or self.records.handle(text):
             return
         shortcut = self.lab.alias(text)
@@ -683,6 +702,13 @@ class AgentTab(ProviderControls, QWidget):
             self.say(shortcut.text)
             return
         phrase = normalize(text)
+        if phrase in ("what can you see", "what do you know about my setup", "what can you control"):
+            self.say(self.diagnostics(data) + " " +
+                     (self.axes.active().describe() + ". " if self.axes.active() else "") +
+                     "I can review actions in this app. Check view uses the local detector. "
+                     "A vision model sees only an image you approve. I can't operate other apps.")
+            self.suggest("Check view", "List models", "Check motor directions")
+            return
         if phrase in ("diagnostics", "what went wrong", "debug status", "check the system"):
             self.say(self.diagnostics(data))
             return
@@ -764,9 +790,18 @@ class AgentTab(ProviderControls, QWidget):
         if draft:
             data["scan_draft"] = draft
         data["alerts"] = self.alerts.mode or "off"
+        data["image_attached"] = self.image_request
+        data["physical_objective"] = "unverified"
+        if self.lab.material and monotonic() < self.lab.until:
+            data["detector_request"] = dict(material=self.lab.material, kind=self.lab.kind,
+                                            requested_objective=self.lab.objective)
+        if self.axes.waiting:
+            data["awaiting_new_material_side"] = self.axes.waiting[0]
         if self.axes.active():
             data["view_directions"] = self.axes.active().describe()
-            data["verified_corner"] = self.axes.corner() or None
+            anchor = self.axes.corner()
+            if anchor:
+                data["verified_corner" if " " in anchor else "verified_edge"] = anchor
         query = prompt(self.history, data)
         self.busy(True)
         if self.provider.currentIndex() == CHATGPT and self.transport.signed_in:
@@ -800,13 +835,13 @@ class AgentTab(ProviderControls, QWidget):
             filters = tuple(v + "x" if k == "objective" else v for k, v in reply.edits)
             self.records.lookup(filters, index=max(0, reply.number-1))
             return
-        if action in ("calibrate_axes", "retest_axes", "scan_direction") or action.startswith("corner_"):
+        if action in ("calibrate_axes", "retest_axes", "scan_direction") or action.startswith(("corner_", "edge_")):
             if self.request_key != state_key(self.host):
                 self.say("Setup changed. Ask again.")
             elif action == "scan_direction":
                 self.say(self.axes.direction())
             else:
-                corner = action[7:].replace("_", " ") if action.startswith("corner_") else None
+                corner = action.partition("_")[2].replace("_", " ") if action.startswith(("corner_", "edge_")) else None
                 self.axes.begin(corner, force=action == "retest_axes")
             return
         if action in ("edit_scan", "preview_trial", "undo_scan", "redo_scan"):
@@ -1012,7 +1047,9 @@ class AgentTab(ProviderControls, QWidget):
         ok, image = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
         if not ok:
             return "Could not encode the image."
-        self.history.append({"user": "Inspect this one microscope capture. Describe candidates and uncertainty."})
+        self.log.picture(rgb[:, :, ::-1].copy(), "Shared microscope view")
+        self.history.append({"user": "Use this single approved microscope capture to answer my latest "
+                                     "image question. If unspecified, describe candidates and uncertainty."})
         self.ask(image.tobytes())
 
     def recheck(self):
@@ -1130,12 +1167,13 @@ class AgentTab(ProviderControls, QWidget):
     def report_scan(self, action, finished=False, quiet=False):
         scan = self.host.autoscan_tab
         counts = scan.scan_counts
+        label = "column" if counts.get("vertical") else "row"
         preview = scan.latest_match or scan.latest_frame
         if action == "view_status":
             preview = scan.latest_frame
             if preview:
                 r, field, _, regions, points = preview
-                text = f"Last checked field in row {r}, field {field}. " + field_summary(regions, points)
+                text = f"Last checked field in {label} {r}, field {field}. " + field_summary(regions, points)
             else:
                 text = ("Waiting for the first detector result." if counts["detectors"]
                         else "No detector is active for this scan.")
@@ -1168,7 +1206,7 @@ class AgentTab(ProviderControls, QWidget):
         if preview and counts.get("detectors"):
             r, field, image, regions, _ = preview
             caption = "Latest match" if regions else "Last field"
-            self.log.picture(image, f"{caption} · row {r}, field {field}")
+            self.log.picture(image, f"{caption} · {label} {r}, field {field}")
         self.log.folder(scan.scan_folder, "Open scan folder")
 
     def show_folders(self):

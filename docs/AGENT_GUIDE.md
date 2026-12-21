@@ -31,6 +31,34 @@ Chat previews stay in memory. The latest 12 can be enlarged. Clear chat
 removes these links and previews. Detector images and folder paths stay
 local unless you separately share an image or type a path into a message.
 
+## Ask the selected model
+
+Speak or type naturally. Common actions like Stop and scan status run locally.
+Use **“Ask AI”** to send a question directly to the selected chat model when a
+local shortcut keeps answering instead. Try **“Ask AI what I should change
+based on the last trial.”** The model can propose several settings at once.
+Check the plan and ask for changes or undo before starting.
+
+The model receives up to 12 recent conversation entries and a snapshot of
+the app. This can include the loaded detectors, requested target, overlay
+size, sampling settings, stage position and orientation, trial results,
+active travel limits, progress, elapsed time and latest pass counts.
+Magnification on a detector label does not verify the physical objective.
+Candidate regions can repeat across fields.
+
+For visual advice, choose a vision model and ask **“Ask AI about this view,
+what might explain the dark strip?”** Click **Preview image for AI** and
+check the exact capture. Only approval attaches that frame. The picture
+appears in chat and the reply can only give advice. Later questions use
+text and current readings. Share a new image to discuss a new view.
+For local detection without sharing, say **“Check view.”**
+
+ChatGPT sign-in uses an isolated Codex session with shell execution disabled.
+API and local chat models use the same app actions. They can propose a
+scan, a motor test or a detector change. The app checks and executes each
+approved operation. The assistant has no continuous camera feed, access
+to unrelated desktop apps or permission to rewrite the control software.
+
 ## Look up a previous scan
 
 Choose **Agent → Actions → Scan history** or ask in chat. This works offline.
@@ -89,7 +117,7 @@ fields together. Verify the resulting plan before a run.
 
 ## Find a chip corner
 
-Use **Agent → Actions → Motor directions and corners**, or ask in chat.
+Use **Agent → Actions → Motor directions and chip boundaries**, or ask in chat.
 Practise first with the stage disconnected. Check clearance in both
 directions and keep the hardware disconnect accessible. A motor command
 already in progress may finish after Stop.
@@ -110,23 +138,30 @@ already in progress may finish after Stop.
    Only confirming the new pair replaces the entry. A different USB
    identity gets its own entry. No coordinates are saved.
 3. Start inside a single chip with the live view unobstructed. Say
-   **“Go to the top left corner”**, or choose top right, bottom left
-   or bottom right. Open the preview, click bare substrate and check
+   **“Find a corner”** for all four choices, or **“Find an edge”** to
+   seek only top, bottom, left or right. **“Find a horizontal edge”**
+   offers top and bottom. **“Find a vertical edge”** offers left and
+   right. Say **“Go to the right edge”** for a boundary search. Outside
+   an edge question, **“right”** proposes a small jog. Open the preview, click bare substrate and check
    that green covers the chip. Verify the signed motor limits and
    approve. Agent seeks the top or bottom first, then the side, reading
    a new frame before each 5-step move. Limits are 100 steps per axis
    and 60 seconds. Loss of chip, ambiguous edges, identical successive
    frames or changed capture area can stop the search. Start closer
    if a limit is reached. Check the returned image in chat. This finds
-   a view containing two edges, not a precision corner coordinate.
+   a view containing the requested edges. It cannot pinpoint a coordinate.
 4. Ask **“Which way will the zigzag start?”** and **“Start a scan from
-   there.”** From a left corner the first pass goes right. From a right
-   corner it goes left. Top corners step down and bottom corners step up.
-   The preview lists actual motor commands. Check orientation and the
+   there.”** Horizontal first is the default. Say **“Vertical first”**
+   to scan columns. At the top right, horizontal starts left and steps
+   down. Vertical starts down and steps left. All four corners start
+   inward. At a single edge the other axis defaults to right or down,
+   which can leave part of the chip uncovered. Use a corner to cover
+   both directions from the start. Ask about “this column” or “this pass”
+   during a vertical scan. The preview lists actual motor commands. Check orientation and the
    new travel limits before starting. After a trial, return to the scan
    start and check the corner again before the full scan.
 
-Mapping applies to Agent directional jogs, corner search, and the smart
+Mapping applies to Agent directional jogs, edge and corner searches, and the smart
 plan and its trial in Agent. Manual Stage, fixed grids, paths and the
 standalone Scan tab keep their original motor coordinates. Use the
 Agent plan when scanning with a swapped or reversed motor pair.
@@ -136,10 +171,11 @@ Agent plan when scanning with a swapped or reversed motor pair.
 After finding a corner say **“Enhanced smart scan”** or enable the
 experimental checkbox in **Review travel and saving**. It starts off.
 Use it only with a clear, slightly tilted edge. During the first pass
-the app measures the top or bottom border and can nudge the next field
-by one vertical step. It reuses the offsets by column on later rows.
-The correction is limited to half a row or five steps, whichever is
-smaller. Review the additional clearance behind the starting row.
+the app measures the top or bottom border for horizontal scans, or the
+left or right border for vertical scans. It can nudge the next field
+by one step across the pass. Later passes reuse these offsets.
+The correction is limited to half the pitch between passes or five steps,
+whichever is smaller. Review the extra clearance behind the starting edge.
 The forward travel limit still applies.
 
 Enhanced mode skips detector inference on fields classified as base

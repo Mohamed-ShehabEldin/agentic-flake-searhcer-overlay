@@ -48,15 +48,20 @@ separately. Report which side shows **new material**, then say “save direction
 After changing hardware, say **“Retest motors”**. The previous profile stays
 on disk until you confirm the new one.
 
-Ask **“Go to the top left corner”**, review the chip preview, then ask
-**“Which way will the zigzag start?”** and **“Start a scan from there.”**
-[See the corner setup and experimental tilt correction](docs/AGENT_GUIDE.md#find-a-chip-corner).
+Ask **“Find a corner”** or **“Find an edge”** and choose a side. Review the
+chip preview. Try **“Start a vertical scan from there”** and **“Which way
+will the zigzag start?”** For example, from bottom right the stage goes
+up, steps left, then comes down. Say **“Horizontal first”** to switch.
+[See boundary setup and experimental tilt correction](docs/AGENT_GUIDE.md#find-a-chip-corner).
 
 ## Try Agent
 
 Start with **Agent → Offline guide**. Type “I want boron nitride”, then “thin”,
 then “5×”. Click the proposed model to load it. Try **Actions** for shortcuts.
-You can also select a provider for open-ended conversation.
+You can also select a provider for open-ended conversation. Try **“What do
+you know about my setup?”** or **“Ask AI about this view, why might the
+detector miss the flake near the bottom?”** Review the capture before sharing.
+[Learn what the selected model can see and control](docs/AGENT_GUIDE.md#ask-the-selected-model).
 
 Click the choices under chat or say them. Try “list models”, “use number two”
 or “start a scan for graphene gate”. In the scan draft say “X 12 steps, Y 8

@@ -28,14 +28,18 @@ It cannot start a motor. Expert mode is optional.
 4. Choose **Review travel and saving**. Enter signed X and Y pitch in steps. Start with a small movement
    and check which side comes into view for positive X. Tick the orientation
    option if it reveals the left side. Negative Y often means down. Verify
-   this on your own instrument. Set Y travel to zero for a single pass.
+   this on your own instrument. Set Y travel to zero for a single X pass.
+   For columns, select **Vertical first**, give Y a positive travel limit
+   and check which side positive Y reveals. The orientation option now
+   applies to Y. The X and Y limits and pitch keep their original axes.
 5. Set maximum travel from the starting point, choose an output folder and
    review the limits. Smart scan saves all frames and uses the current Find
    detector(s) if selected. The regular fixed grid is still available.
 
-The stage starts with a capture, follows X, steps along Y and reverses X.
-After reaching the base it backs up to the last chip field before stepping
-along Y. The start line bounds return passes. An empty row, unresolved outward
+The stage captures the start, follows X, steps along Y and reverses X.
+Vertical first follows Y, steps along X and reverses Y. After reaching the
+base the stage backs up to the last chip field before changing passes.
+The start line bounds return passes. An empty pass, unresolved outward
 boundary at the travel limit, capture failure, moved overlay, time limit
 (one hour) or frame limit (10,000) ends the scan. Progress is relative to
 the maximum. Camera lag, shadows, a frozen image, changes in white balance

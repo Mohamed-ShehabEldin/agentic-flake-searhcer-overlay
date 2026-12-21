@@ -101,7 +101,8 @@ class ScanAlerts:
                 self.next_update = monotonic() + 4
                 unit = "candidate" if n == 1 else "candidates"
                 preview = self.scan.latest_match
-                where = f"Latest in row {preview[0]}, field {preview[1]}." if preview else ""
+                label = "column" if counts.get("vertical") else "row"
+                where = f"Latest in {label} {preview[0]}, field {preview[1]}." if preview else ""
                 self.panel.line("Flake alert", f"{n} new {unit}. {total} total. {where}")
                 if preview:
                     self.panel.log.picture(preview[2], "Latest match")

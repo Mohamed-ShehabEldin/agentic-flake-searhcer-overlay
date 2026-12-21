@@ -20,8 +20,8 @@ CHECK_JOGS = {"check_" + direction: direction for direction in JOGS}
 TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", "trial_full": "full scan"}
 SCAN_FIELDS = ("material", "kind", "objective", "detector", "mode", "columns", "rows",
                "x_steps", "y_steps", "speed", "x_speed", "y_speed", "boundary",
-               "empty_frames", "x_limit", "y_limit", "zigzag")
-ACTIONS = ("local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
+               "empty_frames", "x_limit", "y_limit", "zigzag", "first_axis")
+ACTIONS = ("edge_top", "edge_bottom", "edge_left", "edge_right", "local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
            "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, *JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
            "ask_direction", "row_status", "previous_row", "view_status", "new_hits", "folders",
            "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base",
@@ -36,7 +36,11 @@ SCHEMA = {
                    "number": {"type": "integer"}, "points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
                    "reply": {"type": "string"}, "action": {"type": "string", "enum": list(ACTIONS)}}
 }
-SYSTEM = """You advise a microscope operator. You have only the supplied, point-in-time
+SYSTEM = """You help a microscope operator search for exfoliated flakes. Think across the scan,
+detector, motor mapping, training and optics. Use the supplied state to answer follow-ups.
+Distinguish detector candidates from confirmed flakes and requested magnification from
+the physical objective, which you cannot sense. Do not imply continuous vision or desktop control.
+Use proposed actions only for an operator request. Otherwise discuss, explain or clarify.\nYou have only the supplied, point-in-time
 telemetry and conversation. No files, code inspection or tools. Only describe an image if explicitly attached.
 Use last_trial for measured image shifts as percentages of the view per commanded step
 interval. Never infer physical calibration. A suggested pitch is for a new reviewed trial only.
@@ -78,6 +82,8 @@ bilayer. objective: positive integer magnification without x, or auto. detector:
 or photos (exclusive with target fields). mode: smart or grid. columns, rows: 1..100
 for grid only. x_steps, y_steps: positive magnitudes 1..1000. speed: 0.008..0.4 rev/s,
 up to three decimals, both axes. x_speed, y_speed and zigzag (yes/no) are grid only.
+first_axis: horizontal (X first) or vertical (Y first) for either scan mode. A pass
+is a row or column respectively. A verified corner determines the inward signs.
 Smart: boundary is base (full non-chip) or edge. empty_frames 1..5 implies base.
 x_limit, y_limit are positive travel caps in steps, at most 20000. Never raise
 limits unless specifically requested. Ask for clarification if values are unclear.
@@ -86,6 +92,8 @@ open plan use preview_trial. Only preview changes. For questions about the plan 
 Use calibrate_axes to check motor directions. For replacement hardware or recalibration
 use retest_axes. Use scan_direction for the initial zigzag direction. For a requested
 chip corner use corner_top_left, corner_top_right, corner_bottom_left or corner_bottom_right.
+For a specific chip edge use edge_top, edge_bottom, edge_left or edge_right. If only
+the orientation of the edge is known ask which side. For a scan direction use first_axis.
 Never estimate a path to a corner or infer motor orientation from a user's image.
 For generic scan requests use scan (smart zigzag until a full non-chip frame).
 Use smart_edge only for an explicit edge turn. For whole frames of base use smart_base.

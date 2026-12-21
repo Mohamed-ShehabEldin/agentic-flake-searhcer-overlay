@@ -17,7 +17,7 @@ from .pipeline import AutoScanPipeline
 from .trial import advice
 from .field_dialogue import field_request
 from .scan_memory import navigation
-from .stage_map import Axes, route_description
+from .stage_map import Axes, CORNERS, EDGES, route_description
 from .scan_edits import local_edit, revise, settings, validate_plan
 
 
@@ -32,9 +32,10 @@ def scan_request(message):
         return None
     text = re.sub(r"\b(?:by |with |until )?(?:a )?full (?:non-chip |base )?frame\b", "", text).strip()
     text = re.sub(r"^(?:maybe |please |can you |could you |would you |i want to |let's )+", "", text)
+    text = re.sub(r"\b(smart|regular|trial|tiny) (horizontal|vertical) scan\b", r"\2 \1 scan", text)
     match = re.fullmatch(r"(?:(?:start|do|run|begin|set up|prepare) )?(?:a |an |the )?"
                          r"(?:(\d{1,3}\s*(?:x|by|×)\s*\d{1,3}) )?"
-                         r"(?:(quick|regular|default|tiny|small|trial|test|smart(?: zigzag)?|zigzag) )?scan(?:ning)?(?: (.*))?", text)
+                         r"(?:(horizontal|vertical) )?(?:(quick|regular|default|tiny|small|trial|test|smart(?: zigzag)?|zigzag) )?scan(?:ning)?(?: (.*))?", text)
     if match:
         rest = " ".join(filter(None, match.groups()))
         if not re.match(r"(?:results?|folder|updates?|alerts?|progress|speed|summary)\b", rest):
@@ -69,6 +70,7 @@ class QuickScan:
     dy: int = 10
     sy: float = .1
     zigzag: bool = True
+    vertical: bool = False
     destination: Path = field(default_factory=new_destination)
 
     @property
@@ -95,7 +97,7 @@ class QuickScan:
     def edit(self, message):
         text = message.casefold().strip(" !?.").replace("×", "x").replace("‑", "-")
         if text in ("use defaults", "use default settings", "defaults"):
-            return replace(self, mode="base", boundary="base", gap=1, x_limit=200, y_limit=100, trial_only=False, nx=2, ny=2, dx=10, dy=10, sx=.1, sy=.1, zigzag=True)
+            return replace(self, mode="base", boundary="base", gap=1, x_limit=200, y_limit=100, trial_only=False, vertical=False, nx=2, ny=2, dx=10, dy=10, sx=.1, sy=.1, zigzag=True)
         if text in ("slower", "slow down", "a little slower", "slow down a bit"):
             return replace(self, sx=max(.008, round(self.sx*.8, 3)), sy=max(.008, round(self.sy*.8, 3)))
         if text in ("more overlap", "increase overlap"):
@@ -111,6 +113,14 @@ class QuickScan:
         if text in ("", "please", "review plan", "review scan", "yes",
                     "ok", "okay", "confirm", "start", "go ahead", "proceed", "start it"):
             return self
+        orientation = re.search(r"\b(horizontal|vertical)(?:ly)?(?: first)?\b", text)
+        if orientation:
+            text = (text[:orientation.start()] + " " + text[orientation.end():]).strip()
+            self = replace(self, vertical=orientation[1] == "vertical")
+            if re.search(r"\b(horizontal|vertical)(?:ly)?\b", text):
+                raise ValueError("Choose horizontal or vertical first.")
+            if text in ("", "please", "photos only", "for photos only", "current model"):
+                return self.edit(text)
         style = re.search(r"\b(regular|smart|tiny|trial|test|small|quick|default|zigzag)\b", text)
         if style:
             text = re.sub(r"\b(regular|smart|tiny|trial|test|small|quick|default|zigzag)\b", " ", text).strip()
@@ -216,8 +226,10 @@ class QuickScan:
         except ValueError:
             folder = str(self.destination)
         units = "View " if self.axes else ""
-        orientation = (route_description(self.corner, self.axes, self.step_x, self.step_y) + "\n"
-                       if self.axes else "")
+        orientation = (route_description(self.corner, self.axes, self.step_x, self.step_y, self.vertical) + "\n"
+                       if self.axes else ("Motor Y first\n" if self.vertical else "Motor X first\n"))
+        if self.corner in EDGES:
+            orientation += "Starting partway along an edge may miss part of the chip.\n"
         if self.smart:
             if self.enhanced:
                 orientation += "Enhanced · experimental tilt compensation\n"
@@ -229,7 +241,7 @@ class QuickScan:
                     f"Stage {'ready' if ready else 'required'} · Alerts {alerts}\n"
                     f"Save all frames in {folder}\n"
                     "Check the objective and live view. Pick bare chip in the preview, then confirm travel.")
-        return (f"{name}\n{orientation}{self.nx} × {self.ny} fields · X first · {'zigzag' if self.zigzag else 'return each row'}\n"
+        return (f"{name}\n{orientation}{self.nx} × {self.ny} fields · {'zigzag' if self.zigzag else 'return each pass'}\n"
                 f"{pair(self.dx, self.dy)} steps · {pair(self.sx, self.sy)} rev/s\n"
                 f"{units}travel from start  X {(self.nx-1)*self.step_x:+}, Y {(self.ny-1)*self.step_y:+} steps\n"
                 f"Stage {'ready' if ready else 'required'} · Alerts {alerts}\n"
@@ -296,7 +308,7 @@ class ScanConversation:
         if phrase in ("enhanced smart scan", "start an enhanced smart scan", "follow tilt",
                       "enable tilt correction", "turn off tilt correction", "disable tilt correction"):
             enabled = phrase not in ("turn off tilt correction", "disable tilt correction")
-            if enabled and not self.panel.axes.corner():
+            if enabled and self.panel.axes.corner() not in CORNERS:
                 self.panel.say("Enhanced scan needs a current corner. Ask me to find one first.")
                 self.panel.suggest("Find a corner")
                 return True
@@ -334,6 +346,8 @@ class ScanConversation:
         elif self.follow_up(phrase):
             return True
         request = scan_request(text)
+        if request is None and re.fullmatch(r"(?:(?:go|start|switch to|make it) )?(?:horizontal|vertical)(?:ly)?(?: first)?(?: please)?", phrase):
+            request = phrase
         if request is None and not self.draft:
             return False
         if self.draft and request in ("trial", "tiny", "test", "small"):
@@ -388,10 +402,10 @@ class ScanConversation:
             corner = self.panel.axes.corner() if mapped else ""
             if mapped and candidate.corner and not corner:
                 self.panel.say("This plan began at the " + candidate.corner +
-                               ". Return to the scan start or find the corner again. Say “new plan” to start here.")
+                               ". Return to the scan start or find the boundary again. Say “new plan” to start here.")
                 return
             candidate = replace(candidate, axes=self.panel.axes.active() if mapped else None,
-                                corner=corner, enhanced=bool(corner and candidate.enhanced))
+                                corner=corner, enhanced=bool(corner in CORNERS and candidate.enhanced))
             preview, name = candidate.detector(self.window.A_Eye_Tab.pipeline)
         except (ValueError, OSError) as exc:
             self.panel.say(str(exc) if isinstance(exc, ValueError) else "Could not read that detector.")
@@ -457,7 +471,7 @@ class ScanConversation:
         _, draft, grid, _ = self.previous
         note = advice(report, self.scan.scan_counts)
         if draft.corner and not self.panel.axes.corner():
-            note += " Return to the scan start and verify the corner before the full scan."
+            note += " Return to the scan start and verify the boundary before the full scan."
         elif draft.mode == "base":
             note += " Say “full scan” to preview smart zigzag from here. Reposition first if needed."
         elif grid:
@@ -503,7 +517,7 @@ class ScanConversation:
                 return True
             draft = replace(draft, dx=steps.get("X", draft.dx), dy=steps.get("Y", draft.dy))
         if draft.corner and not self.panel.axes.corner():
-            self.panel.say("Return to the scan start or find the corner again before reusing this plan.")
+            self.panel.say("Return to the scan start or find the boundary again before reusing this plan.")
             return True
         if full and draft.mode == "base":
             draft = replace(draft, trial_only=False, sy=draft.sx, zigzag=True)
@@ -532,7 +546,8 @@ class ScanConversation:
             if dialog.exec_():
                 nx, dx, sx, ny, dy, sy = [control.value() for _, control in dialog.fields]
                 updated = replace(self.draft, nx=nx, dx=dx, sx=sx, ny=ny, dy=dy, sy=sy,
-                                     zigzag=dialog.zigzag.isChecked(), destination=Path(dialog.destination))
+                                  zigzag=dialog.zigzag.isChecked(), vertical=dialog.vertical.isChecked(),
+                                  destination=Path(dialog.destination))
         finally:
             dialog.deleteLater()
         self.prepare(updated=updated)

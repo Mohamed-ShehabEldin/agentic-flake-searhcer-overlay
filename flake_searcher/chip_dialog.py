@@ -6,7 +6,7 @@ from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (QSizePolicy, QGroupBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QFileDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
 from .chip_scan import ChipPlan
-from .stage_map import route_description
+from .stage_map import CORNERS, route_description, seek_axes
 
 
 def spin(low, high, value):
@@ -85,9 +85,12 @@ class ChipDialog(QDialog):
         self.tolerance.hide()
         self.adjust.toggled.connect(self.tolerance.setVisible)
         self.adjust.toggled.connect(self.fit_content)
+        self.vertical = QCheckBox("Vertical first · scan columns")
+        self.vertical.setVisible(not single)
+        form.addRow(self.vertical)
         form.addRow(self.mirror)
         self.enhanced = QCheckBox("Enhanced smart scan · follow tilt (experimental)")
-        self.enhanced.setVisible(bool(start_corner and axes))
+        self.enhanced.setVisible(bool(start_corner in CORNERS and axes))
         form.addRow(self.enhanced)
         self.dx, self.dy = spin(-1000, 1000, 10), spin(-1000, 1000, -10)
         self.width_limit, self.height_limit = spin(1, 20000, 200), spin(0, 20000, 0 if single else 100)
@@ -140,6 +143,7 @@ class ChipDialog(QDialog):
         for field in (self.gap, self.tolerance, self.dx, self.dy, self.width_limit, self.height_limit, self.speed):
             field.valueChanged.connect(self.refresh)
         self.mode.currentIndexChanged.connect(self.refresh)
+        self.vertical.toggled.connect(self.change_axis)
         self.mirror.toggled.connect(self.refresh)
         self.enhanced.toggled.connect(self.refresh)
         if axes:
@@ -152,10 +156,16 @@ class ChipDialog(QDialog):
             self.confirm.show()
             self.start.show()
             self.start.setText(f"Find {corner}")
-            title.setText(f"Find the {corner} corner")
+            label = "corner" if corner in CORNERS else "edge"
+            title.setText(f"Find the {corner} {label}")
             guide.setText(f"Click bare chip. Check the green area. {axes.describe()}. "
                           "5 steps per move at 0.05 rev/s. Up to 100 steps per motor or 60 seconds. "
                           "Check clearance and keep the physical stop accessible.")
+        self.refresh()
+
+    def change_axis(self, vertical):
+        self.mirror.setText("Positive Y reveals the bottom" if vertical else "Positive X reveals the left side")
+        self.mirror.setChecked(False)
         self.refresh()
 
     def review_travel(self):
@@ -206,11 +216,12 @@ class ChipDialog(QDialog):
                 plan = ChipPlan(self.reference, ("edge", "base")[self.mode.currentIndex()],
                                 self.dx.value(), self.dy.value(), self.width_limit.value(),
                                 self.height_limit.value(), self.tolerance.value(), self.gap.value(),
-                                self.mirror.isChecked(), self.enhanced.isChecked()).validate()
-                if plan.enhanced and (not self.start_corner or not self.axes or abs(plan.dy) < 2
+                                self.mirror.isChecked(), self.enhanced.isChecked(), self.vertical.isChecked()).validate()
+                pitch = plan.dx if plan.vertical else plan.dy
+                if plan.enhanced and (self.start_corner not in CORNERS or not self.axes or abs(pitch) < 2
                                       or (plan.dy < 0) != self.start_corner.startswith("top")
                                       or (plan.dx > 0) != self.start_corner.endswith("left")):
-                    raise ValueError("Use an inward scan and at least two steps between rows.")
+                    raise ValueError("Use an inward scan and at least two steps between passes.")
                 mask = plan.mask(self.frame)
                 selected = cv2.resize(mask, (view.shape[1], view.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
                 view[selected] = view[selected]*.60 + np.array([0, 95, 35])
@@ -220,23 +231,20 @@ class ChipDialog(QDialog):
                 message = (f"Green covers {mask.mean():.0%} of this view. Check it follows the chip. "
                            "Click again to change the sample.")
                 if self.corner:
-                    vertical = 100 if self.corner.startswith("top") else -100
-                    horizontal = -100 if self.corner.endswith("left") else 100
-                    rows = self.axes.command("Y", vertical)
-                    cols = self.axes.command("X", horizontal)
-                    message = (f"Seek the top or bottom first, then the side. Motor limits from here "
-                               f"{rows[0]} {rows[1]:+}, {cols[0]} {cols[1]:+}. Check direction before starting.")
+                    bounds = [self.axes.command(axis, 100*sign) for axis, sign in seek_axes(self.corner)]
+                    limits = ", ".join(f"{axis} {count:+}" for axis, count in bounds)
+                    message = f"Motor limits from here {limits}. Check direction before starting."
                 elif not self.settings.isHidden():
                     message = (f"{mask.mean():.0%} chip · From here X {(plan.cols-1)*plan.dx:+} and "
                            f"Y {(plan.rows-1)*plan.dy:+} steps max. Save all frames, up to "
                            f"{plan.cols*plan.rows}. Stop at limits even if no edge appears.")
                     if self.axes:
-                        message = (route_description(self.start_corner, self.axes, plan.dx, plan.dy) +
-                                   " Motor limits " + self.axes.travel((plan.cols-1)*plan.dx, (plan.rows-1)*plan.dy)
+                        message = (route_description(self.start_corner, self.axes, plan.dx, plan.dy, plan.vertical) +
+                                   " Motor limits " + self.axes.travel((plan.cols-1)*plan.dx, (plan.rows-1)*plan.dy, plan.vertical)
                                    + f" steps. Save all frames, up to {plan.cols*plan.rows}.")
                     if plan.enhanced:
-                        margin = min(5, abs(plan.dy)//2)
-                        raw, extra = self.axes.command("Y", margin if plan.dy < 0 else -margin)
+                        margin = min(5, abs(pitch)//2)
+                        raw, extra = self.axes.command("X" if plan.vertical else "Y", margin if pitch < 0 else -margin)
                         message += (f" Tilt correction can also travel {raw} {extra:+} steps behind the start. "
                                     "Skip detection on base frames.")
             except ValueError as exc:

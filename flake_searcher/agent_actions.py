@@ -68,9 +68,31 @@ def snapshot(window):
                 data["recent_xy_displacement"] = [sum(n for a, n in moves if a == axis) for axis in "XY"]
     if getattr(window.agent, "training_summary", None):
         data["training_review"] = window.agent.training_summary
-    if scan.worker:
-        data["fast_axis"] = scan.worker.fast_axis
-        data["fast_and_slow_rev_s"] = scan.worker.speeds()
+    worker = scan.worker
+    source = window.A_Eye_Tab
+    data["detector_settings"] = dict(
+        ratio=worker.ratio if worker else source.ratio_spin.value(),
+        radius=worker.radius if worker else source.radius_spin.value())
+    data["overlay_size_px"] = list(window.image_frame_manager.region()[2:])
+    data["motion_active"] = bool(travel and travel.active)
+    if scan.row_counts:
+        index = next(reversed(scan.row_counts))
+        data["last_sampled_pass"] = dict(index=index, **scan.row_counts[index])
+    if worker:
+        data["fast_axis"] = worker.fast_axis
+        data["fast_and_slow_rev_s"] = worker.speeds()
+        run = scan.journal.read(scan.scan_counts)
+        if run:
+            data["elapsed_seconds"] = int(run.seconds)
+        details = dict(coordinates="view" if worker.axes else "motor",
+                       first_axis=worker.fast_axis, zigzag=worker.zigzag,
+                       first_pass_step=worker.fast_angle, between_passes_step=worker.slow_angle,
+                       max_passes=worker.slow_n, max_fields_per_pass=worker.fast_n)
+        if worker.route:
+            plan = worker.route.original
+            details.update(boundary=plan.mode, empty_frames=plan.gap if plan.mode == "base" else None,
+                           x_limit=plan.width, y_limit=plan.height, enhanced=plan.enhanced)
+        data["active_plan"] = details
     return data
 
 
@@ -112,7 +134,10 @@ class ScanPlan(QDialog):
                 row.addWidget(control)
                 self.fields.append((target, control))
             layout.addRow(axis.upper(), row)
-        self.zigzag = QCheckBox("Zigzag rows")
+        self.vertical = QCheckBox("Vertical first · scan columns")
+        self.vertical.setChecked(bool(draft and draft.vertical))
+        layout.addRow(self.vertical)
+        self.zigzag = QCheckBox("Zigzag")
         self.zigzag.setChecked(True)
         layout.addRow(self.zigzag)
         self.travel = QLabel()
@@ -124,7 +149,7 @@ class ScanPlan(QDialog):
         pipeline = scan.a_eye_tab.pipeline
         names = ([detector_name] if detector_name else
                  [display_name(p) for p in (pipeline.active_path, pipeline.second_path) if p])
-        info = QLabel("X first · Save all frames\n" + (" + ".join(names) or "No detector loaded"))
+        info = QLabel("Save all frames\n" + (" + ".join(names) or "No detector loaded"))
         info.setTextFormat(Qt.PlainText)
         info.setWordWrap(True)
         layout.addRow(info)
@@ -187,7 +212,7 @@ class ScanPlan(QDialog):
             return
         for target, control in self.fields:
             target.setValue(control.value())
-        self.scan.fast_x_rad.setChecked(True)
+        (self.scan.fast_y_rad if self.vertical.isChecked() else self.scan.fast_x_rad).setChecked(True)
         self.scan.zigizag_chkbx.setChecked(self.zigzag.isChecked())
         self.scan.save_all_rad.setChecked(True)
         self.scan.saving_folder_lineEdit.setText(self.destination)

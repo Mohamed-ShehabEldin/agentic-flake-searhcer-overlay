@@ -17,9 +17,9 @@ def field_request(message, awaiting_direction=False):
     if re.fullmatch(r"(?:where (?:did you |did it |are (?:the )?)?(?:save|saved|saving) .+|"
                     r"where (?:are|did) (?:my |the )?(?:results|images|photos|frames|models)(?: go| saved)?)", text):
         return Reply("", "folders")
-    if re.search(r"\b(?:this|that|last|previous|current|the) row\b", text):
+    if re.search(r"\b(?:this|that|last|previous|current|the) (?:row|column|pass)\b", text):
         if re.search(r"\b(?:flakes?|regions?|candidates?|detections?|hits?|matches|how many)\b", text):
-            return Reply("", "previous_row" if "previous row" in text else "row_status")
+            return Reply("", "previous_row" if "previous " in text else "row_status")
         if re.fullmatch(r"(?:check|look|find|seek|go|move|scan|search)(?: for| to| until)? "
                         r"(?:the )?(?:end|edge) of (?:the|this|current) row", text):
             return Reply("Review one pass along X to the chip edge. Set direction and travel first.", "seek_edge")
@@ -58,11 +58,12 @@ def field_request(message, awaiting_direction=False):
 def row_summary(scan, previous=False):
     """Describe the most recently sampled pass, even after a stop."""
     row = next(reversed(scan.row_counts), 0) - int(previous)
+    label = "column" if scan.scan_counts.get("vertical") else "row"
     counts = scan.row_counts.get(row)
     if not counts:
-        return "No previous row recorded." if previous else "No row frames recorded yet.", None
+        return f"No previous {label} recorded." if previous else f"No {label} frames recorded yet.", None
     fields = counts["positions"]
-    prefix = f"Row {row} · {fields} " + ("field" if fields == 1 else "fields") + " sampled. "
+    prefix = f"{label.title()} {row} · {fields} " + ("field" if fields == 1 else "fields") + " sampled. "
     if not scan.scan_counts["detectors"]:
         return prefix + "No detector was active, so there is no flake count.", row
     n = counts["candidate_regions"]

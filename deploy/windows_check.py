@@ -171,6 +171,17 @@ def main():
         corner.reject()
         corner.deleteLater()
         print("Disconnected corner setup and swapped-axis preview passed.", flush=True)
+        panel.entry.setText("find a vertical edge")
+        panel.send()
+        assert panel.options == ("Left edge", "Right edge")
+        panel.entry.setText("right")
+        panel.send()
+        assert panel.axes.requested == "right" and not panel.travel.active
+        panel.entry.setText("start a vertical scan for photos only")
+        panel.send()
+        assert panel.scan_chat.draft.vertical and panel.scan_chat.draft.smart
+        assert scan.worker is None
+        print("Single-edge choices and vertical smart scan preview passed.", flush=True)
         print("PASS - All five tabs opened and both graphene detectors matched the test image.")
         print("No hardware was connected. Camera capture and stage movement still require lab checks.")
     finally:

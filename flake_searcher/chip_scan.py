@@ -1,5 +1,5 @@
 """Local, bounded edge finding. Coordinates are command steps, never microns."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
 import cv2
 import numpy as np
@@ -17,6 +17,7 @@ class ChipPlan:
     gap: int = 1
     mirrored: bool = False
     enhanced: bool = False
+    vertical: bool = False
 
     def validate(self):
         if self.mode not in ("edge", "base"):
@@ -31,6 +32,8 @@ class ChipPlan:
                 or self.height and abs(self.dy) > self.height
                 or self.width > 20000 or not 10 <= self.tolerance <= 90 or not 1 <= self.gap <= 5):
             raise ValueError("Check the pitch and travel limits.")
+        if self.vertical and not self.height:
+            raise ValueError("Vertical scans need a positive Y travel limit.")
         if self.cols * self.rows > 10000:
             raise ValueError("Use a larger pitch or smaller limits (10,000 frames maximum).")
         return self
@@ -60,7 +63,11 @@ class ChipPlan:
 class ChipRoute:
     """Decide the next axis move after each frame. Never skip the departure frame."""
     def __init__(self, plan):
-        self.plan = plan.validate()
+        self.original = plan.validate()
+        # Internally X is along a pass and Y between passes. Convert back to
+        # logical coordinates once, before motor orientation is applied.
+        self.plan = (replace(plan, dx=plan.dy, dy=plan.dx, width=plan.height,
+                             height=plan.width, vertical=False) if plan.vertical else plan)
         self.direction = 1
         self.row = self.column = self.x = self.misses = 0
         self.last_chip = None
@@ -69,12 +76,23 @@ class ChipRoute:
         self.deadline = monotonic() + 3600
 
     def finish(self, reason):
+        if self.original.vertical:
+            reason = reason.translate(str.maketrans("XY", "YX")).replace("next row", "next column")
         self.reason = reason
         return ()
 
     def observe(self, rgb):
+        moves = self._observe(rgb)
+        if self.original.vertical:
+            return tuple(("Y" if axis == "X" else "X", count) for axis, count in moves)
+        return moves
+
+    def _observe(self, rgb):
         p = self.plan
-        self.mask = mask = p.mask(rgb)
+        mask = p.mask(rgb)
+        # Y increases upward in the view. Reflect both image dimensions
+        # so positive Y becomes right and positive X becomes up.
+        self.mask = mask = mask[::-1, ::-1].T if self.original.vertical else mask
         fraction = mask.mean()
         present = fraction >= .02
         if not self.row and not self.column and fraction < .08:
@@ -89,7 +107,8 @@ class ChipRoute:
             self.misses += 1
         # Ignore the starting side of a partially visible chip. The leading
         # strip must be substantially emptier than the trailing one.
-        front, back = mask[:, -24:].mean(), mask[:, :24].mean()
+        strip = round(mask.shape[1] * .15)
+        front, back = mask[:, -strip:].mean(), mask[:, :strip].mean()
         if (self.direction * p.dx < 0) != p.mirrored:
             front, back = back, front
         side = present and front < .18 and back > .35 and fraction < .86
@@ -131,15 +150,15 @@ class EnhancedRoute(ChipRoute):
         self.baseline = None
         self.offsets = {0: 0}
         self.offset = 0
-        self.margin = min(5, abs(plan.dy)//2)
+        self.margin = min(5, abs(self.plan.dy)//2)
         self.blank = False
 
-    def observe(self, rgb):
+    def _observe(self, rgb):
         from .stage_map import edge_distance
 
         p = self.plan
         column_x, previous_row = self.x, self.row
-        moves = super().observe(rgb)
+        moves = super()._observe(rgb)
         self.blank = self.mask.mean() < .02
         if not moves:
             return moves
