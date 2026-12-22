@@ -35,6 +35,17 @@ class ReasoningTests(unittest.TestCase):
             self.assertEqual(packet.get("think"), {"on": True, "": None, "medium": "medium"}[level])
 
 
+    def test_tool_options_follow_live_instrument_capabilities(self):
+        from flake_searcher.local_tools import available_tools
+        def props(data, name):
+            fn = next(t["function"] for t in available_tools(data) if t["function"]["name"] == name)
+            return fn["parameters"]["properties"]
+        live = dict(motion_draft={"moves": [1]}, models=["custom"], awaiting_new_material_side="X")
+        for name, key in (("move_stage", "source"), ("calibrate_axes", "observation"),
+                          ("calibrate_axes", "source")):
+            self.assertNotIn(key, props({}, name))
+            self.assertIn(key, props(live, name))
+
     def test_native_requests_use_distinct_tools_and_readonly_chat(self):
         from flake_searcher.local_tools import decode_message
         for state in ({}, {"motion_active": True}, {"active_plan": {"steps": 12}}):

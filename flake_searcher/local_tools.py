@@ -37,7 +37,7 @@ COMMON = dict(steps=COUNT, speed=SPEED,
               compare=choice("yes", "no"), source=choice("stage", "draft"))
 SPECIAL = ("move_stage", "calibrate_axes", "edit_scan", "lookup_scan", "visit", "path")
 TOOLS = [
-    tool("move_stage", "Propose or revise a single jog. Speed in revolutions per second. Set source=draft to reuse settings.",
+    tool("move_stage", "Propose or revise a single jog. Speed in revolutions per second.",
          dict(**COMMON, direction=choice("+X", "-X", "+Y", "-Y", "left", "right", "up", "down"),
               detect=choice("yes", "no")), ("direction",)),
     tool("calibrate_axes", "Propose or revise axis tests. Supply observation only after an actual test. Omit motor after second observation.",
@@ -57,12 +57,22 @@ TOOLS = [
 
 
 def available_tools(state):
-    if state.get("motion_active") or state.get("active_plan"):
-        return TOOLS
-    # No motion can be interrupted while idle. Recheck identity at dispatch as well.
+    """Expose only relevant parameters. Dispatch still validates every call independently."""
     from copy import deepcopy
     tools = deepcopy(TOOLS)
-    tools[-1]["function"]["parameters"]["properties"]["action"]["enum"].remove("stop")
+    active = state.get("motion_active") or state.get("active_plan")
+    for entry in tools:
+        fn = entry["function"]
+        args = fn["parameters"]["properties"]
+        if "source" in args:
+            if state.get("motion_draft"):
+                fn["description"] += " Use source=draft to retain the previous settings."
+            else:
+                del args["source"]
+        if not state.get("awaiting_new_material_side"):
+            args.pop("observation", None)
+        if fn["name"] == "instrument" and not active:
+            args["action"]["enum"].remove("stop")
     return tools
 
 
