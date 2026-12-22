@@ -1,4 +1,4 @@
-"""Single-turn speech capture using macOS Speech or Windows System.Speech."""
+"""Platform speech and an optional local neural voice and dictation worker."""
 import os
 import sys
 from pathlib import Path
@@ -45,7 +45,7 @@ class Voice(QObject):
     def menu(self, parent):
         from PyQt5.QtWidgets import QMenu, QMessageBox
         from PyQt5.QtCore import QPoint
-        options = QMenu(parent)
+        options = QMenu()
         system = options.addAction("System voice and dictation")
         voices = [options.addAction(f"Local English · {name}") for name in ("Voice 1", "Voice 2")]
         for action, value in zip([system, *voices], (None, 0, 3)):
@@ -100,8 +100,10 @@ class Voice(QObject):
             self.engine.stop()
         if self.player:
             player, self.player = self.player, None
+            player.finished.connect(player.deleteLater)
             player.kill()
-            player.deleteLater()
+            if player.state() == QProcess.NotRunning:
+                player.deleteLater()
 
     def speak(self, text):
         if self.speaker is not None:

@@ -4,7 +4,7 @@ from math import isfinite
 
 from .stage_plans import CHUNK, MAX_EXTENT
 
-MOTION_FIELDS = ("steps", "source", "direction", "compare", "observation", "motor")
+MOTION_FIELDS = ("steps", "source", "direction", "compare", "observation", "motor", "detect")
 MOTION_ACTIONS = ("calibrate_axes", "retest_axes", "move_stage")
 DIRECTIONS = {"left": ("X", -1), "right": ("X", 1), "up": ("Y", 1), "down": ("Y", -1),
               "+X": ("X", 1), "-X": ("X", -1), "+Y": ("Y", 1), "-Y": ("Y", -1)}
@@ -27,6 +27,7 @@ class Move:
     speed: float
     limited: bool
     compare: bool
+    detect: bool
 
     def chunks(self):
         n = abs(self.amount)
@@ -35,7 +36,7 @@ class Move:
 
     def public(self):
         return dict(motor=self.axis, signed_steps=self.amount, rev_s=self.speed,
-                    speed_limited=self.limited, compare_locally=self.compare)
+                    speed_limited=self.limited, compare_locally=self.compare, detect_after=self.detect)
 
     def label(self):
         return f"{'+' if self.amount > 0 else '-'}{self.axis} by {abs(self.amount)} steps"
@@ -43,9 +44,10 @@ class Move:
 
 def validate_options(action, opts):
     allowed = {"steps", "speed", "source", "compare"}
-    allowed.update({"direction"} if action == "move_stage" else {"x_steps", "y_steps", "x_speed", "y_speed", "observation", "motor"})
+    allowed.update({"direction", "detect"} if action == "move_stage" else {"x_steps", "y_steps", "x_speed", "y_speed", "observation", "motor"})
     if (opts.get("observation", "retry") not in ("left", "right", "up", "down", "retry")
             or opts.get("motor", "X") not in ("X", "Y") or set(opts) - allowed or opts.get("source", "stage") not in ("stage", "draft")
+            or opts.get("detect", "no") not in ("yes", "no")
             or opts.get("compare", "no") not in ("yes", "no")
             or (action == "move_stage" and opts.get("direction") not in DIRECTIONS)):
         raise ValueError("Specify a direction and valid settings for a single motor operation.")
@@ -88,7 +90,10 @@ def resolve(window, action, edits, mapping=None, previous=()):
             raise ValueError(f"Check Stage {axis} speed. Choose at least 0.008 rev/s.")
         compare = opts.get("compare", "yes" if base and base.compare else "no") == "yes"
         limited = speed > .1 or bool(base and base.limited and "speed" not in opts and prefix+"speed" not in opts)
-        moves.append(Move(axis, sign*int(n), min(speed, .1), limited, compare))
+        detect = opts.get("detect", "no") == "yes"
+        if detect and compare:
+            raise ValueError("Choose either a local image comparison or a detector check after motion.")
+        moves.append(Move(axis, sign*int(n), min(speed, .1), limited, compare, detect))
     return tuple(moves)
 
 

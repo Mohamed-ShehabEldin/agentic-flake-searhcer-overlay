@@ -12,7 +12,7 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
 from flake_searcher.agent import parse_reply
-from flake_searcher.agent_actions import snapshot
+from flake_searcher import neural_voice
 from flake_searcher.main_window import MainWindow
 from flake_searcher.motion_draft import shift_estimate
 from flake_searcher.provider_controls import CHATGPT, OPENAI, CLAUDE, DEEPSEEK, OLLAMA
@@ -184,6 +184,60 @@ class OperatorTests(unittest.TestCase):
         offset = shift_estimate(frame, np.roll(frame, -40, axis=1))
         self.assertAlmostEqual(offset["right_percent"], -10, places=1)
         self.assertAlmostEqual(offset["down_percent"], 0, places=1)
+
+    def test_detection_is_an_explicit_post_move_measurement(self):
+        from flake_searcher.agent import starter_path
+        self.window.A_Eye_Tab.select_model(str(starter_path("bn-thin-5x")))
+        image = np.full((240, 360, 3), [201, 93, 171], np.uint8)
+        with patch.object(self.window.image_frame_manager, "get_screenshot", return_value=image) as capture:
+            self.send("Move and then find flakes")
+            self.reply("move_stage", direction="+X", steps=37, detect="yes")
+            capture.assert_not_called()
+            self.assertEqual(self.mc.get_x(), 0)
+            self.p.apply.click()
+            self.wait()
+            for _ in range(500):
+                if self.p.last_check:
+                    break
+                QTest.qWait(10)
+            self.assertEqual(self.mc.get_x(), 37)
+            capture.assert_called_once()
+            self.assertTrue(self.p.last_check)
+            events = self.query()["current"]["events"]
+            self.assertEqual(events[-2]["acknowledged_delta_steps"], 37)
+            self.assertEqual(events[-1]["event"], "detector_result")
+            self.reply("move_stage", direction="-X", steps=37)
+            self.assertIsNone(self.p.pending)
+
+    def test_visible_command_and_readback_match_the_approved_move(self):
+        self.send("Review the distances")
+        self.reply("move_stage", direction="+Y", steps=717, speed=.031)
+        self.assertIn("717 steps", self.p.apply.text())
+        self.assertIn("0.031 rev/s", self.p.apply.text())
+        self.assertEqual(self.mc.get_y(), 0)
+        self.p.apply.click()
+        self.wait()
+        event = self.query()["current"]["events"][-1]
+        self.assertEqual((event["action"], event["acknowledged_delta_steps"],
+                          event["final_rev_s"]), ("move_stage", 717, .031))
+        self.assertEqual(self.mc.get_y(), 717)
+
+    def test_local_voice_stream_preserves_order_and_does_not_capture(self):
+        import contextlib
+        from types import SimpleNamespace
+        output = []
+        def generate(text, sid, callback):
+            for i in range(3):
+                chunk = np.array([i], dtype=np.float32)
+                self.assertEqual(callback(chunk, (i+1)/3), 1)
+                chunk[0] = -1
+        def stream(**args):
+            self.assertEqual(args["channels"], 1)
+            return contextlib.nullcontext(SimpleNamespace(write=output.append))
+        model = SimpleNamespace(sample_rate=24000, generate=generate)
+        with patch.object(neural_voice, "voice_model", return_value=model):
+            neural_voice.play("A short test.", 0, stream)
+        self.assertEqual([int(a[0]) for a in output], [0, 1, 2])
 
     def test_motion_rejects_unsafe_or_mixed_edits(self):
         for action, args in [("move_stage", {"direction":"left","steps":-5}),

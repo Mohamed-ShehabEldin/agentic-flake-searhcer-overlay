@@ -14,7 +14,9 @@ these prompts work with the Offline guide and with a connected assistant.
   posts the marked microscope image and region count in chat. Click the
   picture to enlarge it. “Does it have any flakes?” uses that last check.
 - “Move and check.” Answer “right”, for example. Review the proposed
-  10-step jog and confirm direction and clearance. After the controller
+  distance, direction and clearance. The Offline guide proposes 10 steps.
+  A connected model can propose a different signed distance and speed.
+  A flake check must be explicit. After the controller
   acknowledges the move the app waits half a second, then checks the new view.
   **Stop** also cancels a pending check. Verify that the camera refreshes
   quickly enough. Stage motion can look reversed in the image.

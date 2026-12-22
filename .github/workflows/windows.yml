@@ -153,9 +153,16 @@ jobs:
           from flake_searcher import neural_voice as n
           assert n.ready()
           sys.path.insert(0, str(n.ROOT / "lib"))
+          import contextlib
+          import numpy as np
+          from types import SimpleNamespace
           for speaker in (0, 3):
-              audio = n.synthesize("Check the stage settings. Please test one thousand steps on the other motor.", speaker)
-              result = n.transcribe(audio.samples, audio.sample_rate).lower()
+              chunks = []
+              def stream(**kwargs):
+                  assert kwargs["samplerate"] == 24000
+                  return contextlib.nullcontext(SimpleNamespace(write=chunks.append))
+              n.play("Check the stage settings. Please test one thousand steps on the other motor.", speaker, stream)
+              result = n.transcribe(np.concatenate(chunks), 24000).lower()
               print(result)
               assert "motor" in result and ("1000" in result.replace(",", "") or "thousand" in result)
           '@ | & $env:APP_PYTHON -

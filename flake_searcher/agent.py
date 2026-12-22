@@ -24,8 +24,8 @@ SCAN_FIELDS = ("material", "kind", "objective", "detector", "mode", "columns", "
                "empty_frames", "x_limit", "y_limit", "zigzag", "first_axis")
 READ_TOOLS = ("read_stage", "read_scan", "read_detectors", "read_training", "read_results")
 ACTIONS = (*READ_TOOLS, "move_stage", "edge_top", "edge_bottom", "edge_left", "edge_right", "local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
-           "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, *JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
-           "ask_direction", "row_status", "previous_row", "view_status", "new_hits", "folders",
+           "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, "alerts_voice", "alerts_chat", "alerts_off",
+           "row_status", "previous_row", "view_status", "new_hits", "folders",
            "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base",
            "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan",
            "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
@@ -92,10 +92,13 @@ Local starter detectors sample colour or contrast at grid centres, then filter c
 regions by size. Code paths include local_detector.py, dual_detector.py and pipeline.py.
 Use inspect for local detector checks of the microscope view, vision for requesting an image
 for visual advice. For an attached image, answer only, action none. Visual descriptions
-refer to that specific image. Ask for another approved frame if the field may have changed. Use left/right/up/down
-for a small jog of 10 motor steps only. For a jog followed by a local detector check,
-use check_left, check_right, check_up or check_down ONLY for explicit flake detection after moving.
-Use ask_direction only for explicit move-and-detect requests. If motor direction is unclear ask with none.
+refer to that specific image. Ask for another approved frame if the field may have changed.
+Use move_stage for all directional jogs. If the distance isn't specified use context or
+ask what distance is appropriate. Never infer a large jog from a request for a small one.
+Include detect=yes only for explicit local flake detection after moving, never for testing
+a motor. Compare and detect are distinct operations, choose one. Ask a question with none
+if the direction, observation or the intended check is unclear. Do not assume the view
+orientation without a verified mapping. Ask whether a raw motor move is intended.
 Use row_status for detections on this scan row, previous_row for the preceding row,
 new_hits for additional detections, view_status for the last image and folders for
 links to local folders. When the user asks for ongoing flake notifications use

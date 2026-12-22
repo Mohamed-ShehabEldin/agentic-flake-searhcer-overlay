@@ -101,6 +101,11 @@ class AgentTab(ProviderControls, QWidget):
         self.layout_box.addWidget(self.alert_button)
         self.alerts = ScanAlerts(self, self.alert_button)
         self.log = ResultChat()
+        # The action row changes the remaining viewport after the message
+        # is inserted. Scroll once after the layout has settled.
+        self.follow_log = QTimer(self.log)
+        self.follow_log.setSingleShot(True)
+        self.follow_log.timeout.connect(self.log.ensureCursorVisible)
         self.log.setMinimumHeight(24)
         self.log.document().setMaximumBlockCount(350)
         self.log.setStyleSheet("QTextBrowser {background:white; border:1px solid #e0e6ee; border-radius:12px; padding:9px; color:#203442}")
@@ -345,6 +350,7 @@ class AgentTab(ProviderControls, QWidget):
         self.log.append(f'<p><b style="color:{color}">{who}</b><br>{escape(text).replace(chr(10), "<br>")}</p>')
         self.log.moveCursor(QTextCursor.End)
         self.log.ensureCursorVisible()
+        self.follow_log.start(30)
 
     def announce(self, message):
         # A completed operation should be audible even if listening already resumed.

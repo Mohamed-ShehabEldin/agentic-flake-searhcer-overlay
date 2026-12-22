@@ -69,14 +69,37 @@ def ready():
     return (ROOT/"ready").is_file()
 
 
-def synthesize(text, speaker):
+def voice_model():
     import sherpa_onnx as so
     base = ROOT / PACKS[1][1]
     config = so.OfflineTtsKokoroModelConfig(
         model=str(base/"model.onnx"), voices=str(base/"voices.bin"),
         tokens=str(base/"tokens.txt"), data_dir=str(base/"espeak-ng-data"))
-    tts = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(kokoro=config, num_threads=2)))
-    return tts.generate(text, sid=speaker, speed=1.0)
+    return so.OfflineTts(so.OfflineTtsConfig(
+        model=so.OfflineTtsModelConfig(kokoro=config, num_threads=2), max_num_sentences=1))
+
+
+def synthesize(text, speaker):
+    return voice_model().generate(text, sid=speaker, speed=1.0)
+
+
+def play(text, speaker, output):
+    """Start output when the first sentence arrives and prepare the rest concurrently."""
+    from concurrent.futures import ThreadPoolExecutor
+    model = voice_model()
+    with output(samplerate=model.sample_rate, dtype="float32", channels=1) as stream:
+        with ThreadPoolExecutor(max_workers=1) as player:
+            writes = []
+            def sentence(samples, progress):
+                writes.append(player.submit(stream.write, samples.copy()))
+                return 1
+            audio = model.generate(text, sid=speaker, callback=sentence)
+            if not writes:
+                if not len(audio.samples):
+                    raise ValueError("No speech produced")
+                stream.write(audio.samples)
+            for future in writes:
+                future.result()
 
 
 def transcribe(samples, rate):
@@ -138,8 +161,7 @@ if __name__ == "__main__":
             sys.stdout.buffer.write(record().encode("utf-8"))
         elif mode == "speak":
             import sounddevice as sd
-            audio = synthesize(sys.stdin.buffer.read(5000).decode("utf-8"), int(sys.argv[2]))
-            sd.play(audio.samples, audio.sample_rate, blocking=True)
+            play(sys.stdin.buffer.read(5000).decode("utf-8"), int(sys.argv[2]), sd.OutputStream)
         else:
             raise ValueError("Unknown speech mode")
     else:

@@ -87,7 +87,8 @@ class AxisGuide:
         moves = self.current_moves()
         if moves:
             return dict(moves=[m.public() for m in moves], axis=self.pending_axis,
-                        purpose="direction test" if len(moves) == 2 else "motor only",
+                        purpose="direction test" if len(moves) == 2 else
+                        "move and detect" if moves[0].detect else "motor only",
                         awaiting_observation=bool(self.waiting))
 
     def prepare(self, action, edits=(), corner=None):
@@ -137,6 +138,9 @@ class AxisGuide:
         if not self.position() or self.scan.worker or self.panel.travel.active:
             self.panel.say("Connect the stage and wait for motion to finish first.")
             return
+        if move.detect and self.host.A_Eye_Tab.pipeline._model is None:
+            self.panel.say("Detection after motion requires a detector. I can still prepare a motor-only move.")
+            return
         self.draft_binding = self.position()
         self.until = monotonic()+120
         self.pending_axis = move.axis
@@ -149,11 +153,16 @@ class AxisGuide:
                 note += f" Y needs a separate approval ({self.moves[1].amount} steps)."
         elif direction and direction.islower():
             note += f" View direction: {direction}." if self.active() else " Raw motor direction only. View direction unverified."
+        if move.detect:
+            note += " Check for flakes locally after settling."
         if move.compare:
             note += " Compare two views locally after settling."
         note += " Check clearance. The stage stays there."
-        self.propose(operation, note, "Move " + move.label(), move)
-        self.panel.suggest("Stage settings", "Compare views", "Cancel")
+        self.propose(operation, note, f"Move {move.label()} · {move.speed:g} rev/s", move)
+        if move.detect:
+            self.panel.suggest("Cancel")
+        else:
+            self.panel.suggest("Stage settings", "Compare views", "Cancel")
 
     def probe(self, axis):
         self.preview(self.moves["XY".index(axis)], "probe")
@@ -356,7 +365,11 @@ class AxisGuide:
                                     probe=value.axis if op == "probe" else None)
             if p.travel.active:
                 job = p.travel.active
+                p.voice.silence()
                 job.operator_epoch = epoch
+                if value.detect:
+                    job.check_after = p.detector_key()
+                    p.inspection_epoch = epoch
                 job.before = before
                 job.chat_generation = p.chat_generation
                 job.reviewed_move = value
@@ -392,6 +405,9 @@ class AxisGuide:
                        acknowledged_delta_steps=sum(n for _, n in job.executed),
                        stop_requested=job.halt.is_set(),
                        completed=job.ok, actual_motion="unverified", final_rev_s=job.speed)
+        if job.ok and move.detect and p.check_timer.isActive():
+            p.session.record("motor_result", **receipt)
+            return
         if job.before is None or not job.ok:
             p.session.completed(job.operator_epoch, "motor_result", **receipt)
             return
@@ -410,7 +426,9 @@ class AxisGuide:
             detail = estimate["status"]
             if "right_percent" in estimate:
                 x, y = estimate["right_percent"], estimate["down_percent"]
-                detail += f" · {abs(x)}% {'right' if x > 0 else 'left'}, {abs(y)}% {'down' if y > 0 else 'up'}"
+                parts = [f"{abs(v)}% {positive if v > 0 else negative}"
+                         for v, positive, negative in ((x, "right", "left"), (y, "down", "up")) if v]
+                detail += " · " + (", ".join(parts) or "no measurable shift")
             p.announce("Local image comparison · " + detail + ". Check the live view.")
             p.session.completed(job.operator_epoch, "motor_result", **receipt, comparison=estimate)
         QTimer.singleShot(500, after)
