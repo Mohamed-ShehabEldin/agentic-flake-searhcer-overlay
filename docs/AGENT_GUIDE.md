@@ -5,6 +5,10 @@ Agent opens first in beginner mode. Choose **List models**, **Check view** or
 have been checked. Choose **Check axes** before the first movement. Once you
 find a corner, the travel preview rejects a pitch that points out of the chip.
 
+For general conversation and multi-step tasks in the Agent tab, connect a model
+and choose **Actions → Start in-app agent**. See the [in-app runtime guide](IN_APP_AGENT.md)
+for provider requirements, approvals and experimental live voice.
+
 To keep your conversation inside a separate agent application, see
 [Link an external agent](EXTERNAL_AGENT.md). It includes a simulator.
 
@@ -414,7 +418,10 @@ You can return to system speech from the same menu. Reopening with the
 download installed selects Voice 1.
 
 The mic fills a draft. The waveform sends recognized text and listens again
-when the reply ends. Speech runs in turns. It cannot listen while speaking.
+when the reply ends by default. Choose **Allow voice interruptions · headphones**
+to listen during playback. Recognition can take time and speaker echo can trigger it.
+In [in-app mode with OpenAI API](IN_APP_AGENT.md#voice) the waveform can instead
+start an experimental realtime conversation with separate audio consent.
 English recognition can mishear scientific names, negations and numbers.
 Review the exact action on screen. Use Stop or Esc directly if something
 looks wrong. Keep a physical disconnect within reach.

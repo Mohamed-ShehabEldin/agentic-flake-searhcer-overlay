@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from html import escape
 from pathlib import Path
+import re
 from uuid import uuid4
 
 import cv2
@@ -27,6 +28,49 @@ def field_summary(regions, points):
         return "No matching regions in this image. The detector can miss flakes."
     unit = "region" if regions == 1 else "regions"
     return f"{regions} candidate {unit} in this image ({points} matching points)."
+
+
+def formatted_reply(text):
+    """Format common replies without letting generated HTML, links or image URLs through."""
+    def inline(line):
+        safe = escape(line)
+        safe = re.sub(r"\*\*([^*\n]+)\*\*", r"<b>\1</b>", safe)
+        return re.sub(r"\x60([^\x60\n]+)\x60", r"<code>\1</code>", safe)
+
+    def cells(line):
+        return [part.strip() for part in line.strip()[1:-1].split("|")]
+
+    def row(line):
+        return line.strip().startswith("|") and line.strip().endswith("|") and line.count("|") >= 3
+
+    lines = text.splitlines()
+    out, i, code = [], 0, False
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if line.startswith("\x60\x60\x60"):
+            code = not code
+        elif code:
+            out.append("<code>" + escape(line).replace(" ", "&nbsp;") + "</code>")
+        elif line.startswith(("# ", "## ", "### ")):
+            out.append("<b>" + inline(line.lstrip("# ")) + "</b>")
+        elif (row(line) and i < len(lines) and row(lines[i])
+              and len(cells(line)) == len(cells(lines[i])) <= 6
+              and all(re.fullmatch(":?-+:?", s) for s in cells(lines[i]))):
+            i += 1
+            header = cells(line)
+            rows = [header]
+            while i < len(lines) and row(lines[i]) and len(cells(lines[i])) == len(header):
+                rows.append(cells(lines[i]))
+                i += 1
+            table = '<table width="100%" cellpadding="3" cellspacing="1">'
+            for j, values in enumerate(rows):
+                bg = "#dcecf2" if not j else "#f1f6f8"
+                table += "<tr>" + "".join(f'<td bgcolor="{bg}">{inline(v)}</td>' for v in values) + "</tr>"
+            out.append(table + "</table>")
+        else:
+            out.append(inline(line))
+    return "<br>".join(out)
 
 
 class ResultChat(QTextBrowser):

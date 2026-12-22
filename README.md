@@ -11,9 +11,11 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**Test branch** · To try the [supervised agent](docs/AGENT_GUIDE.md#try-the-supervised-agent-on-this-test-branch),
-run this checkout, connect a provider in **Agent**, then choose **Actions → Supervised agent**.
-You can also [link an existing agent to the simulator or app](docs/EXTERNAL_AGENT.md).
+**Test branch** · For a continuing conversation inside Flake Searcher, run this checkout,
+connect a provider in **Agent**, choose a model and select **Actions → Start in-app agent**.
+Read [which runtime and voice you get](docs/IN_APP_AGENT.md) before connecting hardware.
+The [supervised assistant](docs/AGENT_GUIDE.md#try-the-supervised-agent-on-this-test-branch)
+and [external agent link](docs/EXTERNAL_AGENT.md) remain separate options.
 The release installer below continues to install published versions.
 
 Already installed? [Open Agentic again](#open-agentic-again-on-windows) · [Update or go back](#update-or-go-back-to-an-older-version)

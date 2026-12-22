@@ -50,6 +50,8 @@ class InstrumentTools:
         return dict(motion=p.axes.describe_draft(), scan=p.scan_chat.public_state(),
                     pending=p.pending[0] if p.pending else None)
 
+    embedded = False
+
     def call(self, name, args):
         p = self.panel
         if not isinstance(name, str) or not isinstance(args, dict):
@@ -71,7 +73,8 @@ class InstrumentTools:
         if (p.host.autoscan_tab.worker or p.travel.active or p.host.manual_tab.has_active_motion()
                 or p.turn or p.transport.job or p.training_answer or p.axes.waiting or p.voice.listener
                 or p.image_request or p.codex_lab.request or p.other_lab.request or p.host.autoscan_tab.has_active_jogging()
-                or p.hands_free.isChecked() or p.check_timer.isActive() or p.capture_context):
+                or (not self.embedded and (p.hands_free.isChecked() or p.native.active))
+                or p.check_timer.isActive() or p.capture_context):
             return text("The instrument or assistant is busy. No new preview.", True)
         turn = self.turn()
         result = turn.call(name, args)
@@ -82,7 +85,14 @@ class InstrumentTools:
             return text("Preview rejected.", True)
         p.request_key = state_key(p.host)
         p.question_key = p.scan_chat.current_key()
-        p.receive(reply, manual=True)
+        if self.embedded:
+            # Reuse the reviewed controls without completing or cancelling the native turn.
+            if name == "edit_scan":
+                p.scan_chat.revise(reply.edits)
+            else:
+                p.axes.prepare(name, reply.edits)
+        else:
+            p.receive(reply, manual=True)
         expected = "scan" if name == "edit_scan" else "axis_setup"
         if not p.pending or p.pending[0] != expected:
             return text("No preview ready. Review the app locally.", True)

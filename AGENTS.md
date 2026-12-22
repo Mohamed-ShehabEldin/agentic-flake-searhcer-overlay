@@ -95,6 +95,15 @@ tests of a more general capability. Prefer one state model, structured
 actions, local validation and contextual choices over individual phrase
 exceptions. Keep the original tabs useful for manual work.
 
+- **In-app runtime preview.** Read [the runtime guide](docs/IN_APP_AGENT.md).
+  In this mode the selected process owns the conversation. Pass ordinary messages
+  unchanged. Keep native tool requests separate from generated prose. Use
+  `native_runtime.py` for session transports, `native_tools.py` for app operations
+  and `live_audio.py` for consented realtime audio. Preserve local state checks,
+  step and rate separation, single-use approval, and local Stop. Recheck model
+  behavior using new goals, interruptions, changed evidence and declines.
+  Compare the actual GUI state and simulated controller log with each answer.
+  Keep generated test conversations and account artifacts out of Git.
 - **Supervised agent test branch.** `supervised.py` shares the provider-specific threads
   with the read-only investigation, resetting them when changing modes. Only a structured
   proposal can reach the existing validators and confirmation UI. Keep model responses,
@@ -141,11 +150,11 @@ exceptions. Keep the original tabs useful for manual work.
   No AI account is needed for detection, scanning or training. Never put
   a provider call on the detector or motor loop. Local Stop must work
   during a stalled request. A command already sent can still complete.
-- **Context has limits.** Send only the recent 12 entries, necessary
+- **Context has limits.** For the basic chat payload send only the recent 12 entries, necessary
   instrument readings, ten structured session events and a redacted draft. Keep paths and personal names
   out of generated context. The actual objective is operator-verified.
   A vision-capable model receives one previewed, approved frame at a time.
-  Its reply and the training coach are advice only. No unrestricted PC
+  An image alone never authorizes action. The training coach gives advice. No unrestricted PC
   control, continuous provider video, shell execution or self-modification.
   Local image checks, candidates and folder links appear in chat.
 - **Plan once, review before moving.** `quick_scan.py` and `scan_edits.py`

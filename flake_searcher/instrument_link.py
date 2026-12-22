@@ -144,25 +144,42 @@ class InstrumentLink(QObject):
         if active:
             self.panel.line("App", "External agent disconnected.")
 
-    def image(self):
+    def image(self, *, embedded=False, desktop=False):
         import cv2
         from PyQt5.QtWidgets import QMessageBox
         from PyQt5.QtCore import Qt
         from PyQt5.QtGui import QImage, QPixmap
-        rgb = self.panel.host.image_frame_manager.get_screenshot()
+        if desktop:
+            from PyQt5.QtCore import QBuffer, QIODevice
+            import numpy as np
+            pix = self.panel.screen().grabWindow(0)
+            if pix.isNull():
+                return
+            buffer = QBuffer()
+            buffer.open(QIODevice.WriteOnly)
+            if not pix.scaled(2200, 1600, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(buffer, "PNG"):
+                return
+            rgb = cv2.imdecode(np.frombuffer(bytes(buffer.data()), dtype=np.uint8), cv2.IMREAD_COLOR)[:, :, ::-1]
+        else:
+            rgb = self.panel.host.image_frame_manager.get_screenshot()
         if rgb is None or rgb.nbytes > 36_000_000:
             return
         rgb = rgb.copy(order="C")
         h, w = rgb.shape[:2]
         box = QMessageBox(self.panel)
-        box.setText("Share this single image with the external agent and its provider?")
+        target = self.panel.provider.currentText() if embedded else "the external agent and its provider"
+        scope = "entire display, including other windows" if desktop else "single image"
+        box.setText(f"Share this {scope} with {target}? It may stay in the conversation.")
         pix = QPixmap.fromImage(QImage(rgb.data, w, h, rgb.strides[0], QImage.Format_RGB888))
-        box.setIconPixmap(pix.scaled(400, 320, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        box.setIconPixmap(pix.scaled(740 if desktop else 400, 470 if desktop else 320,
+                                     Qt.KeepAspectRatio, Qt.SmoothTransformation))
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
         if box.exec_() == QMessageBox.Yes:
             ok, encoded = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
             if ok and encoded.nbytes < 12_000_000:
+                if embedded:
+                    self.panel.log.picture(rgb[:, :, ::-1].copy(), "Shared display" if desktop else "Shared microscope view")
                 return encoded.tobytes()
 
     def read(self):

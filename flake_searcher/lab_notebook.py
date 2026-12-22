@@ -112,5 +112,6 @@ def notebook(panel, draft=""):
         box.accept()
     buttons.accepted.connect(use)
     layout.addWidget(buttons)
-    box.exec_()
+    shared = box.exec_() == QDialog.Accepted
     box.deleteLater()
+    return shared

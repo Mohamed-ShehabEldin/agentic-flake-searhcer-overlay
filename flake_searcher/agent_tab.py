@@ -160,6 +160,12 @@ class AgentTab(ProviderControls, QWidget):
             lab.measured.connect(self.tool_trace)
             lab.answer.connect(self.investigation_answer)
             lab.error.connect(lambda message: self.investigation_answer(message, "App"))
+        from .native_runtime import NativeSession
+        self.native = NativeSession(self)
+        self.interrupt_voice = False
+        self.native_mode = menu.addAction("Start in-app agent")
+        self.native_mode.setCheckable(True)
+        self.native_mode.triggered.connect(self.switch_native)
         self.operator_mode = menu.addAction("Supervised agent")
         self.operator_mode.setCheckable(True)
         self.operator_mode.triggered.connect(self.switch_operator)
@@ -328,11 +334,21 @@ class AgentTab(ProviderControls, QWidget):
         if self.pending and (monotonic() > self.pending[2] or self.pending[1] != state_key(self.host)):
             self.dismiss()
 
+    def switch_native(self):
+        effort = self.effort.currentData()
+        self.investigate.setChecked(False)
+        self.operator_mode.setChecked(False)
+        self.clear_chat()
+        self.select_efforts()
+        self.effort.setCurrentIndex(max(0, self.effort.findData(effort)))
+
     def switch_operator(self):
+        self.native_mode.setChecked(False)
         self.investigate.setChecked(False)
         self.clear_chat()
 
     def switch_investigation(self):
+        self.native_mode.setChecked(False)
         self.operator_mode.setChecked(False)
         self.clear_chat()
 
@@ -372,7 +388,25 @@ class AgentTab(ProviderControls, QWidget):
                 action.setVisible(not active)
         self.operator_mode.setVisible(not active and provider != OFFLINE)
         self.operator_mode.setText("End supervised session" if operator else "Supervised agent")
+        from .native_runtime import engine
+        native = self.native_mode.isChecked()
+        self.native_mode.setVisible(provider != OFFLINE and not active and not operator)
+        self.native_mode.setText("End in-app agent" if native else "Start in-app agent · " + engine(provider))
+        self.instrument_link.action.setVisible(not active and not native)
         self.notebook.setVisible(operator)
+        if native:
+            self.operator_mode.setVisible(False)
+            self.investigate.setVisible(False)
+            self.quick.setText("In-app agent")
+            self.suggest()
+            self.entry.setPlaceholderText("Ask anything…")
+            for button in (self.talk, self.hands_free, self.speak):
+                button.show()
+            self.line("App", engine(provider) + " manages this conversation. Ask anything or use the "
+                      "instruments. Settings and requested readings go to your selected provider. "
+                      "Images, files and movement need local approval. Clear ends the session.")
+            self.reset_mic()
+            return
         if operator:
             for button in (self.talk, self.hands_free, self.speak):
                 button.show()
@@ -411,11 +445,17 @@ class AgentTab(ProviderControls, QWidget):
     def reset_mic(self):
         self.dictating = False
         self.talk.setChecked(False)
-        self.voice_status("Voice chat on" if self.hands_free.isChecked() else "")
+        self.voice_status("Live · microphone on · tap waveform to end" if self.native.realtime and self.native.audio.mic
+                          else "Voice chat on" if self.hands_free.isChecked() else "")
 
     def line(self, who, text):
         color = "#95531b" if who == "You" else "#096584"
-        self.log.append(f'<p><b style="color:{color}">{who}</b><br>{escape(text).replace(chr(10), "<br>")}</p>')
+        if who == "Assistant" and self.native_mode.isChecked():
+            from .chat_results import formatted_reply
+            body = formatted_reply(text)
+        else:
+            body = escape(text).replace(chr(10), "<br>")
+        self.log.append(f'<p><b style="color:{color}">{escape(who)}</b><br>{body}</p>')
         self.log.moveCursor(QTextCursor.End)
         self.log.ensureCursorVisible()
         self.follow_log.start(30)
@@ -443,13 +483,31 @@ class AgentTab(ProviderControls, QWidget):
             self.voice.silence()
 
     def conversation(self, active):
+        from .provider_controls import OPENAI
         if not active:
+            self.native.end_voice()
             self.voice.stop()
             self.reset_mic()
             self.talk.setEnabled(self.transport.job is None)
             return
         if not self.can_talk():
             self.hands_free.setChecked(False)
+            return
+        if self.native_mode.isChecked() and self.provider.currentIndex() == OPENAI and not self.voice.local_only:
+            consent = QMessageBox.question(self, "Start live voice?",
+                "Send microphone audio continuously to OpenAI for this conversation? "
+                "Realtime API usage is billed separately. Use headphones. You can interrupt while it speaks. "
+                "Tap the waveform to end. Use the local Stop control for motion.",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+            if consent != QMessageBox.Yes:
+                self.hands_free.setChecked(False)
+                return
+            self.voice.stop()
+            self.speak.blockSignals(True)
+            self.speak.setChecked(False)
+            self.speak.blockSignals(False)
+            if not self.native.start_voice():
+                self.hands_free.setChecked(False)
             return
         if self.voice.listener:
             self.voice.stop()
@@ -472,14 +530,21 @@ class AgentTab(ProviderControls, QWidget):
         return True
 
     def listen_again(self):
+        if self.native.realtime:
+            return
         if self.alerts.pending:
             self.alerts.speak_pending()
             return
         if not self.hands_free.isChecked() or not self.isVisible() or self.voice.listener:
             return
-        if (self.transport.job or self.turn) and not (self.host.autoscan_tab.worker or self.travel.active):
+        if (self.transport.job or self.turn or self.native.busy) and not (self.host.autoscan_tab.worker or self.travel.active):
             return
         if self.entry.text() or self.host.isMinimized():
+            return
+        if self.interrupt_voice and (self.voice.player or
+                (self.voice.engine and self.voice.engine.state() == self.voice.engine.Speaking)):
+            if not self.dictating and monotonic() >= self.next_listen:
+                self.voice.listen(overlap=True)
             return
         if self.voice.player:
             return
@@ -518,6 +583,8 @@ class AgentTab(ProviderControls, QWidget):
             if not self.hands_free.isChecked():
                 self.line("App", "I missed that. Check microphone and speech language, or use system dictation.")
             return
+        if self.interrupt_voice and self.hands_free.isChecked():
+            self.voice.silence()
         phrase = text.casefold().strip(" .!?")
         if normalize(text) in STOP_WORDS or normalize(text) in self.lab.stops:
             self.stop_scan()
@@ -552,7 +619,7 @@ class AgentTab(ProviderControls, QWidget):
             self.dismiss()
             self.say("Cancelled.")
             return
-        if self.transport.job or self.turn:
+        if self.native.busy or self.transport.job or self.turn:
             if self.provider.currentIndex() == OFFLINE and (self.handle_alert(text) or self.busy_scan_question(text)):
                 return
             self.voice_status("Waiting for reply · Listening for Stop")
@@ -569,6 +636,7 @@ class AgentTab(ProviderControls, QWidget):
         for widget in (self.account, self.quick, self.talk, self.model, self.effort):
             widget.setEnabled(not value)
         self.talk.setEnabled(not value and not self.hands_free.isChecked())
+        self.speak.setEnabled(not self.native.realtime)
         if value:
             self.voice_status("Waiting…")
         elif not self.voice.listener:
@@ -576,6 +644,8 @@ class AgentTab(ProviderControls, QWidget):
         if not value and self.provider.currentIndex() == CHATGPT:
             self.account.setText("Sign out" if self.transport.signed_in else "Sign in")
         hint = "Ask about the measurements…" if self.investigate.isChecked() else "Ask or dictate…"
+        if self.native_mode.isChecked():
+            hint = "Ask anything…"
         self.entry.setPlaceholderText("Waiting…" if value else hint)
 
     def cancel_followup(self):
@@ -592,6 +662,7 @@ class AgentTab(ProviderControls, QWidget):
             self.travel.active.check_after = None
 
     def cancel(self):
+        self.native.reset()
         self.interrupted = None
         self.turn = None
         self.codex_lab.reset()
@@ -685,7 +756,7 @@ class AgentTab(ProviderControls, QWidget):
         self.pending = None
         self.apply.hide()
 
-    def stop_scan(self):
+    def stop_scan(self, checked=False, *, from_runtime=False):
         pending_check = self.check_timer.isActive()
         self.cancel_followup()
         self.dismiss()
@@ -697,6 +768,14 @@ class AgentTab(ProviderControls, QWidget):
         elif self.host.autoscan_tab.worker:
             self.host.autoscan_tab.stop_scan()
         self.instrument_link.close()
+        if self.native.active:
+            self.native.tools.read_only = True
+            self.native.tools.owner = self.native.tools.motion_receipt = None
+            if self.native.realtime or (self.native.busy and not from_runtime):
+                self.hands_free.setChecked(False)
+                self.native.reset()
+                self.busy(False)
+                self.line("App", "The active request ended. The next message starts a fresh session.")
         if self.codex_lab.request or self.other_lab.request:
             self.cancel()
         if self.transport.job and not self.training_answer:
@@ -815,6 +894,13 @@ class AgentTab(ProviderControls, QWidget):
             self.stop_scan()
             self.cancel()
             return
+        if self.native.busy:
+            if self.sender() is not self.send_btn:
+                self.line("App", "Still working. Your draft is saved.")
+            else:
+                self.cancel()
+                self.line("App", "Cancelled. The next message starts a fresh session.")
+            return
         if self.codex_lab.request or self.other_lab.request:
             if self.sender() is self.entry:
                 self.line("App", "Still working. Your next question is saved in the input box.")
@@ -842,6 +928,12 @@ class AgentTab(ProviderControls, QWidget):
             return
         self.entry.clear()
         self.line("You", text)
+        if self.native_mode.isChecked():
+            if self.axes.waiting and normalize(text) in ("left", "right", "up", "down", "cancel", "no movement"):
+                self.axes.handle(text)
+                return
+            self.native.ask(text)
+            return
         text = self.resolve_choice(text)
         if (self.pending and self.pending[0] == "load" and self.pending[2] > monotonic()
                 and self.pending[1] == state_key(self.host)):
@@ -1517,6 +1609,7 @@ class AgentTab(ProviderControls, QWidget):
             self.log.folder(path, name)
 
     def shutdown(self):
+        self.native.reset()
         self.instrument_link.close()
         self.codex_lab.reset()
         self.other_lab.reset()

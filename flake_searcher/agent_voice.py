@@ -47,6 +47,7 @@ class Voice(QObject):
     def __init__(self, parent):
         super().__init__(parent)
         self.listener = None
+        self.overlap = False
         self.building = False
         self.last_error = ""
         self.engine = None
@@ -118,6 +119,9 @@ class Voice(QObject):
             online.setEnabled(bool(provider))
             online.setCheckable(True)
             online.setChecked(bool(self.route))
+        overlap = options.addAction("Allow voice interruptions · headphones")
+        overlap.setCheckable(True)
+        overlap.setChecked(parent.interrupt_voice)
         system = options.addAction("System voice and dictation")
         voices = [options.addAction(f"Local English · {name}") for name in ("Voice 1", "Voice 2")]
         for action, value in zip([system, *voices], (None, 0, 3)):
@@ -128,6 +132,11 @@ class Voice(QObject):
             return
         parent.hands_free.setChecked(False)
         self.stop()
+        if chosen == overlap:
+            parent.interrupt_voice = overlap.isChecked()
+            parent.line("App", "The microphone will also listen during replies. Use headphones to avoid echo."
+                        if parent.interrupt_voice else "The microphone will wait for replies to finish.")
+            return
         if chosen == online and provider:
             self.select_route(parent, provider)
             return
@@ -215,8 +224,12 @@ class Voice(QObject):
         except (ImportError, RuntimeError):
             return False
 
-    def listen(self):
-        self.stop()
+    def listen(self, overlap=False):
+        if not overlap:
+            self.stop()
+        elif self.listener:
+            return
+        self.overlap = overlap
         self.building = False
         self.last_error = ""
         if self.route:
@@ -264,7 +277,7 @@ class Voice(QObject):
         if not self.listener or (job is not None and self.listener is not job):
             return
         text = bytes(self.listener.readAllStandardOutput()).decode("utf-8", "replace") if code == 0 else ""
-        self.stop()
+        self.stop(keep_playback=self.overlap and not text and not code)
         if self.building and not code:
             self.listen()
             return
@@ -287,9 +300,10 @@ class Voice(QObject):
         else:
             self.transcript.emit(text.strip())
 
-    def stop(self):
+    def stop(self, keep_playback=False):
         self.limit.stop()
-        self.silence()
+        if not keep_playback:
+            self.silence()
         if self.listener:
             job, self.listener = self.listener, None
             job.kill()

@@ -50,6 +50,9 @@ class ProviderControls:
     """Behaviour shared by the chat panel and its provider-specific controls."""
 
     def switch(self):
+        self.native_mode.setChecked(False)
+        self.native.reset()
+        self.interrupt_voice = False
         self.voice.route = None
         self.operator_mode.setChecked(False)
         self.investigate.setChecked(False)
@@ -74,6 +77,7 @@ class ProviderControls:
             self.account_action()
 
     def account_action(self):
+        self.native_mode.setChecked(False)
         self.voice.route = None
         self.operator_mode.setChecked(False)
         self.investigate.setChecked(False)
@@ -149,7 +153,7 @@ class ProviderControls:
         self.model.setVisible(self.model.count() > 0)
         self.select_efforts()
         if entries:
-            self.line("App", f"Selected {self.model.currentText()}. Use Actions → Supervised agent for a continuing conversation with instrument tools.")
+            self.line("App", f"Selected {self.model.currentText()}. Choose Actions → Start in-app agent for a continuing conversation with your instruments.")
 
     def select_efforts(self):
         item = self.model.currentData() or {}
@@ -161,9 +165,11 @@ class ProviderControls:
         if self.provider.currentIndex() == OLLAMA and item.get("can_disable_thinking") and "on" in item.get("effort", []):
             self.effort.addItem("Direct", "off")
             self.effort.setItemData(self.effort.count()-1, "Use the same model without its thinking pass", Qt.ToolTipRole)
-        self.effort.addItem("Review", "review")
+        if not self.native_mode.isChecked():
+            self.effort.addItem("Review", "review")
         self.effort.addItem("Default", "default")
-        self.effort.setVisible(self.model.count() > 0)
+        self.effort.setVisible(self.model.count() > 0 and (not self.native_mode.isChecked()
+                               or self.provider.currentIndex() in (CHATGPT, OPENAI)))
         if self.provider.currentIndex() == OLLAMA and item and not item.get("checked"):
             name = item["id"]
             def ready(info):
