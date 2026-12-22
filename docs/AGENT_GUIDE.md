@@ -15,6 +15,9 @@ Ask a question in your own words. This mode uses a continuing, isolated Codex Ap
 thread for ChatGPT and a conversation with native tools for Claude API, OpenAI API,
 DeepSeek API and tool-capable local Ollama models. There is no provider fallback.
 Each model may make several requests for one answer. Provider billing can apply.
+The assistant gets current Stage values separately from test and scan proposals.
+It can look up available starters and smart scan rules on demand. A model in the
+catalogue says nothing about which objective is on the microscope.
 
 - The assistant can inspect measurements, plan a scan, review detector or training choices,
   and request a motion preview. The app checks each proposal before displaying it.

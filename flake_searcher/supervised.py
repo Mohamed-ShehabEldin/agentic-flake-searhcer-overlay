@@ -2,7 +2,7 @@
 from dataclasses import replace
 import json
 
-from .agent import READ_TOOLS, Reply, STARTERS
+from .agent import READ_TOOLS, Reply
 from .agent_actions import state_key
 from .local_tools import TOOLS, decode_message
 from .motion_draft import MOTION_ACTIONS, resolve
@@ -27,7 +27,8 @@ While awaiting an observation, record only the operator's explicit side of NEW m
 a feature shift. Retry the same motor if needed. Preserve the draft on corrections. Source stage
 requests current manual settings. Do not assume a request to adjust a scan also changes manual jogs.
 edit_scan takes changed fields only. Use smart zigzag with base boundary by default. Ask for a
-missing target. Use preview_trial for a 2x2 check. Starter names give objective suggestions only.
+missing target. Use preview_trial for a 2x2 check. Use starter_catalog to look up a detector.
+Only live settings describe what is loaded. Never infer a physical objective from a model name.
 Use inspect for local detection, diagnose for a finer check, vision for a single user-approved image.
 Use lookup_scan for local history and folder links, visit for a current-run region and origin for start.
 Use notebook to request an editable experiment report or to ask the operator for notes,
@@ -90,7 +91,11 @@ class SupervisedTurn:
                 "Manual settings are separate from requested values. Ask if uncertain.")
         state["scan"] = {k:v for k,v in data.get("scan", {}).items() if k != "reason"}
         state.pop("tool_results", None)
-        state["starters"] = STARTERS
+        # A catalogue is a reference, not an observation. Expose it via starter_catalog.
+        if not state.get("active_plan") and not state.get("scan_draft"):
+            state.pop("smart_scan_checks", None)
+        if not state.get("models"):
+            state.pop("detector_settings", None)
         state["advice_only"] = self.readonly
         if notes:
             state["operator_notes"] = notes

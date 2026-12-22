@@ -11,8 +11,9 @@ from .agent_actions import snapshot
 
 READINGS = {
     "stage": "Read controller readiness, acknowledged motor coordinates and manual jog settings.",
+    "starter_catalog": "Look up available starter detectors by purpose and objective. These are not active settings.",
     "detectors": "Check selected detectors, overlay pixel dimensions and detection settings. Objective is unverified.",
-    "scan": "Read progress and candidate counts for the current or most recent scan and any active plan.",
+    "scan": "Read scan progress, candidate counts, active plan, smart boundary and camera safeguards.",
     "passes": "Inspect the latest scan by individual pass, including field, candidate and error counts.",
     "trial": "Read the most recent trial's image registration measurements and motor step intervals if available.",
     "runs": "Compare the last 12 concluded scans in this app session, with durations and detector labels.",
@@ -36,6 +37,8 @@ def specifications():
 def measure(window, name):
     """Only numeric results and public labels, never image bytes, paths or free-form errors."""
     tab = window.autoscan_tab
+    if name == "starter_catalog":
+        return dict(starters=STARTERS.copy())
     if name == "runs":
         known = {label + suffix for label in STARTERS.values()
                  for suffix in ("", " · RGB", " · Contrast", " · Contours")}
@@ -57,10 +60,12 @@ def measure(window, name):
                           "axis mapping are unknown. No physical scale is measured.")
     data = snapshot(window)
     if name == "scan":
+        from .operator_session import smart_scan_checks
         keys = ("state", "positions", "total", "candidate_frames", "candidate_regions", "errors",
                 "skipped_base", "smart", "vertical", "detectors")
         counts = {k: data["scan"][k] for k in keys if k in data["scan"]}
         return dict(scan=tab.scan_number, counts=counts, plan=data.get("active_plan"),
+                    smart_scan_checks=smart_scan_checks(),
                     elapsed_seconds=data.get("elapsed_seconds"))
     keys = {"stage": ("stage", "stage_jog_settings", "acknowledged_position_steps", "z_supported",
                       "motion_active"),

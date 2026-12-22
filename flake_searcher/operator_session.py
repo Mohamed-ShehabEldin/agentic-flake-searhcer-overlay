@@ -7,6 +7,17 @@ from .agent_actions import snapshot, state_key
 from .library import model_files, model_format, objective_from_name, review_files
 
 
+def smart_scan_checks():
+    return {
+        "sensor": "screen capture, no independent camera freshness sensor",
+        "boundary": "color match to operator reference, base below 2% chip",
+        "automatic_halt": ["three exactly identical images after motion before a further move",
+                           "possible large clipped glare or strong uniform channel shift",
+                           "capture failure", "reviewed travel limits"],
+        "limitations": "noise can mask a freeze, glare or lighting drift can still imitate a boundary",
+    }
+
+
 class OperatorSession:
     def __init__(self, panel):
         self.panel = panel
@@ -45,14 +56,7 @@ class OperatorSession:
                     else "Resolve the operator's latest request using the available instruments.",
                     motion_draft=p.axes.describe_draft(),
                     motion_limits=dict(max_steps=1000, max_rev_s=.1, operator_confirmation=True))
-        data["smart_scan_checks"] = {
-            "sensor": "screen capture, no independent camera freshness sensor",
-            "boundary": "color match to operator reference, base below 2% chip",
-            "automatic_halt": ["three exactly identical images after motion before a further move",
-                               "possible large clipped glare or strong uniform channel shift",
-                               "capture failure", "reviewed travel limits"],
-            "limitations": "noise can mask a freeze, glare or lighting drift can still imitate a boundary",
-        }
+        data["smart_scan_checks"] = smart_scan_checks()
         if p.axes.proposal and p.axes.proposal[0] in ("save", "reuse"):
             data["mapping_for_review"] = p.axes.proposal[1].describe()
         if p.axes.waiting:

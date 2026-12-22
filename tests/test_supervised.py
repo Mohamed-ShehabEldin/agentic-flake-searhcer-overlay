@@ -106,6 +106,22 @@ class SupervisedTests(unittest.TestCase):
             self.p.clear.click()
             self.assertFalse(self.p.interrupted)
 
+    def test_catalogue_is_a_reference_not_live_instrument_context(self):
+        self.t.send("Which settings are in effect?")
+        data = json.loads(self.lab.messages[-1]["content"])["instrument"]
+        self.assertNotIn("starters", data)
+        self.assertNotIn("detector_settings", data)
+        self.assertNotIn("smart_scan_checks", data)
+        self.assertIn("stage_jog_settings", data)
+        self.claude("scan")
+        scan = json.loads(self.lab.messages[-1]["content"][0]["content"])
+        self.assertIn("boundary", scan["smart_scan_checks"])
+        self.claude("starter_catalog")
+        result = json.loads(self.lab.messages[-1]["content"][0]["content"])
+        self.assertIn("gr-good_for_gate-5x", result["starters"])
+        self.finish("These are available choices.")
+        self.assertIsNone(self.p.pending)
+
     def test_multiple_tools_do_not_approve_or_replace_a_proposal(self):
         self.t.send("conflicting movement")
         self.claude("move_stage", direction="-X", steps=19)
