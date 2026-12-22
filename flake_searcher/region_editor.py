@@ -1,6 +1,6 @@
 """Editable neural labels in source pixel coordinates."""
 from PyQt5.QtCore import QPointF, QRectF, Qt
-from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QKeySequence
+from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QKeySequence, QPolygonF
 from PyQt5.QtWidgets import (
     QButtonGroup, QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QSlider, QSpinBox, QVBoxLayout, QWidget,
@@ -8,13 +8,13 @@ from PyQt5.QtWidgets import (
 import numpy as np
 
 from .training.regions import (
-    EMPTY, GOOD, NEGATIVE, EXCLUDED, encode, labels_for, paint, region_record, select_region,
+    EMPTY, GOOD, NEGATIVE, EXCLUDED, encode, labels_for, lasso, paint, region_record, select_region,
 )
 from .training.review import save_review
 from .training.suggestions import suggest_flake
 
 COLOURS = ("#ffffff", "#00ed99", "#ff9933", "#44baff")
-REGION, BRUSH, POINT = range(3)
+REGION, LASSO, BRUSH, POINT = range(4)
 
 
 class Canvas(QWidget):
@@ -27,6 +27,7 @@ class Canvas(QWidget):
         self.zoom = 1.
         self.offset = QPointF()
         self.drag = self.pan = self.cursor_xy = None
+        self.vertices = []
         self.suggestion = None
         self.preview = False
 
@@ -35,6 +36,7 @@ class Canvas(QWidget):
         self.frame = frame
         self.image = QImage(frame.data, w, h, frame.strides[0], QImage.Format_BGR888)
         self.mask = mask
+        self.vertices.clear()
         self.drag = self.pan = self.cursor_xy = None
         self.preview = False
         self.fit()
@@ -62,7 +64,7 @@ class Canvas(QWidget):
         return None
 
     def magnify(self, factor, centre=None):
-        if self.drag is not None:
+        if self.drag is not None or self.vertices:
             return
         zoom = min(64., max(1., self.zoom*factor))
         anchor = centre - QPointF(self.width()/2, self.height()/2) if centre is not None else QPointF()
@@ -93,6 +95,14 @@ class Canvas(QWidget):
         painter.drawImage(bounds, layer)
         scale = bounds.width()/w
         painter.setRenderHint(QPainter.Antialiasing)
+        if self.vertices:
+            polygon = QPolygonF([bounds.topLeft() + QPointF(x+.5,y+.5)*scale for x,y in self.vertices])
+            painter.setPen(QPen(Qt.black, 3))
+            painter.drawPolyline(polygon)
+            painter.setPen(QPen(Qt.white, 1.5))
+            painter.drawPolyline(polygon)
+            painter.setPen(QPen(Qt.white, 1.5, Qt.DashLine))
+            painter.drawLine(polygon.last(), polygon.first())
         if self.suggestion and not self.preview:
             pt = bounds.topLeft() + (QPointF(*self.suggestion)+QPointF(.5,.5))*scale
             painter.setPen(QPen(Qt.black, 3))
@@ -118,6 +128,9 @@ class Canvas(QWidget):
         if self.editor.brushing():
             self.drag = pos
             self.stroke(pos)
+        elif self.editor.tool.currentIndex() == LASSO:
+            self.vertices = [pos]
+            self.update()
         else:
             self.editor.grow(pos)
 
@@ -131,6 +144,8 @@ class Canvas(QWidget):
             self.offset += event.localPos()-self.pan
             self.pan = event.localPos()
         self.cursor_xy = self.position(event.localPos())
+        if self.vertices and self.cursor_xy is not None and self.cursor_xy != self.vertices[-1]:
+            self.vertices.append(self.cursor_xy)
         if self.drag is not None and self.cursor_xy is not None:
             self.stroke(self.cursor_xy)
         self.update()
@@ -138,6 +153,13 @@ class Canvas(QWidget):
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.RightButton:
             self.pan = None
+        if event.button() == Qt.LeftButton and self.vertices:
+            pos = self.position(event.localPos())
+            if pos is not None:
+                self.vertices.append(pos)
+            lasso(self.mask, self.vertices, self.editor.label)
+            self.vertices.clear()
+            self.editor.commit()
         if event.button() == Qt.LeftButton and self.drag is not None:
             pos = self.position(event.localPos())
             if pos is not None:
@@ -181,7 +203,7 @@ class RegionEditor(QWidget):
         tools = QHBoxLayout()
         root.addLayout(tools)
         self.tool = QComboBox()
-        self.tool.addItems(["Connected area", "Brush", "Small patch"])
+        self.tool.addItems(["Connected area", "Freehand outline", "Brush", "Small patch"])
         tools.addWidget(self.tool)
         self.tool.currentIndexChanged.connect(self.update_tools)
         self.tolerance = QSpinBox()
@@ -241,8 +263,9 @@ class RegionEditor(QWidget):
         self.tolerance.setVisible(not self.brushing() and self.tool.currentIndex() == REGION)
         action = ("Drag to erase labels." if self.label == EMPTY else
                   "Drag to paint." if self.brushing() else
+                  "Drag around the edge. Release to close and fill the outline." if self.tool.currentIndex() == LASSO else
                   "Click for a small 5 × 5 sample." if self.tool.currentIndex() == POINT else
-                  "Click inside a region. Lower tolerance if it spreads too far.")
+                  "Click inside a region. For faint edges, try Freehand outline.")
         hint = {GOOD: "Green teaches flakes and replaces orange.",
                 NEGATIVE: "Orange teaches background or distractors. Green and blue stay protected.",
                 EXCLUDED: "Blue removes background labels and keeps these pixels out of training. Green stays protected.",

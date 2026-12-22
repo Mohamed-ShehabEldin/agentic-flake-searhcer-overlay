@@ -91,6 +91,18 @@ def paint(mask, start, end, radius, label):
     patch[(stroke != 0) & ~blocked(patch, label)] = label
 
 
+def lasso(mask, vertices, label):
+    """Close a hand-drawn outline at full image resolution."""
+    polygon = np.asarray(vertices, dtype=np.int32)
+    if len(vertices) < 3 or cv2.contourArea(polygon) < 1:
+        return
+    x, y, w, h = cv2.boundingRect(polygon)
+    patch = mask[y:y+h, x:x+w]
+    area = np.zeros_like(patch)
+    cv2.fillPoly(area, [polygon], 1, offset=(-x, -y))
+    patch[(area != 0) & ~blocked(patch, label)] = label
+
+
 def representatives(frame, mask, label):
     """Interior points for adaptive suggestions only. Training reads the mask."""
     binary = (mask == label).astype(np.uint8)

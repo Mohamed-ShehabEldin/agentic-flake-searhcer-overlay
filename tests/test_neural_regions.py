@@ -127,6 +127,27 @@ class NeuralRegions(unittest.TestCase):
         self.d.go(1)
         self.assertFalse(self.e.undo.isEnabled())
 
+    def test_freehand_cuts_out_background_and_preserves_islands(self):
+        from PyQt5.QtCore import QEvent
+        from PyQt5.QtGui import QMouseEvent
+        self.open()
+        self.e.fill.click()
+        self.e.fill.click()
+        self.e.tool.setCurrentText("Freehand outline")
+        for label, a, b in [(GOOD, 13, 25), (EXCLUDED, 9, 29), (NEGATIVE, 5, 35)]:
+            self.e.labels.button(label).click()
+            QTest.mousePress(self.v, Qt.LeftButton, pos=self.point(a, a))
+            for x,y in [(a,b), (b,b), (b,a)]:
+                self.app.sendEvent(self.v, QMouseEvent(QEvent.MouseMove, QPointF(self.point(x,y)),
+                                                       Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+                self.v.repaint()
+            QTest.mouseRelease(self.v, Qt.LeftButton, pos=self.point(a,a))
+        self.assertEqual(self.v.mask[20,20], GOOD)
+        self.assertEqual(self.v.mask[11,11], EXCLUDED)
+        self.assertEqual(self.v.mask[6,6], NEGATIVE)
+        self.e.undo.click()
+        self.assertEqual(self.v.mask[11,11], NEGATIVE)
+
     def test_bad_write_restores_last_saved_labels(self):
         self.open()
         self.click(20, 20, GOOD)

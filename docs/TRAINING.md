@@ -113,6 +113,8 @@ photo. They reset when you change photos.
 
 **Connected area** selects neighbouring pixels similar to the one you click.
 Lower **Tolerance** and retry after Undo if the selection leaks across a boundary.
+For uneven lighting or faint edges, switch **Connected area** to **Freehand outline**.
+Drag around the part you want, then release to close and fill the outline.
 Use **Small patch** for a colour sample of up to 5 × 5 pixels. Use the mouse wheel
 to zoom, right-drag to pan and adjust **Overlay** to compare with the original.
 The counts below the photo show labelled pixels at source resolution.
