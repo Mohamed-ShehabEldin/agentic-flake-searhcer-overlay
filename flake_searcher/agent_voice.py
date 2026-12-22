@@ -99,6 +99,10 @@ class Voice(QObject):
         if data["provider"] != "ollama":
             data["key"] = self.parent().api_key
         if text:
+            # Never read a generated path or link to a hosted speech service.
+            if data["provider"] != "ollama":
+                text = re.sub(r"(?im)(?:^|\s)(?:[a-z]:[\\/]|/|\\\\|file:|https?://|~/)[^\n]*",
+                              " [see link on screen]", text)
             data["text"] = text
         job.start(sys.executable, ["-I", str(provider_audio.__file__)])
         job.write(json.dumps(data).encode())

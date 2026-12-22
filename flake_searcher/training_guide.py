@@ -72,6 +72,9 @@ def coach(review, agent):
             else:
                 answer.setText(advice(data))
             return
+        if agent.turn:
+            answer.setText("Wait for the pending reply in Agent before asking another question.")
+            return
         if not agent.can_talk() or agent.transport.job:
             answer.setText("Connect your provider in Agent first. " + advice(data))
             return

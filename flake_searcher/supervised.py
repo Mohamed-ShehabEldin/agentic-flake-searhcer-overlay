@@ -30,6 +30,8 @@ edit_scan takes changed fields only. Use smart zigzag with base boundary by defa
 missing target. Use preview_trial for a 2x2 check. Starter names give objective suggestions only.
 Use inspect for local detection, diagnose for a finer check, vision for a single user-approved image.
 Use lookup_scan for local history and folder links, visit for a current-run region and origin for start.
+Use notebook to request an editable experiment report or to ask the operator for notes,
+source code or CSV measurements. Never claim a file is saved unless the operator confirms.
 No file or shell access beyond the supplied tools. Never guess a path. Answer in the user's language."""
 
 SCAN_HELP = """Propose a scan or patch the existing scan, preserving untouched values.
@@ -57,7 +59,11 @@ class SupervisedTurn:
 
     def specs(self):
         from copy import deepcopy
-        result = []
+        result = [dict(type="function", name="notebook", description=(
+            "Request a local editor. The operator can save your proposed report as plain text, "
+            "open notes or code, or summarize a CSV. Provide optional draft text. No automatic I/O."),
+            inputSchema=dict(type="object", properties={"draft": dict(type="string", maxLength=8000)},
+                             additionalProperties=False))]
         for item in deepcopy(TOOLS):
             fn = item["function"]
             if fn["name"] == "edit_scan":
@@ -70,7 +76,13 @@ class SupervisedTurn:
         return result
 
     def context(self, data, text, notes):
+        self.question = text
         state = data.copy()
+        if self.panel.interrupted:
+            state["interrupted_request"] = self.panel.interrupted
+            state["task"] = ("Recover context. The interrupted request failed and did not create a proposal. "
+                             "Compare the latest message with that request and current drafts. Summarize "
+                             "the intended settings or ask for clarification. This turn is read only.")
         state["scan"] = {k:v for k,v in data.get("scan", {}).items() if k != "reason"}
         state.pop("tool_results", None)
         state["starters"] = STARTERS
@@ -96,6 +108,12 @@ class SupervisedTurn:
         try:
             if self.key() != self.binding:
                 raise ValueError("Instrument or draft changed. Ask for a fresh review.")
+            if name == "notebook":
+                draft = args.get("draft", "")
+                if set(args) - {"draft"} or not isinstance(draft, str) or len(draft) > 8000:
+                    raise ValueError("Provide a plain text draft up to 8000 characters.")
+                self.proposal = Reply("Review the notebook locally.", "notebook", explanation=draft)
+                return dict(status="pending user review, no file opened or saved")
             if name in MOTION_ACTIONS and self.motion and "source" not in args:
                 if (name == "move_stage") == (len(self.motion["moves"]) == 1):
                     args = dict(args, source="draft")
@@ -132,6 +150,8 @@ class SupervisedTurn:
                          "No proposal is active. Please clarify the change.")
         if not self.proposal:
             return Reply(text)
+        if self.proposal.action == "notebook":
+            return replace(self.proposal, text=text)
         if self.proposal.action in (*MOTION_ACTIONS, "edit_scan"):
             return replace(self.proposal, text=text, explanation=text[:1400])
         return replace(self.proposal, text=text)

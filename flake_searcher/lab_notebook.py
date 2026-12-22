@@ -55,7 +55,7 @@ def save_text(path, text):
         raise OSError("Cannot save the file.")
 
 
-def notebook(panel):
+def notebook(panel, draft=""):
     box = QDialog(panel)
     box.setWindowTitle("Lab notebook")
     box.resize(500, 440)
@@ -67,7 +67,7 @@ def notebook(panel):
     layout.addWidget(hint)
     editor = QPlainTextEdit()
     editor.setPlaceholderText("What should we remember about this experiment?")
-    editor.setPlainText(panel.notes)
+    editor.setPlainText(draft or panel.notes)
     layout.addWidget(editor)
 
     def load(csv_only=False):

@@ -63,6 +63,45 @@ class SupervisedTests(unittest.TestCase):
         self.assertEqual(self.t.mc.get_x(), 0)
         self.assertFalse(self.t.scan.worker)
 
+    def test_interrupted_motor_question_cannot_turn_into_a_scan(self):
+        self.configure(OLLAMA)
+        with patch.object(self.lab.transport, "ollama"):
+            self.t.send("Prepare an axis test at 800 each.")
+            self.lab.receive(dict(done_reason="length"))
+            self.t.send("Keep X and revise only Y to 610.")
+            state = json.loads(self.lab.messages[-1]["content"])["instrument"]
+            self.assertTrue(state["advice_only"])
+            self.assertIn("800", state["interrupted_request"])
+            tools = payload("ollama", "test", "", [], self.p.turn)["tools"]
+            self.assertNotIn("edit_scan", [t["function"]["name"] for t in tools])
+            self.lab.receive(dict(message=dict(role="assistant", tool_calls=[
+                dict(function=dict(name="edit_scan", arguments={"y_steps":"610"}))])))
+            self.assertIn("advice-only", self.lab.messages[-1]["content"])
+            self.lab.receive(dict(message=dict(role="assistant", thinking="internal", content="Clarify?")))
+            self.assertFalse(self.p.interrupted)
+            self.assertIsNone(self.p.pending)
+            self.assertFalse(self.p.scan_chat.draft)
+            self.assertNotIn("internal", str(self.lab.messages))
+            self.assertNotIn("stage_jog_settings", str(self.lab.messages))
+            self.t.send("Propose an axis test at 800 X and 610 Y.")
+            self.lab.receive(dict(message=dict(role="assistant", tool_calls=[
+                dict(function=dict(name="calibrate_axes", arguments={"x_steps":800,"y_steps":610}))])))
+            self.lab.receive(dict(message=dict(role="assistant", content="Please check.")))
+            self.assertEqual([m.amount for m in self.p.axes.current_moves()], [800,610])
+            self.assertEqual(self.t.mc.get_x(), 0)
+
+    def test_unseparated_thinking_is_never_shown_or_dispatched(self):
+        self.configure(OLLAMA)
+        with patch.object(self.lab.transport, "ollama"):
+            self.t.send("Test")
+            self.lab.receive(dict(message=dict(role="assistant", content="<think>internal</think>",
+                tool_calls=[dict(function=dict(name="move_stage",arguments=dict(steps=10,direction="+X")))])))
+            self.assertNotIn("internal", self.p.log.toPlainText())
+            self.assertFalse(self.p.pending)
+            self.assertFalse(self.lab.messages)
+            self.p.clear.click()
+            self.assertFalse(self.p.interrupted)
+
     def test_multiple_tools_do_not_approve_or_replace_a_proposal(self):
         self.t.send("conflicting movement")
         self.claude("move_stage", direction="-X", steps=19)
@@ -173,6 +212,42 @@ class SupervisedTests(unittest.TestCase):
         for provider in ("claude","chatgpt"):
             with self.assertRaises(ValueError):
                 provider_audio.request(provider,text="never")
+
+    def test_notebook_is_a_proposal_and_never_opens_a_file_itself(self):
+        self.p.notes = "Redwood"
+        self.t.send("write a short report")
+        self.assertIn("Redwood", self.lab.messages[-1]["content"])
+        with patch("flake_searcher.lab_notebook.notebook") as editor:
+            self.claude("notebook", draft="Review these provisional results.")
+            self.finish()
+            editor.assert_not_called()
+            self.p.apply.click()
+            editor.assert_called_once_with(self.p,"Review these provisional results.")
+        self.p.clear.click()
+        self.assertFalse(self.p.notes)
+        self.assertFalse(self.lab.messages)
+
+    def test_local_thinking_cannot_be_disabled_unless_reported(self):
+        self.configure(OLLAMA)
+        for can in (False, True):
+            self.p.catalog_ready([dict(id="test", tools=True, checked=True, effort=["on"],
+                                       can_disable_thinking=can)])
+            self.assertEqual(self.p.effort.findData("off") >= 0, can)
+
+    def test_stop_alias_intercepts_before_remote_turn(self):
+        self.t.send("when I say oh no stop")
+        self.t.send("oh no")
+        self.assertFalse(self.p.turn)
+        self.assertFalse(self.p.pending)
+        self.cloud.assert_not_called()
+
+    def test_voice_cancel_ends_pending_turn(self):
+        self.t.send("move")
+        self.claude("move_stage",direction="+X",steps=20)
+        self.p.heard("cancel")
+        self.finish("late")
+        self.assertIsNone(self.p.pending)
+        self.assertIsNone(self.p.turn)
 
     def test_explicit_local_notes_and_aggregate_csv(self):
         path = self.t.root/"experiment.txt"

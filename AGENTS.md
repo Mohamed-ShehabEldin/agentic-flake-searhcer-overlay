@@ -95,6 +95,14 @@ tests of a more general capability. Prefer one state model, structured
 actions, local validation and contextual choices over individual phrase
 exceptions. Keep the original tabs useful for manual work.
 
+- **Supervised agent test branch.** `supervised.py` shares the provider-specific threads
+  with the read-only investigation, resetting them when changing modes. Only a structured
+  proposal can reach the existing validators and confirmation UI. Keep model responses,
+  local approvals, commanded deltas and observed image shifts distinct. Local notebook
+  files are explicit imports and exports. `provider_audio.py` is a cancellable process
+  receiving session credentials only on stdin. Never automatically send microphone clips
+  to a chat provider. Replay multi-turn corrections, stale proposals, review disagreements
+  and a stalled provider on a simulated controller for every change.
 - **Read-only investigation preview.** The operator chooses the provider and model.
   Keep reasoning in the selected model. Expose measurements as tools with units,
   provenance and missing information. In `lab_thread.py` the pinned Codex App Server

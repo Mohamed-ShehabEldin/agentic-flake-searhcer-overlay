@@ -157,13 +157,14 @@ class AgentTab(ProviderControls, QWidget):
         self.codex_lab = LabThread(host, self)
         self.other_lab = ProviderThread(host, self)
         for lab in (self.codex_lab, self.other_lab):
-            lab.measured.connect(lambda name: self.line("Reading", name.capitalize()))
+            lab.measured.connect(self.tool_trace)
             lab.answer.connect(self.investigation_answer)
             lab.error.connect(lambda message: self.investigation_answer(message, "App"))
         self.operator_mode = menu.addAction("Supervised agent")
         self.operator_mode.setCheckable(True)
         self.operator_mode.triggered.connect(self.switch_operator)
         self.turn = None
+        self.interrupted = None
         self.notes = ""
         self.investigate = menu.addAction("Investigate · read only")
         self.investigate.setToolTip("Starts a new text conversation and clears current proposals")
@@ -542,11 +543,13 @@ class AgentTab(ProviderControls, QWidget):
                 self.accept()
                 return
         if phrase in ("cancel", "cancel that"):
+            if self.turn:
+                self.cancel()
             self.cancel_followup()
             self.dismiss()
             self.say("Cancelled.")
             return
-        if self.transport.job:
+        if self.transport.job or self.turn:
             if self.provider.currentIndex() == OFFLINE and (self.handle_alert(text) or self.busy_scan_question(text)):
                 return
             self.voice_status("Waiting for reply · Listening for Stop")
@@ -586,6 +589,7 @@ class AgentTab(ProviderControls, QWidget):
             self.travel.active.check_after = None
 
     def cancel(self):
+        self.interrupted = None
         self.turn = None
         self.codex_lab.reset()
         self.other_lab.reset()
@@ -742,13 +746,23 @@ class AgentTab(ProviderControls, QWidget):
         self.request_key = state_key(self.host)
         self.receive(Reply(LABELS.get(action, "Status"), action), manual=True)
 
+    def tool_trace(self, name):
+        from .lab_thread import READINGS
+        label = name.replace("_", " ").capitalize()
+        if name == "instrument" and self.turn and self.turn.proposal:
+            label = self.turn.proposal.action.replace("_", " ").capitalize()
+        self.line("Reading" if name in READINGS else "Tool", label)
+
     def investigation_answer(self, text, label=None):
         turn, self.turn = self.turn, None
         if turn:
             if label:
-                self.session.invalidate()
-                self.failure(text)
+                if not self.interrupted:
+                    self.interrupted = turn.question if not turn.readonly else "A read-only exchange failed."
+                self.failure(text + " Your next reply will be read-only to check the plan. "
+                             "Clear starts fresh.")
             else:
+                self.interrupted = None
                 self.session.receive(turn.finish(text))
             return
         self.busy(False)
@@ -850,6 +864,10 @@ class AgentTab(ProviderControls, QWidget):
         data = snapshot(self.host)
         self.axes.proposal = None
         if self.operator_mode.isChecked():
+            shortcut = self.lab.alias(text)
+            if shortcut:
+                self.say(shortcut.text)
+                return
             self.session.start(text, previous)
             return
         # A direct question bypasses local keyword shortcuts. Stop still has priority.
@@ -977,6 +995,9 @@ class AgentTab(ProviderControls, QWidget):
         return " ".join(details)
 
     def ask(self, image=None):
+        if self.turn:
+            self.line("App", "Wait for the current investigation or use Cancel.")
+            return
         self.image_request = image is not None
         data = snapshot(self.host)
         if self.last_check and self.last_check[0] == self.view_key():
@@ -1001,14 +1022,13 @@ class AgentTab(ProviderControls, QWidget):
         self.session.context(data)
         if self.operator_mode.isChecked():
             from .supervised import SupervisedTurn
-            if self.turn:
-                self.line("App", "Wait for the current investigation or use Cancel.")
-                return
+            if self.last_visit and self.last_visit[0] == state_key(self.host):
+                data["current_candidate"] = self.last_visit[1]
             if self.session.interpret or self.session.refresh or self.session.review:
                 text = data["task"]
             else:
                 text = next((item["user"] for item in reversed(self.history) if "user" in item), "")
-            op = SupervisedTurn(self, data, bool(image or self.session.interpret or self.session.refresh
+            op = SupervisedTurn(self, data, bool(image or self.interrupted or self.session.interpret or self.session.refresh
                                                  or self.training_answer))
             self.investigate_text(op.context(data, text, self.notes), op, image)
             return
@@ -1044,6 +1064,12 @@ class AgentTab(ProviderControls, QWidget):
         scan = self.host.autoscan_tab
         text = reply.text
         from .agent import TRIAL_REQUESTS
+        if action == "notebook" and self.operator_mode.isChecked() and provider:
+            self.say(text, "Assistant")
+            self.pending = ("notebook", state_key(self.host), monotonic()+180, reply.explanation, 0)
+            self.apply.setText("Review in lab notebook…")
+            self.apply.show()
+            return
         if action == "local_clock":
             self.records.clock()
             return
@@ -1211,6 +1237,11 @@ class AgentTab(ProviderControls, QWidget):
                 self.say("Return expired. Ask again.")
             return
         epoch = self.session.approved(proposal)
+        if proposal[0] == "notebook":
+            if not spoken and proposal[1] == state_key(self.host) and self.operator_mode.isChecked():
+                from .lab_notebook import notebook
+                notebook(self, proposal[3])
+            return
         if proposal[0] == "axis_setup":
             if not spoken:
                 self.axes.accept(proposal[1], epoch)

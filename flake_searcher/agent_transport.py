@@ -293,7 +293,10 @@ class Transport(QObject):
             job.deleteLater()
             if not job.error() and job.attribute(QNetworkRequest.HttpStatusCodeAttribute) == 200:
                 try:
-                    info = local_capabilities(json.loads(bytes(job.readAll())))
+                    data = json.loads(bytes(job.readAll()))
+                    info = local_capabilities(data)
+                    levels = (data.get("thinking") or {}).get("values", [])
+                    info["can_disable_thinking"] = isinstance(levels, list) and any(x is False for x in levels)
                 except (TypeError, ValueError, AttributeError):
                     return
                 callback(info)

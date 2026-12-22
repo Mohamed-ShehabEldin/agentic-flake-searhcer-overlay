@@ -149,7 +149,7 @@ class ProviderControls:
         self.model.setVisible(self.model.count() > 0)
         self.select_efforts()
         if entries:
-            self.line("App", f"Selected {self.model.currentText()}. Choose another in the model list.")
+            self.line("App", f"Selected {self.model.currentText()}. Use Actions → Supervised agent for a continuing conversation with instrument tools.")
 
     def select_efforts(self):
         item = self.model.currentData() or {}
@@ -158,7 +158,7 @@ class ProviderControls:
         self.effort.addItem("Auto", "auto")
         for level in item.get("effort", []):
             self.effort.addItem(level.capitalize(), level)
-        if self.provider.currentIndex() == OLLAMA and "on" in item.get("effort", []):
+        if self.provider.currentIndex() == OLLAMA and item.get("can_disable_thinking") and "on" in item.get("effort", []):
             self.effort.addItem("Direct", "off")
             self.effort.setItemData(self.effort.count()-1, "Use the same model without its thinking pass", Qt.ToolTipRole)
         self.effort.addItem("Review", "review")

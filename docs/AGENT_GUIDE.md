@@ -5,7 +5,43 @@ Agent opens first in beginner mode. Choose **List models**, **Check view** or
 have been checked. Choose **Check axes** before the first movement. Once you
 find a corner, the travel preview rejects a pitch that points out of the chip.
 
-## Investigate measurements with a selected model (local preview)
+## Try the supervised agent on this test branch
+
+In **Agent**, connect a provider and select the model, then choose **Actions → Supervised agent**.
+This starts a fresh conversation. The same menu lets you end it. The released launcher
+will keep using its selected release.
+
+Ask a question in your own words. This mode uses a continuing, isolated Codex App Server
+thread for ChatGPT and a conversation with native tools for Claude API, OpenAI API,
+DeepSeek API and tool-capable local Ollama models. There is no provider fallback.
+Each model may make several requests for one answer. Provider billing can apply.
+
+- The assistant can inspect measurements, plan a scan, review detector or training choices,
+  and request a motion preview. The app checks each proposal before displaying it.
+  An axis test uses its own positive X and Y settings. Manual Stage jogs and scan pitches
+  are different settings. The app tracks them separately.
+- Ask for **Review** in the effort selector for a second pass before accepting a proposal.
+  This is a second answer from the same model. It can make the same mistake twice.
+  Check the signed distances, speed, physical clearance and purpose in the local preview.
+  If wrong, type the correction. New requests discard the prior approval button.
+  A controller, setting or detector change can invalidate the preview.
+- To share a microscope frame, ask for a visual inspection and approve the preview.
+  Only the approved capture is attached. Responses to that frame cannot move anything.
+  The provider may retain conversation context. End the thread before switching users.
+- Open **Supervised agent → Session notes and reports** to review a text file, summarize
+  numeric CSV columns locally or save edited notes for a later session. **Use in chat**
+  shares that text with the selected provider on subsequent turns. Check names, paths
+  and contents before sharing. Saved notes never restore physical approval or coordinates.
+  There is no background desktop access, remote shell or automatic code modification.
+- After an interrupted provider exchange, the next answer is read-only. The assistant
+  receives the failed question and the current drafts so you can check the intended changes
+  together. A failed image analysis sends no image again. Ask for the proposal once the
+  summary looks right. **Clear** drops the recovery context.
+- If the provider is confused, ask it to compare the current Stage values with the proposed
+  test and scan plan. Withhold approval and use **Clear** to start over if needed. Reopen
+  only the notes you want to share. Stop remains local even during inference.
+
+## Investigate measurements with a selected model (test branch)
 
 1. In **Agent**, connect ChatGPT, Ollama, Claude API, OpenAI API or DeepSeek API.
    Select a model with tool support. For this mode use Auto, Default or a single effort level.
@@ -33,8 +69,9 @@ steps without proving how far the sample moved.
 
 ## Check and move from Agent
 
-Choose a flake detector first, for example by asking “list models”. All of
-these prompts work with the Offline guide and with a connected assistant.
+Motor-only tests need no detector. For a flake check, first ask “list models”
+and choose a detector. The Offline guide recognizes example commands.
+A connected model may phrase or interpret them differently.
 
 - “Can you check the current window?” Choose **Check view locally**. Agent
   posts the marked microscope image and region count in chat. Click the
@@ -67,8 +104,8 @@ local unless you separately share an image or type a path into a message.
 ## Ask the selected model
 
 When a model is connected, it receives free-form typed or transcribed text.
-Selecting a chat model does not select a microphone or a voice. Use
-**Actions → Voice and dictation** for speech. A ChatGPT sign-in uses
+Use **Actions → Voice and dictation** to see speech choices for the selected
+provider. Audio sharing requires a separate opt-in. A ChatGPT sign-in uses
 Codex in a separate app session. API connections use your own provider key.
 
 Choose an effort next to the selected model. A selected provider that fails
@@ -344,7 +381,26 @@ delays make voice unsuitable as a physical emergency stop.
 
 ## Voice and dictation
 
-Choose **Agent → Actions → Voice and dictation** to try two English voices.
+Choose **Agent → Actions → Voice and dictation**. Audio and chat use separate models.
+The provider choice follows the selected account. Switching providers disconnects its
+audio route. Only enable cloud audio on a PC where you have permission to share it.
+
+| Chat connection | Available voice and dictation |
+| --- | --- |
+| ChatGPT sign-in | System or local neural speech. No OpenAI API billing key is inferred. |
+| Claude API | System or local neural speech. This app has no native Claude speech endpoint. |
+| OpenAI API | Optional gpt-4o-mini-transcribe and gpt-4o-mini-tts through your API key |
+| DeepSeek API | Optional DeepSeek ASR and TTS through your API key |
+| Ollama | Choose installed local transcription and speech models on a compatible server. A chat model alone is insufficient. |
+| Offline guide | System or local neural speech |
+
+Provider speech sends microphone clips for transcription and text for synthesis.
+Voice output is AI generated. Cloud audio can cost extra. A failed audio request leaves
+text chat available. The selected voice does not change the chat model. Ollama users
+can explicitly choose Direct where available to disable the model's thinking pass.
+Auto never selects Direct. Test small local models on simulated data before relying on them.
+
+For offline English, choose one of the two local voices.
 The first selection downloads about 550 MB of optional runtime and model files.
 The app checks the Kokoro and Whisper model archives and runs a local audio test.
 It uses a separate folder under `~/Agentic Flake Searcher/tools/speech`.

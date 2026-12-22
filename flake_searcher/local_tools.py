@@ -1,5 +1,6 @@
 """Native function calls for local chat models. Never execute a call from the model."""
 import json
+import re
 from .agent import ACTIONS, Reply, SCAN_FIELDS, parse_reply
 
 INSTRUCTIONS = """You are the user's microscope lab partner. Respond naturally and concisely.
@@ -76,7 +77,14 @@ def available_tools(state):
     return tools
 
 
+def check_assistant_text(message):
+    content = message.get("content", "")
+    if not isinstance(content, str) or re.search(r"</?think(?:ing)?>", content, re.I):
+        raise ValueError("Unseparated reasoning in model response.")
+
+
 def decode_message(message):
+    check_assistant_text(message)
     calls = message.get("tool_calls") or []
     content = message.get("content", "")
     if not isinstance(content, str) or len(content) > 16000 or len(calls) > 1:

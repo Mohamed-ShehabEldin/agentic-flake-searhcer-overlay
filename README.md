@@ -11,6 +11,10 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+**Test branch** · To try the [supervised agent](docs/AGENT_GUIDE.md#try-the-supervised-agent-on-this-test-branch),
+run this checkout, connect a provider in **Agent**, then choose **Actions → Supervised agent**.
+The release installer below continues to install published versions.
+
 Already installed? [Open Agentic again](#open-agentic-again-on-windows) · [Update or go back](#update-or-go-back-to-an-older-version)
 
 ## Install on a lab PC
