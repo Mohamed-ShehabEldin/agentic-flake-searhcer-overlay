@@ -87,6 +87,100 @@ class OperatorTests(unittest.TestCase):
     def reply(self, action, **args):
         self.p.transport._decode(wire(action, **args))
 
+    def test_scan_finishing_during_chat_requires_fresh_readonly_answer(self):
+        from flake_searcher.agent_actions import ScanPlan
+        from flake_searcher.agent import starter_path
+        self.window.A_Eye_Tab.select_model(str(starter_path("gr-good_for_gate-5x")))
+        p = self.p
+        scan = self.window.autoscan_tab
+        p.catalog_ready([dict(id="fixed", effort=["low", "medium", "high"])])
+        with tempfile.TemporaryDirectory() as folder, patch(
+                "flake_searcher.autoscan_tab.SETTLE_S", .02), patch.object(
+                self.window.image_frame_manager, "get_screenshot",
+                return_value=np.zeros((90, 120, 3), np.uint8)):
+            plan = ScanPlan(p, scan)
+            plan.destination = folder
+            plan.run_scan()
+            self.send("What evidence is there so far?")
+            self.assertEqual(self.calls["codex"].call_args.args[-2:], ("fixed", "medium"))
+            for _ in range(500):
+                if scan.worker is None:
+                    break
+                QTest.qWait(10)
+            self.assertIsNone(scan.worker)
+            self.reply("none")
+            self.assertEqual(self.calls["codex"].call_args.args[-2:], ("fixed", "high"))
+            self.assertEqual(self.query()["current"]["scan"]["positions"], 4)
+            self.assertIn("previous_run", self.query()["current"])
+            self.reply("move_stage", direction="+X", steps=33)
+            self.assertIsNone(p.pending)
+            self.assertIsNone(p.session.refresh)
+
+    def test_review_requires_matching_intent_and_does_not_auto_approve(self):
+        p = self.p
+        p.catalog_ready([dict(id="lab-model", effort=["medium", "high", "max"])])
+        p.effort.setCurrentIndex(p.effort.findData("review"))
+        self.send("Please prepare a motor adjustment")
+        self.reply("move_stage", direction="-Y", steps=39)
+        self.assertIsNone(p.pending)
+        self.assertEqual(self.calls["codex"].call_args.args[-1], "max")
+        self.assertIn("draft_for_review", self.query()["current"])
+        self.reply("move_stage", direction="+Y", steps=39)
+        self.assertIsNone(p.pending)
+        self.assertIn("disagreed", p.log.toPlainText())
+        self.send("Let's try the same again")
+        self.reply("move_stage", direction="-Y", steps=39)
+        self.reply("move_stage", steps=39, direction="-Y")
+        self.assertIn("-Y by 39", p.apply.text())
+        self.assertEqual(self.mc.get_y(), 0)
+
+    def test_review_cannot_add_an_action_or_overwrite_stop(self):
+        p = self.p
+        p.effort.setCurrentIndex(p.effort.findData("review"))
+        self.send("What's our status?")
+        self.reply("none")
+        self.reply("move_stage", direction="-Y", steps=39)
+        self.assertIsNone(p.pending)
+        self.send("Any concerns?")
+        self.reply("none")
+        self.send("stop")
+        self.reply("move_stage", direction="-Y", steps=39)
+        self.assertIsNone(p.pending)
+        self.assertIsNone(p.session.review)
+
+    def test_review_never_delays_a_stop_and_state_change_expires_a_draft(self):
+        p = self.p
+        p.effort.setCurrentIndex(p.effort.findData("review"))
+        self.send("Something is going wrong")
+        self.reply("stop")
+        self.assertEqual(self.calls["codex"].call_count, 1)
+        self.send("prepare a move")
+        self.reply("move_stage", direction="-Y", steps=39)
+        self.stage.y_angle_bx.setValue(123)
+        self.reply("move_stage", direction="-Y", steps=39)
+        self.assertIsNone(p.pending)
+        self.assertIsNone(p.session.review)
+
+    def test_dialogue_review_does_not_speak_unvalidated_motion_parameters(self):
+        p = self.p
+        p.speak.blockSignals(True)
+        p.speak.setChecked(True)
+        p.speak.blockSignals(False)
+        with patch.object(p.voice, "speak", return_value=True) as speech:
+            self.send("prepare a move")
+            response = json.loads(wire("move_stage", direction="-Y", steps=39))
+            response["explanation"] = "A possible change"
+            p.transport._decode(json.dumps(response).encode())
+            self.assertIn("-Y by 39", speech.call_args.args[0])
+            self.assertIn("A possible change", p.log.toPlainText())
+
+    def test_unavailable_provider_cannot_fall_back_to_rules(self):
+        self.p.transport.signed_in = False
+        self.send("move right")
+        self.assertEqual(self.p.entry.text(), "move right")
+        self.assertFalse(self.p.pending)
+        self.assertIn("unavailable", self.p.log.toPlainText())
+
     def test_model_first_for_every_transport_with_immediate_stop(self):
         for provider, adapter in [(CHATGPT, "codex"), (OPENAI, "cloud"), (CLAUDE, "cloud"),
                                   (DEEPSEEK, "cloud"), (OLLAMA, "ollama")]:

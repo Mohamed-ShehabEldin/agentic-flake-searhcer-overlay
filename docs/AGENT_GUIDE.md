@@ -40,7 +40,30 @@ local unless you separately share an image or type a path into a message.
 
 ## Ask the selected model
 
-When a model is connected, it receives free-form speech and text directly.
+When a model is connected, it receives free-form typed or transcribed text.
+Selecting a chat model does not select a microphone or a voice. Use
+**Actions → Voice and dictation** for speech. A ChatGPT sign-in uses
+Codex in a separate app session. API connections use your own provider key.
+
+Choose an effort next to the selected model. A selected provider that fails
+does not silently switch to the Offline guide.
+
+- **Auto** prefers High when idle and Medium during a scan or supervised move,
+  if supported. It keeps the chosen model and never explicitly requests low
+  effort or disabled reasoning. Some models only expose one setting.
+- **Review** requests the highest available effort. A second call to the same
+  model checks the draft answer or proposal. Disagreement on an action
+  blocks it. Review can take much longer and increase usage. The model may
+  repeat a mistake. Check the actual preview before authorizing motion.
+  Stop, approved images, training advice and result interpretation do not
+  wait for a second opinion.
+- **Default** leaves thinking to the provider. Choose an explicit level
+  to keep it fixed. The waiting status shows the requested level.
+
+If an operation ends while an answer is pending, the app can request
+one read-only update. Counts in an ongoing scan are snapshots.
+Only a visible, verified proposal can be approved. A text reply alone
+cannot move the stage. The controller's counts cannot prove travel.
 The application still handles Stop, explicit local controls and confirmations.
 The model can request up to three additional instrument readings in a turn.
 After a reviewed move or detector check, it can interpret the result in a
@@ -318,6 +341,9 @@ then download one model. Try [Qwen3-VL 4B](https://ollama.com/library/qwen3-vl:4
 for text and approved photos. A smaller text-only option and larger vision
 option are also available. Select Ollama in Agent and click Reload. Test
 with Wi-Fi off before leaving the network. These downloads stay in Ollama.
+The app asks Ollama which models support tools, thinking and vision.
+Models with tool support can send native function calls. Other local models
+use a structured answer. Both go through the same local validators.
 Local model speed and accuracy depend on the computer. Test scan speed
 again with your local model loaded. Cloud-tagged models are excluded.
 

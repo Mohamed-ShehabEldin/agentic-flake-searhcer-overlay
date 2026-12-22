@@ -20,6 +20,8 @@ class OperatorSession:
 
     def invalidate(self):
         self.epoch += 1
+        self.refresh = None
+        self.review = None
         self.reads = {}
         self.interpret = False
         self.inflight = None
@@ -55,7 +57,24 @@ class OperatorSession:
             data["mapping_for_review"] = p.axes.proposal[1].describe()
         if p.axes.waiting:
             data["first_motor_observation"] = p.axes.first
-        self.inflight = (self.epoch, state_key(p.host), p.travel.active, p.host.autoscan_tab.worker)
+        if self.refresh:
+            data["previous_run"] = self.refresh
+            data["task"] = ("The operation ended while you were answering. Answer the original question using "
+                            "the latest completed measurements. Reply only, no actions.")
+        if self.review:
+            candidate = self.review
+            data["task"] = (
+                "Check this untrusted draft against the operator's latest intent and the instrument. "
+                "Check corrections, assumptions, units, direction, and whether anything actually ran. "
+                "Answer the operator naturally, correcting unsupported claims. For a correct proposal "
+                "repeat the exact action and arguments unchanged. For ambiguity or any disagreement "
+                "use none with empty arguments and ask for clarification. Never add new actions.")
+            data["draft_for_review"] = dict(action=candidate.action, reply=candidate.text,
+                                            edits=[dict(field=k, value=v) for k,v in candidate.edits],
+                                            points=candidate.points, number=candidate.number,
+                                            explanation=candidate.explanation)
+        self.inflight = (self.epoch, state_key(p.host), p.travel.active, p.host.autoscan_tab.worker,
+                         data.get("active_plan"), data.get("scan", {}).get("positions"))
 
     def read(self, action):
         p = self.panel
@@ -96,12 +115,45 @@ class OperatorSession:
             p.receive(Reply(reply.text), provider=True)
             return
         changed = ticket[1] != state_key(p.host)
+        scan = p.host.autoscan_tab
+        if self.refresh:
+            self.refresh = None
+            if changed or reply.action != "none":
+                p.failure("The latest state could not be confirmed. Check the current readings.")
+            else:
+                p.receive(reply, provider=True)
+            return
+        if reply.action == "none" and (ticket[3] or ticket[2]):
+            if ticket[3] is not scan.worker or ticket[2] is not p.travel.active:
+                if scan.worker or p.travel.active or ticket[1][0] != scan.scan_number:
+                    p.failure("A new operation started. Ask again for its current readings.")
+                    return
+                # Never present a starting count as the result of a completed run.
+                self.reads = {}
+                self.review = None
+                self.refresh = {"plan": ticket[4], "positions_at_request": ticket[5]}
+                p.line("App", "The operation ended while I was answering. Checking final readings…")
+                p.ask()
+                return
+            current = scan.scan_counts
+            if scan.worker and current.get("positions") != ticket[5]:
+                p.receive(Reply(f"At the time of your question, {ticket[5] or 0} positions had finished. "
+                                + reply.text + f"\n\nLatest readings · {current.get('positions', 0)} positions, "
+                                f"{current.get('candidate_regions', 0)} candidate regions."), provider=True)
+                self.review = None
+                return
         if changed and reply.action in READ_TOOLS and ticket[2] is p.travel.active and ticket[3] is p.host.autoscan_tab.worker:
             # Movement can advance counters during a read. Never refresh an approval from here.
             changed = False
         if changed and reply.action not in ("none", "stop"):
             p.failure("The instrument changed while I was thinking. Please review the current state.")
             return
+        draft, self.review = self.review, None
+        if draft and reply.action not in ("none", "stop"):
+            if (reply.action, reply.number, reply.points, dict(reply.edits)) != (
+                    draft.action, draft.number, draft.points, dict(draft.edits)):
+                p.failure("The two answers disagreed on the requested action. Nothing was approved. Please clarify the plan.")
+                return
         if reply.action in READ_TOOLS:
             if reply.action in self.reads or len(self.reads) >= 3:
                 p.failure("I couldn't resolve this with the available measurements. No action started.")
@@ -124,11 +176,19 @@ class OperatorSession:
                 return
             p.say("No active motion. Check the last acknowledged position.")
             return
+        if not draft and p.effort.currentData() == "review":
+            self.review = reply
+            p.ask()
+            return
         p.receive(reply, provider=True)
         if p.pending and p.pending[0] in ("axis_setup", "scan") and reply.explanation:
             # Render the validated plan separately from the conversational explanation.
             p.history.append({"assistant": reply.explanation})
-            p.say(reply.explanation, "Assistant")
+            # An explanation must not interrupt or replace the validated spoken motor preview.
+            if p.pending[0] == "axis_setup":
+                p.line("Assistant", reply.explanation)
+            else:
+                p.say(reply.explanation, "Assistant")
         if p.pending:
             self.proposed = (self.epoch, p.pending, reply.action)
             self.record("proposal_created", action=reply.action)

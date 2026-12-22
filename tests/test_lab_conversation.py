@@ -197,7 +197,7 @@ class ConversationTests(unittest.TestCase):
         self.send("Did you find any flakes in this row?")
         self.assertIn("No detector was active", self.p.log.toPlainText())
 
-    def test_common_commands_work_for_all_providers_without_remote_calls(self):
+    def test_only_explicit_offline_guide_interprets_commands_without_a_model(self):
         from flake_searcher.provider_controls import PROVIDERS
         p = self.p
         self.send("graphene gate 5x")
@@ -208,6 +208,11 @@ class ConversationTests(unittest.TestCase):
                 with self.subTest(provider=name):
                     p.provider.setCurrentIndex(index)
                     self.send("Can you check the current window?")
+                    if index:
+                        self.assertIn("unavailable", p.log.toPlainText())
+                        self.assertIsNone(p.pending)
+                        self.assertEqual(p.entry.text(), "Can you check the current window?")
+                        continue
                     self.assertEqual(p.pending[0], "inspect")
                     self.send("move and check")
                     self.send("right")
@@ -227,7 +232,7 @@ class ConversationTests(unittest.TestCase):
                     self.send("show folders")
                     self.assertTrue(p.log.folders)
             remote.assert_not_called()
-            self.assertEqual(speak.call_count, len(PROVIDERS))
+            self.assertEqual(speak.call_count, 1)
             self.assertEqual(self.mc.get_x(), 0)
 
     def test_alerts_group_hits_wait_for_listener_and_expire(self):

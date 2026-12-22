@@ -105,6 +105,12 @@ exceptions. Keep the original tabs useful for manual work.
   simulated stages and compare each live model response to the rendered
   proposal, physical command log and next model input. Passing scripted
   tests alone cannot establish conversational quality or lab readiness.
+- **Keep the chosen provider.** `reasoning.py` selects effort by workload.
+  Review checks the draft with the same model. Disagreements fail closed.
+  Ollama capabilities come from /api/show. `local_tools.py` translates
+  native calls through the same validators. Speech is a separate layer.
+  Keep the approved motion, preview, spoken readback and controller in sync.
+  Test replies arriving after scan completion and provider failures.
 - **Reasoning and action are separate.** `agent_tab.py` handles typed,
   dictated and hands-free messages. `agent.py` defines allowed proposals
   and their schema. `agent_actions.py` builds instrument context, checks

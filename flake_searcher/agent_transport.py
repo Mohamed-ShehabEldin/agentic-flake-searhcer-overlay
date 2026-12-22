@@ -67,7 +67,7 @@ class Transport(QObject):
 
     def timeout(self):
         self.cancel()
-        self.error.emit("Request timed out. The scan is independent. Try again or switch to Offline.")
+        self.error.emit("Request timed out. The scan runs independently. Check current status before retrying.")
 
     def cancel(self):
         self.timer.stop()
@@ -255,7 +255,7 @@ class Transport(QObject):
         job.setWorkingDirectory(str(work))
         job.finished.connect(lambda code, state: self._codex_done(job, command, code))
         job.errorOccurred.connect(lambda err: self._codex_done(job, command, -1))
-        self.timer.start(90000)
+        self.timer.start(180000 if effort in ("high", "xhigh", "max") else 90000)
         job.start(program, args)
         if text:
             job.write(text.encode("utf-8"))
@@ -279,7 +279,30 @@ class Transport(QObject):
         else:
             self._decode(bytes(job.readAllStandardOutput()))
 
-    def ollama(self, model=None, text=None, image=None):
+    def local_info(self, model, callback):
+        """Probe only installed models. No conversation data accompanies discovery."""
+        if not self.network:
+            return
+        req = QNetworkRequest(QUrl("http://127.0.0.1:11434/api/show"))
+        req.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.ManualRedirectPolicy)
+        req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        job = self.network.post(req, json.dumps({"model": model}).encode())
+        def finish():
+            from .reasoning import local_capabilities
+            job.deleteLater()
+            if not job.error() and job.attribute(QNetworkRequest.HttpStatusCodeAttribute) == 200:
+                try:
+                    info = local_capabilities(json.loads(bytes(job.readAll())))
+                except (TypeError, ValueError, AttributeError):
+                    return
+                callback(info)
+        job.finished.connect(finish)
+        timeout = QTimer(job)
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(job.abort)
+        timeout.start(5000)
+
+    def ollama(self, model=None, text=None, image=None, effort="", native=False):
         if self.network is None:
             self.network = QNetworkAccessManager(self)
             self.network.setProxy(QNetworkProxy(QNetworkProxy.NoProxy))
@@ -288,18 +311,16 @@ class Transport(QObject):
         request.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.ManualRedirectPolicy)
         if text:
             request.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
-            data = dict(model=model, stream=False, format=SCHEMA, options={"num_predict": 1600, "num_ctx": 8192},
-                        messages=[{"role": "user", "content": text}])
-            if model.startswith("qwen3:"):
-                data["think"] = False
+            from .reasoning import local_request
+            data = local_request(model, text, effort, native)
             if image:
-                data["messages"][0]["images"] = [base64.b64encode(image).decode("ascii")]
+                data["messages"][-1]["images"] = [base64.b64encode(image).decode("ascii")]
             job = self.network.post(request, json.dumps(data).encode())
         else:
             job = self.network.get(request)
         self.job = job
-        job.finished.connect(lambda: self._ollama_done(job, endpoint))
-        self.timer.start(90000 if text else 5000)
+        job.finished.connect(lambda: self._ollama_done(job, "tools" if native else endpoint))
+        self.timer.start(180000 if text else 5000)
 
     def _ollama_done(self, job, endpoint):
         if self.job is not job:
@@ -322,10 +343,18 @@ class Transport(QObject):
                                   if isinstance(m["name"], str) and not m.get("remote_host")
                                   and "cloud" not in m["name"].lower()])
                 return
-            if endpoint == "chat":
+            if endpoint == "tools":
+                from .local_tools import decode_message
+                parsed = json.loads(text)
+                if parsed.get("done_reason") == "length":
+                    raise ValueError("Truncated response")
+                reply = decode_message(parsed["message"])
+            elif endpoint == "chat":
                 text = json.loads(text)["message"]["content"]
-            reply = parse_reply(text)
-        except (TypeError, KeyError, ValueError, RecursionError, AttributeError):
+                reply = parse_reply(text)
+            else:
+                reply = parse_reply(text)
+        except (TypeError, IndexError, KeyError, ValueError, RecursionError, AttributeError):
             self.error.emit("Unrecognized reply. No changes made. Try a shorter question.")
         else:
             self.result.emit(reply)

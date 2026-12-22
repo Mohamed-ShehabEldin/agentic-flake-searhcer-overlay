@@ -119,7 +119,7 @@ class ProviderControls:
             self.line("App", "App session cleared. Sign out in the browser too.")
 
     def list_models(self, names):
-        self.catalog_ready([dict(id=name, effort=[], vision=not name.startswith("qwen3:")) for name in names])
+        self.catalog_ready([dict(id=name, effort=[], vision=False) for name in names])
 
     def catalog_ready(self, entries):
         self.busy(False)
@@ -147,7 +147,19 @@ class ProviderControls:
         item = self.model.currentData() or {}
         self.model.setToolTip(item.get("id", "Recommended model"))
         self.effort.clear()
-        self.effort.addItem("Auto", "")
+        self.effort.addItem("Auto", "auto")
         for level in item.get("effort", []):
             self.effort.addItem(level.capitalize(), level)
-        self.effort.setVisible(self.effort.count() > 1)
+        self.effort.addItem("Review", "review")
+        self.effort.addItem("Default", "default")
+        self.effort.setVisible(self.model.count() > 0)
+        if self.provider.currentIndex() == OLLAMA and item and not item.get("checked"):
+            name = item["id"]
+            def ready(info):
+                if self.provider.currentIndex() != OLLAMA or name != self.model.currentText():
+                    return
+                mode = self.effort.currentData()
+                self.model.setItemData(self.model.currentIndex(), dict(item, checked=True, **info))
+                self.select_efforts()
+                self.effort.setCurrentIndex(max(0, self.effort.findData(mode)))
+            self.transport.local_info(name, ready)

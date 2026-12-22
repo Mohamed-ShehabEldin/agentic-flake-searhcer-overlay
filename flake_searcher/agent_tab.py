@@ -86,7 +86,7 @@ class AgentTab(ProviderControls, QWidget):
         self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.model.setMinimumWidth(40)
         self.effort = QComboBox()
-        self.effort.setToolTip("Reasoning effort where supported. Auto uses the provider default.")
+        self.effort.setToolTip("Auto prefers high effort when idle and medium during motion where available. Review adds a second model check for text and proposals. Extra calls take time and may cost more. Default uses the model settings.")
         self.effort.setAccessibleName("Reasoning effort")
         self.effort.setFixedWidth(107)
         self.row(self.model, self.effort)
@@ -334,7 +334,8 @@ class AgentTab(ProviderControls, QWidget):
                     "API usage is billed separately.")
         if provider != OFFLINE:
             text += (" Your model can inspect instrument settings, local counts and action results. "
-                     "Images require separate approval. Motor proposals need a click.")
+                     "Images require separate approval. Motor proposals need a click. "
+                     "Voice and dictation are separate under Actions.")
         self.line("Guide", text)
         if not self.host.autoscan_tab.worker:
             self.suggest("List models", "Check view", "Start scan")
@@ -483,9 +484,10 @@ class AgentTab(ProviderControls, QWidget):
             self.say("Cancelled.")
             return
         if self.transport.job:
-            if self.handle_alert(text) or self.busy_scan_question(text):
+            if self.provider.currentIndex() == OFFLINE and (self.handle_alert(text) or self.busy_scan_question(text)):
                 return
-            self.voice_status("Waiting for reply · Listening for stop or scan updates")
+            self.voice_status("Waiting for reply · Listening for Stop")
+            self.line("App", "Still waiting for the selected model. Please repeat after it replies.")
             return
         if self.entry.text():
             self.line("App", "Voice input skipped to keep your draft.")
@@ -530,6 +532,7 @@ class AgentTab(ProviderControls, QWidget):
         self.image_request = False
 
     def failure(self, message):
+        self.session.invalidate()
         self.busy(False)
         if self.training_answer:
             done, self.training_answer = self.training_answer, None
@@ -680,11 +683,14 @@ class AgentTab(ProviderControls, QWidget):
             self.stop_scan()
             self.cancel()
             return
-        if not self.model_ready() and self.handle_alert(text):
+        if not self.transport.job and self.provider.currentIndex() != OFFLINE and not self.model_ready():
+            self.line("App", "The selected assistant is unavailable. Connect it or select an installed model. Your message is still here.")
+            return
+        if self.provider.currentIndex() == OFFLINE and self.handle_alert(text):
             self.entry.clear()
             return
         if self.transport.job:
-            if self.busy_scan_question(text):
+            if self.provider.currentIndex() == OFFLINE and self.busy_scan_question(text):
                 self.entry.clear()
                 return
             self.cancel()
@@ -732,8 +738,7 @@ class AgentTab(ProviderControls, QWidget):
                 self.history.append({"user": question})
                 self.receive(Reply("Preview a single microscope image for your question?", "vision"))
             else:
-                self.history.append({"user": question})
-                self.ask()
+                self.session.start(question, previous)
             return
         # The connected model owns free-form dialogue. Only exact UI choices,
         # observations, safety controls and explicit local commands bypass it.
@@ -867,16 +872,22 @@ class AgentTab(ProviderControls, QWidget):
             if anchor:
                 data["verified_corner" if " " in anchor else "verified_edge"] = anchor
         self.session.context(data)
+        from .reasoning import effort_for
+        mode = self.effort.currentData() or "auto"
+        effort = effort_for(mode, (self.model.currentData() or {}).get("effort", []),
+                            bool(self.host.autoscan_tab.worker or self.travel.active))
         query = prompt(self.history, data)
         self.busy(True)
+        self.voice_status(("Reviewing" if self.session.review else "Thinking") + " · " + (effort or "default") + "…")
         if self.provider.currentIndex() == CHATGPT and self.transport.signed_in:
             self.transport.codex("exec", query, image, (self.model.currentData() or {}).get("id", ""),
-                                 self.effort.currentData() or "")
+                                 effort)
         elif self.provider.currentIndex() in API and self.api_key and self.model.currentText():
             self.transport.cloud(API[self.provider.currentIndex()], self.api_key, self.model.currentText(),
-                                 self.effort.currentData() or "", query, image)
+                                 effort, query, image)
         elif self.provider.currentIndex() == OLLAMA and self.model.currentText():
-            self.transport.ollama(self.model.currentText(), query, image)
+            self.transport.ollama(self.model.currentText(), query, image, effort,
+                                  bool((self.model.currentData() or {}).get("tools")))
         else:
             self.failure("Sign in or choose a local model first.")
 
@@ -1021,7 +1032,9 @@ class AgentTab(ProviderControls, QWidget):
             self.voice.stop()
             self.reset_mic()
         source = "Guide" if self.provider.currentIndex() == OFFLINE else "App"
-        self.say(text, "Assistant" if provider and text == reply.text else source)
+        if provider and text == reply.text:
+            source = "Assistant · reply only" if action == "none" else "Assistant"
+        self.say(text, source)
         if action not in LABELS:
             if action == "ask_direction":
                 self.suggest("Left", "Right", "Up", "Down")
