@@ -57,7 +57,7 @@ or camera noise can hide a frozen view. Software limits are relative to the star
 
 ## Compare detectors
 
-Choose **Train → Colour model → Calibrated contours → Choose training photos**.
+Choose **Train → Colour model → Calibrated contours → Choose photos…**.
 Use one target and magnification. You can switch the colour method in the
 review before saving. There is no need to train RGB first.
 

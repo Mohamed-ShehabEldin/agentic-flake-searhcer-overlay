@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, main]
   pull_request:
   release:
     types: [published]
@@ -93,6 +93,12 @@ jobs:
           } else {
             & '.\Check Agentic Windows.cmd' --no-pause
           }
+      - name: Open training reviews from selected PNGs and a whole folder
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          Set-Location $env:APP_ROOT
+          & $env:APP_PYTHON -I -m unittest discover -s "$env:GITHUB_WORKSPACE\tests" -p test_local_review.py -v -k select_files_bypasses -k beginner_workflow -k photo_folder_diagnosis -k file_selection_cannot
       - name: Install Codex and open the real browser sign-in flow
         if: matrix.build == 'preview' || matrix.build == 'published'
         run: |

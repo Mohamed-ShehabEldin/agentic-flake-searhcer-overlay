@@ -98,9 +98,11 @@ def review_photos(source):
         for entry in entries:
             if entry.is_dir():
                 folders += 1
-            elif entry.is_file():
+            else:
                 suffix = Path(entry.name).suffix.lower()
-                if suffix in PHOTO_EXTENSIONS:
+                # A Windows storage provider can report an unknown file type.
+                # Let opening a named photo report the actual access error.
+                if suffix in PHOTO_EXTENSIONS and (os.name == "nt" or entry.is_file()):
                     photos.append(source / entry.name)
                 else:
                     other[suffix or "(no extension)"] += 1
@@ -118,11 +120,18 @@ def review_photos(source):
     )
 
 
-def make_review(source, target, previous=None, progress=None):
+def make_review(source, target, previous=None, progress=None, *, files=None, selected_only=False):
     source = Path(source).resolve()
     if not target.strip():
         raise ValueError("Enter a target and magnification")
-    files = review_photos(source)
+    if previous and previous.get("selected_only"):
+        # Locating a moved review must never include neighbouring photos.
+        files = [source / row["name"] for row in previous["images"]]
+        selected_only = True
+    if files is None:
+        files = review_photos(source)
+    if not files:
+        raise NoTrainingPhotos("Choose at least one photo.")
     old = {r["sha256"]: r for r in previous["images"]} if previous else {}
     previous_hashes = {r["name"]: r["sha256"] for r in old.values()}
     records = []
@@ -130,7 +139,12 @@ def make_review(source, target, previous=None, progress=None):
     for i, path in enumerate(files):
         if progress:
             progress(i, len(files))
-        bgr, raw = read_image(path)
+        if path.resolve().parent != source or path.suffix.lower() not in PHOTO_EXTENSIONS:
+            raise ValueError(f"Choose PNG, JPEG, TIFF or BMP photos in one folder. Check {path.name}.")
+        try:
+            bgr, raw = read_image(path)
+        except (OSError, cv2.error, ValueError) as exc:
+            raise ValueError(f"Could not read {path}. Check that the photo opens locally.\n{exc}") from exc
         sha = hashlib.sha256(raw).hexdigest()
         if path.name in previous_hashes and sha != previous_hashes[path.name]:
             raise ValueError(f"{path.name} has changed. Start a separate review.")
@@ -146,7 +160,10 @@ def make_review(source, target, previous=None, progress=None):
         records.append(record)
     if set(old) - seen:
         raise ValueError("Existing images are missing or have changed. Start a separate review.")
-    return dict(format="flake-review-v1", source=str(source), target=target.strip(), images=records)
+    project = dict(format="flake-review-v1", source=str(source), target=target.strip(), images=records)
+    if selected_only:
+        project["selected_only"] = True
+    return project
 
 
 def read_record(project, record):

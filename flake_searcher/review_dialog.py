@@ -130,41 +130,48 @@ def button(text, fn):
     return control
 
 
-def choose_photo_folder(parent, title):
+def pick_files(parent, start=""):
+    patterns = " ".join("*" + ext for ext in PHOTO_EXTENSIONS)
+    names, _ = QFileDialog.getOpenFileNames(
+        parent, "Select photos for one target and magnification", start, f"Photos ({patterns})")
+    return [Path(name) for name in names]
+
+
+def choose_photos(parent, select_files):
+    if select_files:
+        return pick_files(parent), True
+    title = "Select a folder — only folders are shown here"
     source = QFileDialog.getExistingDirectory(parent, title)
     while source:
         try:
-            files = review_photos(source)
-            return files[0].parent, len(files)
+            return review_photos(source), False
         except NoTrainingPhotos as exc:
             box = QMessageBox(parent)
             box.setWindowTitle("Locate training photos")
             box.setIcon(QMessageBox.Warning)
             box.setTextFormat(Qt.PlainText)
             box.setText(str(exc))
-            box.setInformativeText("Pick one photo to use all supported photos in its folder.")
-            pick = box.addButton("Pick a photo…", QMessageBox.AcceptRole)
+            box.setInformativeText("You can select individual images instead. Only the selected photos will be used.")
+            pick = box.addButton("Choose photos…", QMessageBox.AcceptRole)
             retry = box.addButton("Choose folder…", QMessageBox.ActionRole)
             box.addButton(QMessageBox.Cancel)
             box.exec_()
             if box.clickedButton() is pick:
-                patterns = " ".join("*" + ext for ext in PHOTO_EXTENSIONS)
-                photo, _ = QFileDialog.getOpenFileName(
-                    parent, "Use the folder containing this photo", source, f"Photos ({patterns})")
-                source = str(Path(photo).parent) if photo else ""
+                return pick_files(parent, source), True
             elif box.clickedButton() is retry:
                 source = QFileDialog.getExistingDirectory(parent, title, source)
             else:
                 break
-    return None, 0
+    return [], False
 
 
-def open_review(parent, create, name=None):
+def open_review(parent, create, name=None, *, select_files=False):
     try:
         if create:
-            source, count = choose_photo_folder(parent, "Photos for one target and magnification")
-            if not source:
+            files, selected_only = choose_photos(parent, select_files)
+            if not files:
                 return
+            source, count = files[0].parent, len(files)
             target, ok = QInputDialog.getText(
                 parent, "Name your model",
                 f"{count} photo{'s' if count != 1 else ''} in {source.name}\n"
@@ -181,7 +188,8 @@ def open_review(parent, create, name=None):
             check_destination(folder, source)
             path = Path(folder) / f"{short_name(target)}-{version_name()}.review.json"
             project = run_job(parent, "Finding candidate flakes…",
-                              lambda progress: make_review(source, target, progress=progress))
+                              lambda progress: make_review(source, target, progress=progress,
+                                                           files=files, selected_only=selected_only))
             save_review(path, project)
         else:
             if not name:
@@ -194,7 +202,7 @@ def open_review(parent, create, name=None):
             if project.get("format") != "flake-review-v1" or not project["images"]:
                 raise ValueError("Expected a .review.json file")
             if not Path(project["source"]).is_dir():
-                source, _ = choose_photo_folder(parent, "Locate the original photo folder")
+                source = QFileDialog.getExistingDirectory(parent, "Locate the original photo folder")
                 if not source:
                     return
                 project = run_job(parent, "Verifying photos…",
@@ -262,7 +270,7 @@ class ReviewDialog(QDialog):
         nav.addWidget(button("Next", lambda: self.go(self.index+1)))
         self.counter = QLabel()
         nav.addWidget(self.counter)
-        if expert:
+        if expert and not project.get("selected_only"):
             nav.addWidget(button("Refresh folder", self.refresh_folder))
         self.note = QLabel()
         self.note.setObjectName("guidance")

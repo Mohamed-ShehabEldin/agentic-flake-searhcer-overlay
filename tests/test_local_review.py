@@ -18,7 +18,7 @@ from flake_searcher.local_detector import LocalDetector
 from flake_searcher.main_window import MainWindow
 from flake_searcher.library import catalog
 from flake_searcher.pipeline import AutoScanPipeline
-from flake_searcher.review_dialog import ReviewDialog, choose_photo_folder
+from flake_searcher.review_dialog import ReviewDialog, choose_photos
 from flake_searcher.training.review import (
     NoTrainingPhotos, compare, fit, make_review, read_record, save_model, save_review, suggest_pending,
 )
@@ -60,22 +60,24 @@ class LocalReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Could not decode"):
             make_review(self.root, "BN")
 
-    def test_recover_by_picking_one_photo_in_the_intended_folder(self):
+    def test_recover_by_picking_one_photo_without_rescanning(self):
         selected = self.photos / "BN_2-14.5.dielec.PNG"
         (self.photos / "0.png").rename(selected)
         (self.root / "another objective").mkdir()
         (self.root / "another objective" / "3-21.100.png").write_bytes(selected.read_bytes())
 
         def pick(box):
-            next(b for b in box.buttons() if b.text().startswith("Pick a photo")).click()
+            next(b for b in box.buttons() if b.text().startswith("Choose photos")).click()
 
         with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.root)),
               patch.object(QMessageBox, "exec_", pick),
-              patch.object(QFileDialog, "getOpenFileName", return_value=(str(selected), ""))):
-            source, count = choose_photo_folder(None, "Choose training photos")
-        self.assertEqual((source, count), (self.photos.resolve(), 2))
-        self.assertEqual({r["name"] for r in make_review(source, "BN")["images"]},
-                         {"1.png", selected.name})
+              patch.object(QFileDialog, "getOpenFileNames", return_value=([str(selected)], ""))):
+            files, explicit = choose_photos(None, False)
+        self.assertEqual((files, explicit), ([selected], True))
+        project = make_review(self.photos, "BN", files=files, selected_only=explicit)
+        self.assertEqual([r["name"] for r in project["images"]], [selected.name])
+        self.assertEqual(make_review(self.photos, "BN", project), project)
+        self.assertEqual(len(make_review(self.photos, "BN")["images"]), 2)
 
     def test_retry_or_cancel_empty_folder(self):
         def retry(box):
@@ -84,8 +86,56 @@ class LocalReviewTests(unittest.TestCase):
         for choice in ("", str(self.photos)):
             with (patch.object(QFileDialog, "getExistingDirectory", side_effect=[str(self.root), choice]),
                   patch.object(QMessageBox, "exec_", retry)):
-                result = choose_photo_folder(None, "Choose training photos")
-            self.assertEqual(result, (self.photos.resolve(), 2) if choice else (None, 0))
+                files, explicit = choose_photos(None, False)
+            self.assertFalse(explicit)
+            self.assertEqual(len(files), 2 if choice else 0)
+
+    def test_select_files_bypasses_folder_scan_for_both_training_methods(self):
+        folder = self.root / "Agentic Flake Searcher" / "app" / "v0.5.0" / "flakes"
+        folder.mkdir(parents=True)
+        images = [folder / "Gr_1-7.100.png", folder / "BN_2-14.5.dielec.PNG"]
+        for n, photo in enumerate(images):
+            photo.write_bytes((self.photos / f"{n}.png").read_bytes())
+        (folder / "unselected.png").write_bytes(b"broken")
+        seen = []
+
+        def inspect(dialog):
+            seen.append((dialog.neural, [row["name"] for row in dialog.rows]))
+
+        with (patch("flake_searcher.library.Path.home", return_value=self.root),
+              patch("flake_searcher.review_dialog.review_photos", side_effect=AssertionError),
+              patch("flake_searcher.training.review.review_photos", side_effect=AssertionError),
+              patch.object(QFileDialog, "getOpenFileNames", side_effect=[
+                  ([], ""), ([str(images[0])], ""), (list(map(str, images)), "")]),
+              patch("flake_searcher.review_dialog.QInputDialog.getText", return_value=("test", True)) as name,
+              patch.object(QMessageBox, "warning") as warning,
+              patch.object(ReviewDialog, "exec_", inspect)):
+            window = MainWindow()
+            self.addCleanup(window.close)
+            train = window.ai_tab
+            train.new_review_btn.click()
+            name.assert_not_called()
+            train.new_review_btn.click()
+            train.training_method.setCurrentIndex(1)
+            train.new_review_btn.click()
+            warning.assert_not_called()
+            self.assertEqual(seen, [(False, [images[0].name]), (True, [p.name for p in images])])
+            self.assertIn("2 photos in flakes", name.call_args.args[2])
+
+    def test_file_selection_cannot_escape_folder_or_expand_after_relocation(self):
+        photo = self.photos / "0.png"
+        other = self.root / "other.png"
+        other.write_bytes(photo.read_bytes())
+        with self.assertRaisesRegex(ValueError, "one folder"):
+            make_review(self.photos, "BN", files=[photo, other], selected_only=True)
+        subset = make_review(self.photos, "BN", files=[photo], selected_only=True)
+        moved = self.root / "new folder"
+        self.photos.rename(moved)
+        updated = make_review(moved, "BN", subset)
+        self.assertEqual(updated["images"], subset["images"])
+        (moved / photo.name).write_bytes(b"corrupt")
+        with self.assertRaisesRegex(ValueError, "Could not read .*0.png"):
+            make_review(moved, "BN", subset)
 
     def test_beginner_workflow_uses_one_folder_and_only_activates_on_request(self):
         with (patch("flake_searcher.library.Path.home", return_value=self.root),

@@ -55,7 +55,8 @@ class TrainingAiTab(QWidget):
         self.collect_invalid_btn.clicked.connect(self.collect_invalid)
         self.train_btn.clicked.connect(self.label_and_train)
         self.save_model_btn.clicked.connect(self.save_model)
-        self.new_review_btn.clicked.connect(lambda: self.review(True))
+        self.new_review_btn.clicked.connect(lambda: self.review(True, select_files=True))
+        self.review_folder_btn.clicked.connect(lambda: self.review(True))
         self.open_review_btn.clicked.connect(lambda: self.review(False))
         self.reviews.installEventFilter(self)
         self.colour_label = QLabel("Colour method")
@@ -130,14 +131,14 @@ class TrainingAiTab(QWidget):
         if path:
             self.review(False, path)
 
-    def review(self, create, path=None):
+    def review(self, create, path=None, *, select_files=False):
         from .review_dialog import open_review
 
         auto = getattr(self.window(), "autoscan_tab", None)
         if auto is not None and auto.worker is not None:
             self._set_status("Wait for Auto Scan to finish before opening a review.", "warning")
             return
-        selected = open_review(self, create, path)
+        selected = open_review(self, create, path, select_files=select_files)
         self.refresh_reviews()
         if selected:
             self.use_model.emit(str(selected))

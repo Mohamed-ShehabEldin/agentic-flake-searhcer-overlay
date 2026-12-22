@@ -1,6 +1,6 @@
 # Talk to an agent inside Flake Searcher
 
-Available in Agentic Flake Searcher v0.5.0. Start with the stage disconnected.
+Available since Agentic Flake Searcher v0.5.0. Start with the stage disconnected.
 
 1. Launch the app with **Start Agentic Flake Searcher.cmd** on Windows or the
    **.command** launcher on Mac. Open **Agent**. [Update an older installation](../README.md#update-or-go-back-to-an-older-version).
@@ -108,6 +108,16 @@ works, check the stage and request a fresh preview before taking action.
   An in-flight command can finish. Never depend on a cloud response or speech for stopping.
 
 ## Watch a scan
+
+Keep the same in-app conversation before, during and after a scan. The menu
+label follows your provider. You can ask for elapsed time, pass counts and
+candidate counts without enabling automatic updates. The agent can offer a
+slowdown or alerts during a scan. For an urgent stop, use **Stop scan** or
+**Esc**. Wait for motion to finish before requesting a return to the scan
+start or a numbered candidate. Check and approve each return. The app uses
+the recorded field position from the most recent scan on the same connection
+with unchanged Z. Several regions can share a field and overlap can count a
+flake more than once. The start position is a corner only if you began there.
 
 Start the scan, return to Agent and choose **In-app agent → Watch this scan…** or ask
 the agent to monitor it. Enter the scientific objective and approve counts or, on

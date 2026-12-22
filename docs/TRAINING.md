@@ -57,13 +57,20 @@ sample counts, calibration limits and possible overlap between targets.
 
 ## How the suggestions adapt
 
-Start **Train** with photos of one target at one objective. Only photos directly
-inside the selected folder are included. Check the folder name and photo count
-when naming your model. If no photos are found, check the path in the message.
-**Pick a photo…** locates the folder through one image and includes all PNG,
-JPEG, TIFF and BMP photos directly inside it. Subfolders stay separate.
-The first points favour coherent
-contrast patches near the centre. Move the white point in either view before
+Start **Train** with photos of one target at one objective.
+
+- **Choose photos…** opens the files you select directly. On Windows use Ctrl
+  or Shift to select several images from one folder. Use this option if folder
+  import reports no photos or the folder includes multiple objectives.
+- **Whole folder…** uses all PNG, JPEG, TIFF and BMP photos directly inside
+  one folder. The Windows folder picker hides files. Click **Select Folder**
+  even if the list looks blank. If the app finds no photos, check the folder
+  path and file types in its message and try **Choose photos…**.
+
+Check the folder name and photo count when naming your model. Byte-identical
+photos count once in the review. Keep the originals in place.
+The first points favour coherent contrast patches near the centre.
+Move the white point in either view before
 confirming. The outline is approximate.
 
 After two confirmed flakes on different photos with enough contrast, the
@@ -113,8 +120,8 @@ requires no SAM2 checkpoint or separate data collection.
 1. Collect independently verified examples at one magnification and under
    comparable lighting. A monolayer or gate label alone does not identify
    few-layer examples. Reserve images from different samples for testing.
-2. In **Train → Colour model (.flake.json) → Choose training photos**, pick the folder containing those
-   image files. Subfolders are not scanned. Name the target, for example
+2. In **Train → Colour model (.flake.json) → Choose photos…**, pick the
+   images. Name the target, for example
    `Few-layer graphene 5×`. Include the microscope name if you use more than one.
 3. Check the suggested flake in both views. Click inside a better flake if
    needed. **Confirm flake** accepts one interior sample and moves to the
@@ -141,7 +148,7 @@ a separate output folder for new work. Expert versions are saved in
 - **Mark non-target** adds a negative colour example and stays on the
   photo for correction. Reject only known distractors. A different confirmed
   patch is retained. Skipping a photo retains its explicit rejections.
-- **Refresh folder** adds new photos. Byte-identical files count once.
+- **Refresh folder** adds new photos to whole-folder reviews only.
   Changed or missing originals require investigation.
 - **Suggest for pending** searches unreviewed frames with a specific local
   model and proposes an interior point in the largest surviving region at
