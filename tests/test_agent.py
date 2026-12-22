@@ -168,12 +168,12 @@ class AgentTests(unittest.TestCase):
         p.transport.signed_in = True
         self.window.A_Eye_Tab.select_model(str(starter_path("bn-thin-5x")))
         with patch.object(p.transport, "codex") as ask, patch.object(p, "capture") as capture:
-            self.send("Check view")
+            p.shortcut("inspect")
             self.assertEqual(p.pending[0], "inspect")
             self.window.move(self.window.x()+4, self.window.y())
             p.accept()
             capture.assert_not_called()
-            self.send("Check view")
+            p.shortcut("inspect")
             p.accept()
             capture.assert_called_once_with(False)
             ask.assert_not_called()

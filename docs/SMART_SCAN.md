@@ -4,6 +4,13 @@ Try a photo and a disconnected stage first. Check the live view, motor orientati
 camera refresh, physical limits and clearance before any movement. Keep the
 physical disconnect accessible. Stop requests can leave a command in flight.
 
+The boundary check compares colours against a bare-chip sample. Large
+white highlights or broad changes in brightness with nearly unchanged
+colour balance can now halt a run. Check exposure and resample the chip.
+A change affecting less of the image can still cause a false turn.
+Three exactly matching frames halt further smart travel. Small changes
+such as compression noise can hide a stalled camera.
+
 **Scan** opens in **Smart** mode with **After a full frame of base** selected.
 The default is one such frame. The stage zigzags between rows.
 **Regular** uses X and Y frame

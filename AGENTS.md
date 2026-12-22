@@ -95,6 +95,16 @@ tests of a more general capability. Prefer one state model, structured
 actions, local validation and contextual choices over individual phrase
 exceptions. Keep the original tabs useful for manual work.
 
+- **Preserve the conversation.** In this experimental branch a connected model
+  handles free-form turns. `operator_session.py` coordinates read requests,
+  state changes, and read-only follow-ups. `motion_draft.py` resolves the
+  signed movement and limits once for preview and execution. Only the local
+  supervisor talks to the controller. Keep raw position distinct from jog
+  settings, reviewed proposals, and measured shifts. Never infer orientation
+  from step counts. Test corrections, interruptions and recovery using
+  simulated stages and compare each live model response to the rendered
+  proposal, physical command log and next model input. Passing scripted
+  tests alone cannot establish conversational quality or lab readiness.
 - **Reasoning and action are separate.** `agent_tab.py` handles typed,
   dictated and hands-free messages. `agent.py` defines allowed proposals
   and their schema. `agent_actions.py` builds instrument context, checks
@@ -109,7 +119,7 @@ exceptions. Keep the original tabs useful for manual work.
   a provider call on the detector or motor loop. Local Stop must work
   during a stalled request. A command already sent can still complete.
 - **Context has limits.** Send only the recent 12 entries, necessary
-  instrument readings and a redacted draft. Keep paths and personal names
+  instrument readings, ten structured session events and a redacted draft. Keep paths and personal names
   out of generated context. The actual objective is operator-verified.
   A vision-capable model receives one previewed, approved frame at a time.
   Its reply and the training coach are advice only. No unrestricted PC

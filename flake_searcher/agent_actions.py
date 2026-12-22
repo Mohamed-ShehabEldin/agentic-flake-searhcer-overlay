@@ -6,6 +6,7 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBo
                              QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                              QLabel, QMessageBox, QPushButton, QSpinBox)
 
+from .motion_draft import stage_settings, stage_values
 from .agent_port import ports, verified_controller
 from .agent import CHECK_JOGS, JOGS, STARTERS, starter_path
 from .library import catalog, display_name, model_files
@@ -52,10 +53,11 @@ def snapshot(window):
             models.append(STARTERS.get(key, "custom detector"))
     data = dict(stage="ready" if ready else "disconnected or position unknown",
                 models=models, scan=scan.scan_counts.copy())
+    data["stage_jog_settings"] = stage_settings(window)
     if scan.trial_report:
         data["last_trial"] = scan.trial_report
     if ready:
-        data["motor_steps"] = [mc.get_x(), mc.get_y()]
+        data["acknowledged_position_steps"] = data["motor_steps"] = [mc.get_x(), mc.get_y()]
         data["z_supported"] = mc.supports_axis("Z")
         if data["z_supported"]:
             data["motor_steps"].append(mc.get_z())
@@ -108,7 +110,7 @@ def state_key(window):
     return (scan.scan_number, worker, worker.speeds() if worker else None, mc, position,
             pipeline.active_path, pipeline.second_path, window.agent.travel.version,
             getattr(mc, "connection_id", None), window.agent.axes.active(),
-            window.agent.travel.view_key(), window.agent.detector_key())
+            window.agent.travel.view_key(), window.agent.detector_key(), stage_values(window))
 
 
 class ScanPlan(QDialog):

@@ -3,6 +3,8 @@ import os
 import sys
 from pathlib import Path
 
+from . import neural_voice
+
 from PyQt5.QtCore import QObject, QProcess, QTimer, pyqtSignal
 
 
@@ -33,12 +35,91 @@ class Voice(QObject):
         self.building = False
         self.last_error = ""
         self.engine = None
+        self.player = self.setup = None
+        self.speaker = 0 if neural_voice.ready() else None
         self.local_only = False
         self.limit = QTimer(self)
         self.limit.setSingleShot(True)
         self.limit.timeout.connect(self.finish)
 
+    def menu(self, parent):
+        from PyQt5.QtWidgets import QMenu, QMessageBox
+        from PyQt5.QtCore import QPoint
+        options = QMenu(parent)
+        system = options.addAction("System voice and dictation")
+        voices = [options.addAction(f"Local English · {name}") for name in ("Voice 1", "Voice 2")]
+        for action, value in zip([system, *voices], (None, 0, 3)):
+            action.setCheckable(True)
+            action.setChecked(value == self.speaker)
+        chosen = options.exec_(parent.quick.mapToGlobal(QPoint(0, 0)))
+        if not chosen:
+            return
+        parent.hands_free.setChecked(False)
+        self.stop()
+        if chosen == system:
+            self.speaker = None
+            parent.say("System voice and dictation selected.")
+            return
+        speaker = 0 if chosen == voices[0] else 3
+        if neural_voice.ready():
+            self.speaker = speaker
+            self.speak("I'm ready. What are we looking for today?")
+            return
+        if self.setup:
+            parent.line("App", "Speech setup is still running.")
+            return
+        if QMessageBox.question(parent, "Download offline speech?",
+                "Download Kokoro and Whisper for English voice and dictation? "
+                "About 550 MB from GitHub and PyPI. Allow 1.5 GB free space. "
+                "Audio stays on this PC. Sent transcripts go to the selected chat provider.",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
+            return
+        self.setup = job = QProcess(self)
+        def progress():
+            lines = bytes(job.readAllStandardOutput()).decode("utf8", "replace").splitlines()
+            if lines:
+                parent.voice_status(lines[-1])
+        def finish(code):
+            if self.setup is not job:
+                return
+            self.setup = None
+            job.deleteLater()
+            parent.voice_status("")
+            if code or not neural_voice.ready():
+                parent.line("App", "Speech setup failed. Check storage and network. System speech is available.")
+                return
+            self.speaker = speaker
+            parent.line("App", "Local English voice and dictation are ready.")
+        job.readyReadStandardOutput.connect(progress)
+        job.finished.connect(lambda code, _: finish(code))
+        job.errorOccurred.connect(lambda _: finish(-1))
+        job.start(sys.executable, ["-I", str(neural_voice.__file__), "install"])
+
+    def silence(self):
+        if self.engine:
+            self.engine.stop()
+        if self.player:
+            player, self.player = self.player, None
+            player.kill()
+            player.deleteLater()
+
     def speak(self, text):
+        if self.speaker is not None:
+            self.silence()
+            self.player = job = QProcess(self)
+            def finished(code):
+                if self.player is job:
+                    self.player = None
+                    job.deleteLater()
+                    if code:
+                        self.last_error = "Local speech failed. Check output or select System voice in Actions."
+                        self.failed.emit()
+            job.finished.connect(lambda code, _: finished(code))
+            job.errorOccurred.connect(lambda _: finished(-1))
+            job.start(sys.executable, ["-I", str(neural_voice.__file__), "speak", str(self.speaker)])
+            job.write(text[:700].encode("utf-8"))
+            job.closeWriteChannel()
+            return True
         try:
             if not self.engine:
                 from PyQt5.QtTextToSpeech import QTextToSpeech
@@ -55,7 +136,9 @@ class Voice(QObject):
         self.stop()
         self.building = False
         self.last_error = ""
-        if sys.platform == "darwin":
+        if self.speaker is not None:
+            program, args = sys.executable, ["-I", str(neural_voice.__file__), "listen"]
+        elif sys.platform == "darwin":
             from .voice_macos.build import BINARY, HERE
             source = HERE / "listen.m"
             build = HERE / "build.py"
@@ -92,7 +175,9 @@ class Voice(QObject):
             self.listen()
             return
         if code:
-            if self.building:
+            if self.speaker is not None:
+                self.last_error = "Local dictation failed. Check microphone access or select System voice."
+            elif self.building:
                 self.last_error = "Install Apple Command Line Tools (xcode-select --install), then retry."
             elif sys.platform == "darwin":
                 self.last_error = {
@@ -108,8 +193,7 @@ class Voice(QObject):
 
     def stop(self):
         self.limit.stop()
-        if self.engine:
-            self.engine.stop()
+        self.silence()
         if self.listener:
             job, self.listener = self.listener, None
             job.kill()

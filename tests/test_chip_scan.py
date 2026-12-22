@@ -110,6 +110,33 @@ class ChipTests(unittest.TestCase):
         self.assertTrue(job._stop)
         self.assertIn("identical", job.reason)
 
+    def test_ambiguous_bright_regions_stop_instead_of_turning(self):
+        for mode in ("edge", "base"):
+            for light in ((255, 255, 255), tuple(c+45 for c in CHIP)):
+                with self.subTest(mode=mode, light=light):
+                    stage = FakeStage()
+                    frame = field("full")
+                    frame[:, 90 if mode == "edge" else 0:] = light
+                    class Camera:
+                        def get_screenshot(self):
+                            return frame if stage.x else field("full")
+                    job = ScanWorker(stage, Camera(), EmptyPipeline(), "x", 21, 10, .1, 5, -10, .1,
+                                     False, "", 5, 100, 1, True, object())
+                    job.route = ChipRoute(ChipPlan(CHIP, mode))
+                    with patch("flake_searcher.autoscan_tab.time.sleep"):
+                        job.run()
+                    self.assertEqual((stage.x, stage.y), (10, 0))
+                    self.assertTrue(job._stop)
+                    self.assertIn("exposure", job.reason)
+
+    def test_boundaries_survive_small_glare_and_moderate_exposure_change(self):
+        for terminal in ("dark", "base"):
+            route = ChipRoute(ChipPlan(CHIP, "base"))
+            image = field("full")+20
+            image[10:18, 70:90] = 255
+            self.assertEqual(route.observe(image), (("X", 10),))
+            self.assertEqual(route.observe(field(terminal)), (("X", -10), ("Y", -10)))
+
     def test_preview_requires_sample_and_reapproval(self):
         d = ChipDialog(None, field("full"), "output")
         d.show()

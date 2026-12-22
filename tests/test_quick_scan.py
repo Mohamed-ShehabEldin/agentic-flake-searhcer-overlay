@@ -341,8 +341,14 @@ class QuickTests(unittest.TestCase):
                     p.api_key = "dummy"
                     p.transport.signed_in = True
                     p.catalog_ready([{"id": "test", "effort": []}])
+                    def answer(action, **changes):
+                        body = dict(action=action, reply="Review", edits=[
+                            dict(field=k, value=v) for k, v in changes.items()])
+                        p.transport._decode(json.dumps(body).encode())
                     self.send("start a scan for graphene gate")
+                    answer("edit_scan", material="Graphene", kind="gate")
                     self.send("X 13 steps")
+                    answer("edit_scan", x_steps="13")
                     self.send("I'd like slightly more space horizontally and to bridge wider gaps")
                     query = (cli.call_args.args[1] if index == CHATGPT else local.call_args.args[1]
                              if index == OLLAMA else api.call_args.args[4])
@@ -356,6 +362,7 @@ class QuickTests(unittest.TestCase):
                     self.assertNotIn("Done", p.log.toPlainText())
                     self.assertIsNone(self.scan.worker)
                     self.send("undo")
+                    answer("undo_scan")
                     self.assertEqual(self.chat.draft.dx, 13)
             self.send("Change my horizontal spacing a bit")
             self.mc.move_x(1, speed=.1)

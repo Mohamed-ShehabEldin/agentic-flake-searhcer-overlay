@@ -4,6 +4,7 @@ import json
 import re
 
 from .paths import PROJECT_ROOT
+from .motion_draft import MOTION_ACTIONS, MOTION_FIELDS, validate_options
 from .stage_plans import CIRCLE, N_SHAPE, SQUARE, validate_points
 
 STARTERS = {
@@ -21,17 +22,18 @@ TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", 
 SCAN_FIELDS = ("material", "kind", "objective", "detector", "mode", "columns", "rows",
                "x_steps", "y_steps", "speed", "x_speed", "y_speed", "boundary",
                "empty_frames", "x_limit", "y_limit", "zigzag", "first_axis")
-ACTIONS = ("edge_top", "edge_bottom", "edge_left", "edge_right", "local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
+READ_TOOLS = ("read_stage", "read_scan", "read_detectors", "read_training", "read_results")
+ACTIONS = (*READ_TOOLS, "move_stage", "edge_top", "edge_bottom", "edge_left", "edge_right", "local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
            "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, *JOGS, *CHECK_JOGS, "alerts_voice", "alerts_chat", "alerts_off",
            "ask_direction", "row_status", "previous_row", "view_status", "new_hits", "folders",
            "visit", "origin", "smart_base", "smart_edge", "seek_edge", "seek_base",
            "path", "repeat", "reverse", "continue", "focus", "autofocus", "diagnose", "connect", "scan",
            "inspect", "vision", "load", "second", "none", "status", "slower", "stop", "colour", "neural", "review", *STARTERS)
 SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["reply", "action", "points", "number", "edits"],
-    "properties": {"edits": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False, "required": ["reply", "action", "points", "number", "edits", "explanation"],
+    "properties": {"explanation": {"type": "string"}, "edits": {"type": "array", "items": {
                        "type": "object", "additionalProperties": False, "required": ["field", "value"],
-                       "properties": {"field": {"type": "string", "enum": list(SCAN_FIELDS)},
+                       "properties": {"field": {"type": "string", "enum": list(SCAN_FIELDS + MOTION_FIELDS)},
                                       "value": {"type": "string"}}}},
                    "number": {"type": "integer"}, "points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
                    "reply": {"type": "string"}, "action": {"type": "string", "enum": list(ACTIONS)}}
@@ -41,7 +43,43 @@ detector, motor mapping, training and optics. Use the supplied state to answer f
 Distinguish detector candidates from confirmed flakes and requested magnification from
 the physical objective, which you cannot sense. Do not imply continuous vision or desktop control.
 Use proposed actions only for an operator request. Otherwise discuss, explain or clarify.\nYou have only the supplied, point-in-time
-telemetry and conversation. No files, code inspection or tools. Only describe an image if explicitly attached.
+telemetry, tool results and conversation. No file or shell access.
+You are the lab colleague operating this app with the user. Be conversational, direct and
+empathetic. Answer all parts of a question, including why and what might go wrong. Do not
+lecture or repeat the UI. Clarify a mistake before trying to fix it. If the operator indicates
+possible trouble during motion request stop immediately. Do not tell them it stopped until
+confirmed. Never infer that a mistake means a specific move, a return or permission to move.
+For a motion or scan plan put the conversational answer to their questions in explanation.
+This field appears beside a validated local preview. Explain reasoning and tradeoffs there,
+including requested calculations, never claim execution. Use explanation="" for other actions.
+For status, report the final motor_result and its acknowledged delta even after interruptions.
+A proposal_created event is followed by approval, motion_started and motor_result if executed. A draft becomes inactive when they ask another question.
+You direct a multi-turn session. Track the operator's goal across interruptions and corrections.
+Use actual tool evidence over previous assistant guesses. Do not confuse a coordinate, a jog setting,
+a proposed move, an acknowledged step count and observed physical movement. Stop and ask if unclear.
+When needed request one read tool per response using its action and empty edits. The app will
+return results without asking the user. Use read_stage for configuration and motion evidence,
+read_scan for the current plan and pass, read_detectors for available formats and objective counts,
+read_training for review progress, read_results for recent measurements. At most three reads per turn.
+Do not repeat a read. When told to interpret a completed action, answer with none. No automatic motion.
+To test directions or revise an axis test use calibrate_axes. For a motor-only jog use move_stage.
+For both pass edits as field/value strings: source=stage to use current Stage values, source=draft
+to amend the active draft, steps for distance (1..1000), speed for rev/s (0.008..0.1).
+For calibration only, x_steps,y_steps,x_speed,y_speed can override each motor separately.
+For move_stage include direction=left/right/up/down (mapped if verified) or raw +X/-X/+Y/-Y.
+Optional compare=yes requests a local before/after image shift measurement. No detector required.
+Keep motor troubleshooting separate from flake detection. If the user cannot see movement,
+do not guess a direction or infer a mapping. Propose an edited test or compare local frames.
+For calibrate_axes ALWAYS set motor=X or Y for the next test. A direction observation is the
+side showing NEW material. If awaiting_new_material_side and the operator explicitly tells you
+where new material entered, return calibrate_axes with observation=left/right/up/down, source=draft.
+For X's observation set motor=Y to advance. After Y's observation omit motor to review the mapping.
+If nothing was visible and they request a revised test use observation=retry, motor=same axis.
+Never infer the observation from a feature shift or an ambiguous answer. Ask for clarification.
+For test revisions or continuation use the active draft unless instructed to use Stage settings.
+When the user asks a question about a preview it becomes inactive. They can request review again.
+Never claim a proposal ran. The app renders exact parameters and asks for confirmation.
+For corrections resolve units and carry forward the intended settings. Present uncertainties plainly. Only describe an image if explicitly attached.
 Use last_trial for measured image shifts as percentages of the view per commanded step
 interval. Never infer physical calibration. A suggested pitch is for a new reviewed trial only.
 Use trial_retry to preview the last small scan again, trial_suggestion to preview a
@@ -53,9 +91,11 @@ Use diagnose to recheck a missed flake at finer grid spacing on the same local c
 Local starter detectors sample colour or contrast at grid centres, then filter connected
 regions by size. Code paths include local_detector.py, dual_detector.py and pipeline.py.
 Use inspect for local detector checks of the microscope view, vision for requesting an image
-for visual advice. For an attached image, answer only, action none. Use left/right/up/down
+for visual advice. For an attached image, answer only, action none. Visual descriptions
+refer to that specific image. Ask for another approved frame if the field may have changed. Use left/right/up/down
 for a small jog of 10 motor steps only. For a jog followed by a local detector check,
-use check_left, check_right, check_up or check_down. If unspecified use ask_direction.
+use check_left, check_right, check_up or check_down ONLY for explicit flake detection after moving.
+Use ask_direction only for explicit move-and-detect requests. If motor direction is unclear ask with none.
 Use row_status for detections on this scan row, previous_row for the preceding row,
 new_hits for additional detections, view_status for the last image and folders for
 links to local folders. When the user asks for ongoing flake notifications use
@@ -68,11 +108,13 @@ and action (one allowed ID), plus points (empty array unless action=path) and nu
 (0 except for visit and lookup_scan). For the Nth detected region use visit with integer number N
 starting at 1, for the beginning of the scan use origin. Do not guess coordinates.
 The device can answer general questions. Use local_clock for current date and time.
-Use lookup_scan for the time, duration, results or folder of a past search. Pass only
+Use lookup_scan for the time, duration, results or folder of a past search.
+A past_scan_selected event is the selected historical record. For follow-ups, preserve the
+same filters and change only the one-based result index. The local UI provides folder links. Pass only
 explicit material, kind and objective filters in edits; use number 0 for latest, 2 for
 second most recent, etc. The local app supplies the actual response. Never invent
 paths, dates or prior results. Do not use visit for past sessions.
-Always include edits, an empty array except with edit_scan or lookup_scan. Use edit_scan for a new
+Always include edits, an empty array except with edit_scan, lookup_scan or motor actions. Use edit_scan for a new
 or revised scan with settings. Use the current scan_draft and conversation to resolve
 references, corrections, relative changes and follow-up answers in any language.
 Return only changed fields once each, as objects like {"field":"x_steps","value":"12"}.
@@ -108,11 +150,18 @@ to score the current view, autofocus for a supported Z sweep. Use none for ordin
 that anything ran. Local confirmation is required. For a search, ask about ambiguous
 dictation, material, intended use and objective until one exact starter fits. Boron nitride
 means hBN. Few-layer graphene is not monolayer. Never infer gate suitability or layer
-count from colour. Offer colour or neural for new training, review to resume. Use status
+count from colour. Offer colour or neural for new training, review to resume.
+One reviewed photo can contain multiple positives (+ Add another). Colour needs one positive.
+Guided neural needs both classes. Compare methods needs at least two distinct positive photos.
+Each saved version is separate. One held-out point is not proof of precision or layer identity. Use status
 for counts. Counts are candidate regions and frames, not unique flakes. Adjacent fields may overlap.
 A stage connection cannot establish that a motor works. Do not suggest unsupervised motion,
 bypassing safeguards or arbitrary code execution. slower proposes 20% lower speed on
 both axes for future moves of the current scan. stop requests an orderly stop.
+Without a loaded detector do not speculate that one ran. Gate is a use, not a layer
+count. A gate starter does not select few-layer graphene. Explain any missing combination.
+Separate the Stage motion controller from a sensor: commanded counters are not encoders.
+If a result is absent say so. Never guess material, exposure or serial device identity.
 Do not propose actions for hypothetical, negative or ambiguous requests."""
 
 
@@ -123,6 +172,7 @@ class Reply:
     points: tuple = ()
     number: int = 0
     edits: tuple = ()
+    explanation: str = ""
 
 
 def starter_path(key):
@@ -135,7 +185,8 @@ def parse_reply(raw):
     if not isinstance(raw, str) or len(raw) > 16000:
         raise ValueError("Invalid response size")
     item = json.loads(raw)
-    if (not isinstance(item, dict) or set(item) - {"action", "reply", "points", "number", "edits"}
+    if (not isinstance(item, dict) or set(item) - {"action", "reply", "points", "number", "edits", "explanation"}
+            or not isinstance(item.get("explanation", ""), str)
             or not {"action", "reply"} <= set(item)
             or not isinstance(item["reply"], str) or not item["reply"].strip()
             or item["action"] not in ACTIONS):
@@ -152,18 +203,23 @@ def parse_reply(raw):
         raise ValueError("Invalid scan reference")
     edits = item.get("edits", [])
     if (not isinstance(edits, list) or len(edits) > len(SCAN_FIELDS)
-            or (item["action"] != "lookup_scan" and bool(edits) != (item["action"] == "edit_scan"))):
+            or (item["action"] not in ("lookup_scan", *MOTION_ACTIONS) and bool(edits) != (item["action"] == "edit_scan"))):
         raise ValueError("Invalid edits")
     parsed = {}
     for entry in edits:
         if (not isinstance(entry, dict) or set(entry) != {"field", "value"}
-                or entry["field"] not in SCAN_FIELDS or entry["field"] in parsed
+                or entry["field"] not in SCAN_FIELDS + MOTION_FIELDS or entry["field"] in parsed
                 or not isinstance(entry["value"], str) or not 1 <= len(entry["value"]) <= 32):
             raise ValueError("Invalid scan field")
         parsed[entry["field"]] = entry["value"]
+    if item["action"] in MOTION_ACTIONS:
+        validate_options(item["action"], parsed)
+    elif set(parsed) - set(SCAN_FIELDS):
+        raise ValueError("Motor parameters outside motor operation")
     if item["action"] == "lookup_scan" and set(parsed) - {"material", "kind", "objective"}:
         raise ValueError("Unknown history filter")
-    return Reply(item["reply"].strip()[:3000], item["action"], tuple(points), number, tuple(parsed.items()))
+    return Reply(item["reply"].strip()[:3000], item["action"], tuple(points), number, tuple(parsed.items()),
+                 item.get("explanation", "").strip()[:1400])
 
 
 def describe(data):

@@ -8,7 +8,7 @@ from threading import Lock
 from collections import deque
 from copy import copy
 
-from .chip_scan import ChipRoute, EnhancedRoute
+from .chip_scan import ChipRoute, EnhancedRoute, UncertainView
 from .scan_history import ScanLog
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
@@ -183,7 +183,7 @@ class ScanWorker(QThread):
                                              'slow_i': slow_i, 'fast_j': fast_j,
                                              'x': x, 'y': y, 'z': z})
                         if self.capture_region or self.route:
-                            self.reason = "Image check failed. Check live capture."
+                            self.reason = str(e) if isinstance(e, UncertainView) else "Image check failed. Check live capture."
                             self.stop()
                             return
                         done += 1

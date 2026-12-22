@@ -165,6 +165,9 @@ class SetupTests(unittest.TestCase):
         self.p = self.window.agent
         self.scan = self.window.autoscan_tab
         self.mc = controller_with(DynamicSerial())
+        # The synthetic chip is scaled to five-step probes, independent of lab settings.
+        self.window.manual_tab.x_angle_bx.setValue(5)
+        self.window.manual_tab.y_angle_bx.setValue(5)
         self.window.manual_tab.motion_controller = self.mc
         self.window.tab_widget.setCurrentWidget(self.p)
         self.app.processEvents()

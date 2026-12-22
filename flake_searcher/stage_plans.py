@@ -235,7 +235,9 @@ class Travel(QThread):
             else:
                 for axis, delta in self.moves:
                     self.move(axis, delta)
-                self.result = f"Controller acknowledged {len(self.executed)} move(s)."
+                totals = {a: sum(n for axis, n in self.executed if axis == a) for a in "XY"}
+                delta = ", ".join(f"{axis} {n:+d}" for axis, n in totals.items())
+                self.result = f"Controller acknowledged {len(self.executed)} move(s). Net {delta} steps. Verify motion in the view."
             self.ok = True
         except (MotionError, InterruptedError):
             self.result = (self.reason or "Stage error") + ". Motion ended. Check position before continuing."

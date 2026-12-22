@@ -2,7 +2,11 @@
 import re
 from time import monotonic
 
+from PyQt5.QtCore import QTimer
+
 from .agent_actions import state_key
+from .motion_draft import resolve, shift_estimate
+from .trial import thumbnail
 from .chip_dialog import ChipDialog
 from .scan_memory import normalize
 from .stage_map import (Axes, CORNERS, EDGES, CornerSearch, device_key, route_description,
@@ -18,6 +22,8 @@ class AxisGuide:
         self.cancel()
 
     def cancel(self):
+        self.moves = ()
+        self.draft_binding = self.pending_axis = None
         self.first = self.waiting = self.requested = self.proposal = None
 
     def position(self):
@@ -72,12 +78,87 @@ class AxisGuide:
         self.panel.apply.setText(button)
         self.panel.apply.show()
 
-    def probe(self, axis):
-        self.propose("probe", f"Test motor +{axis} alone, 5 steps at 0.05 rev/s. Check clearance. "
-                     "Watch which side reveals NEW material, opposite the motion of a fixed feature. "
-                     "The stage stays at its new position.", f"Move +{axis} by 5 steps", axis)
+    def current_moves(self):
+        if self.draft_binding and self.draft_binding == self.position() and monotonic() < self.until:
+            return self.moves
+        return ()
 
-    def begin(self, corner=None, force=False):
+    def describe_draft(self):
+        moves = self.current_moves()
+        if moves:
+            return dict(moves=[m.public() for m in moves], axis=self.pending_axis,
+                        purpose="direction test" if len(moves) == 2 else "motor only",
+                        awaiting_observation=bool(self.waiting))
+
+    def prepare(self, action, edits=(), corner=None):
+        prior = self.current_moves()
+        opts = dict(edits)
+        observation = opts.get("observation")
+        if action == "calibrate_axes":
+            if self.waiting and not prior:
+                self.cancel()
+                self.panel.say("That observation expired. Please check the axes again.")
+                return
+            if self.waiting and not observation:
+                self.panel.say("Which side showed new material? Choose a side or retry this motor.")
+                self.panel.suggest("Left", "Right", "Up", "Down")
+                return
+            if observation and not self.waiting:
+                self.panel.say("I need a completed test before recording the direction.")
+                return
+            expected = self.pending_axis if len(prior) == 2 else "X"
+            if observation and observation != "retry":
+                expected = "Y" if self.waiting[0] == "X" else None
+            if opts.get("motor", expected) != expected:
+                self.panel.say("The proposed axis disagrees with the current test. No motion proposed.")
+                return
+            if prior and "source" not in opts:
+                edits = (*edits, ("source", "draft"))
+        try:
+            moves = resolve(self.host, action, edits, self.active(), prior)
+        except ValueError as error:
+            self.panel.say(str(error))
+            return
+        if action == "calibrate_axes" and observation and observation != "retry":
+            self.moves = moves
+            self.handle(observation)
+        elif action == "move_stage":
+            self.cancel()
+            self.moves = moves
+            self.preview(moves[0], "move", dict(edits)["direction"])
+        elif prior and len(prior) == 2 and self.pending_axis and action == "calibrate_axes":
+            self.moves = moves
+            self.waiting = None
+            self.probe(self.pending_axis)
+        else:
+            self.begin(corner, force=action == "retest_axes", moves=moves)
+
+    def preview(self, move, operation, direction=None):
+        if not self.position() or self.scan.worker or self.panel.travel.active:
+            self.panel.say("Connect the stage and wait for motion to finish first.")
+            return
+        self.draft_binding = self.position()
+        self.until = monotonic()+120
+        self.pending_axis = move.axis
+        note = f"Move {move.label()} at {move.speed:g} rev/s."
+        if move.limited:
+            note += " Agent speed capped at 0.1 rev/s."
+        if operation == "probe":
+            note += " Watch which side reveals new material."
+            if move.axis == "X":
+                note += f" Y needs a separate approval ({self.moves[1].amount} steps)."
+        elif direction and direction.islower():
+            note += f" View direction: {direction}." if self.active() else " Raw motor direction only. View direction unverified."
+        if move.compare:
+            note += " Compare two views locally after settling."
+        note += " Check clearance. The stage stays there."
+        self.propose(operation, note, "Move " + move.label(), move)
+        self.panel.suggest("Stage settings", "Compare views", "Cancel")
+
+    def probe(self, axis):
+        self.preview(self.moves["XY".index(axis)], "probe")
+
+    def begin(self, corner=None, force=False, moves=()):
         self.cancel()
         self.requested = corner
         if not self.scan._controller_ready():
@@ -103,6 +184,11 @@ class AxisGuide:
                          "Same stage, wiring and camera orientation? Say “use saved directions” or “retest motors”.",
                          "Use saved directions", saved)
         else:
+            try:
+                self.moves = moves or resolve(self.host, "calibrate_axes", ())
+            except ValueError as error:
+                self.panel.say(str(error))
+                return
             self.probe("X")
 
     def offer_corner(self):
@@ -115,6 +201,16 @@ class AxisGuide:
 
     def handle(self, message):
         text = normalize(message)
+        if self.current_moves() and text in ("stage settings", "compare views"):
+            action = "calibrate_axes" if len(self.moves) == 2 else "move_stage"
+            opts = {"source": "stage"} if text == "stage settings" else {"source": "draft", "compare": "yes"}
+            if action == "move_stage":
+                move = self.moves[0]
+                opts["direction"] = ("+" if move.amount > 0 else "-")+move.axis
+            if self.waiting:
+                opts["observation"] = "retry"
+            self.prepare(action, tuple(opts.items()))
+            return True
         if re.search(r"\b(?:retest|recalibrate|update|replace|redo|reset|new|changed|change|swapped)\b", text) and re.search(
                 r"\b(?:motors?|hardware|orientation|directions?|mapping|calibration|wiring|axes)\b", text) and not re.search(
                 r"\b(?:not|never|don't|avoid|if|unless|stop)\b", text):
@@ -139,6 +235,8 @@ class AxisGuide:
                     return True
                 answer = {"top": "up", "bottom": "down"}.get(match[1], match[1])
                 self.waiting = None
+                self.panel.session.record("observed_new_material", motor=axis, side=answer)
+                self.panel.line("App", f"Your observation · +{axis} reveals {answer}.")
                 if axis == "X":
                     self.first = answer
                     self.probe("Y")
@@ -149,6 +247,8 @@ class AxisGuide:
                         self.cancel()
                         self.panel.say(str(error))
                         return True
+                    self.moves = ()
+                    self.pending_axis = None
                     saved = saved_mapping(device_key(self.scan.mc()))
                     note = f"Replace saved directions ({saved.describe()})? " if saved else "Save for this controller? "
                     self.propose("save", axes.describe() + ". " + note +
@@ -223,7 +323,7 @@ class AxisGuide:
         else:
             self.panel.suggest("Find a corner", "Find an edge", "Start scan")
 
-    def accept(self, key):
+    def accept(self, key, epoch=None):
         if not self.proposal:
             return
         op, value, position = self.proposal
@@ -238,8 +338,30 @@ class AxisGuide:
         if op in ("save", "reuse"):
             self.apply_mapping(op, value)
             return
-        if op == "probe":
-            result = p.travel.start(key, lambda: state_key(self.host), ((value, 5),), .05, probe=value)
+        if op in ("probe", "move"):
+            if value not in self.current_moves():
+                p.say("Motion draft expired. Review the settings again.")
+                return
+            before = None
+            if value.compare:
+                try:
+                    before = thumbnail(self.host.image_frame_manager.get_screenshot())
+                except Exception:
+                    p.say("Cannot capture the initial view. No motion started.")
+                    return
+                if not valid():
+                    p.say("Stage changed. Review the settings again.")
+                    return
+            result = p.travel.start(key, lambda: state_key(self.host), value.chunks(), value.speed,
+                                    probe=value.axis if op == "probe" else None)
+            if p.travel.active:
+                job = p.travel.active
+                job.operator_epoch = epoch
+                job.before = before
+                job.chat_generation = p.chat_generation
+                job.reviewed_move = value
+                job.purpose = "calibrate_axes" if op == "probe" else "move_stage"
+                p.session.record("motion_started", action=job.purpose, **value.public())
         else:
             axes = self.active()
             if not axes:
@@ -261,6 +383,38 @@ class AxisGuide:
             result = p.travel.start(key, lambda: state_key(self.host), (), .05, search=search)
         p.say(result)
 
+    def measured(self, job, area):
+        p = self.panel
+        if job.chat_generation != p.chat_generation:
+            return
+        move = job.reviewed_move
+        receipt = dict(action=job.purpose, requested=move.public(),
+                       acknowledged_delta_steps=sum(n for _, n in job.executed),
+                       stop_requested=job.halt.is_set(),
+                       completed=job.ok, actual_motion="unverified", final_rev_s=job.speed)
+        if job.before is None or not job.ok:
+            p.session.completed(job.operator_epoch, "motor_result", **receipt)
+            return
+        p.session.record("motion_ended", **receipt)
+        position, epoch = self.position(), p.session.epoch
+        before = job.before
+        def after():
+            if (not position or self.position() != position or epoch != p.session.epoch or
+                    not p.isVisible() or p.host.isMinimized() or area != p.travel.view_key()
+                    or p.travel.active or self.scan.worker):
+                return
+            try:
+                estimate = shift_estimate(before, thumbnail(self.host.image_frame_manager.get_screenshot()))
+            except Exception:
+                estimate = dict(status="comparison unavailable")
+            detail = estimate["status"]
+            if "right_percent" in estimate:
+                x, y = estimate["right_percent"], estimate["down_percent"]
+                detail += f" · {abs(x)}% {'right' if x > 0 else 'left'}, {abs(y)}% {'down' if y > 0 else 'up'}"
+            p.announce("Local image comparison · " + detail + ". Check the live view.")
+            p.session.completed(job.operator_epoch, "motor_result", **receipt, comparison=estimate)
+        QTimer.singleShot(500, after)
+
     def finished(self, job, area):
         if (not job.ok or job.halt.is_set() or not self.panel.isVisible() or job.mc is not self.scan.mc()
                 or job.revision != job.mc.revision or area != self.panel.travel.view_key()
@@ -269,8 +423,13 @@ class AxisGuide:
             self.panel.announce(job.result if not job.ok else "Setup changed. Check the stage before continuing.")
             return
         if job.probe:
-            self.waiting = job.probe, self.position(), monotonic()+120
-            self.panel.announce(f"+{job.probe} complete. Which side showed NEW material? Left, right, up or down?")
+            if not self.moves or getattr(job, "chat_generation", None) != self.panel.chat_generation:
+                return
+            self.draft_binding = self.position()
+            self.until = monotonic()+120
+            self.waiting = job.probe, self.draft_binding, self.until
+            count = sum(n for _, n in job.executed)
+            self.panel.announce(f"Controller acknowledged +{job.probe} {count} steps. Which side showed NEW material? Left, right, up or down?")
             self.panel.suggest("Left", "Right", "Up", "Down")
         else:
             self.anchor = (self.location(), job.search.corner)

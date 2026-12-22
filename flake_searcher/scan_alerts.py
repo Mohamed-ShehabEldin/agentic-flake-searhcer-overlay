@@ -129,7 +129,7 @@ class ScanAlerts:
             return
         voice = self.panel.voice
         # Give dictation, stop recognition and the current utterance priority.
-        if voice.listener or self.panel.dictating:
+        if voice.listener or voice.player or self.panel.dictating:
             return
         engine = voice.engine
         if engine and engine.state() not in (engine.Ready, engine.BackendError):

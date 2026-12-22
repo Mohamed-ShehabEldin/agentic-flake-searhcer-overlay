@@ -5,6 +5,10 @@ import cv2
 import numpy as np
 
 
+class UncertainView(ValueError):
+    """An unreliable frame must not authorize another smart-scan move."""
+
+
 @dataclass(frozen=True)
 class ChipPlan:
     rgb: tuple
@@ -53,9 +57,17 @@ class ChipPlan:
         small = cv2.resize(frame, (160, 100), interpolation=cv2.INTER_AREA)
         ref = np.asarray(self.rgb, dtype=np.int16)
         delta = small.astype(np.int16) - ref
+        # A camera can clip to white, or the light level can shift sharply
+        # without changing the substrate's channel differences. Neither
+        # observation supports classifying a large strip as the base.
+        clipped = (small.min(axis=2) >= 250)
+        spread = np.ptp(delta, axis=2)
+        shifted = (spread <= 12) & (np.abs(delta).max(axis=2) > self.tolerance)
+        if clipped.mean() >= .10 or shifted.mean() >= .15:
+            raise UncertainView("Possible glare or exposure change. Check the live view and resample bare chip.")
         # A beige background can have similar brightness but a different colour balance.
         match = ((np.abs(delta).max(axis=2) <= self.tolerance) &
-                 (np.ptp(delta, axis=2) <= self.tolerance) &
+                 (spread <= self.tolerance) &
                  (small.max(axis=2) >= max(self.rgb)*.55))
         return cv2.medianBlur(match.astype(np.uint8), 5)
 

@@ -26,6 +26,7 @@ from .lab_guide import LabGuide
 from .quick_scan import ScanConversation
 from .scan_history import HistoryChat, duration
 from .axis_guide import AxisGuide
+from .operator_session import OperatorSession
 from .scan_alerts import MODES, ScanAlerts, alert_request
 from .scan_memory import VoiceReturns, number_of, normalize, navigation, smart_request, return_target
 
@@ -120,6 +121,8 @@ class AgentTab(ProviderControls, QWidget):
         self.apply = QPushButton()
         self.apply.clicked.connect(self.accept)
         self.apply.setObjectName("agentApply")
+        self.session = OperatorSession(self)
+        self.inspection_epoch = None
         self.axes = AxisGuide(self)
         self.scan_chat = ScanConversation(self)
         self.records = HistoryChat(self)
@@ -147,6 +150,7 @@ class AgentTab(ProviderControls, QWidget):
         alert_menu = menu.addMenu("Flake alerts")
         for mode, label in MODES.items():
             alert_menu.addAction(label, lambda checked=False, m=mode: self.alerts.configure(m))
+        menu.addAction("Voice and dictation…", lambda: self.voice.menu(self))
         menu.addAction("Voice returns for this scan…", self.arm_returns)
         menu.addAction("Show local folders", self.show_folders)
         menu.addAction("Offline model downloads…", self.downloads)
@@ -181,7 +185,7 @@ class AgentTab(ProviderControls, QWidget):
         self.voice.status.connect(self.voice_status)
         self.transport.catalog.connect(self.catalog_ready)
         self.model.currentIndexChanged.connect(self.select_efforts)
-        self.transport.result.connect(self.receive)
+        self.transport.result.connect(self.session.receive)
         self.transport.error.connect(self.failure)
         self.transport.models.connect(self.list_models)
         self.transport.connected.connect(self.signed)
@@ -310,6 +314,7 @@ class AgentTab(ProviderControls, QWidget):
         self.training_summary = None
         self.last_visit = None
         self.guide.reset()
+        self.session.reset()
         self.history.clear()
         self.log.clear()
         self.entry.clear()
@@ -323,7 +328,8 @@ class AgentTab(ProviderControls, QWidget):
                     "Connect with a session API key. This provider receives messages and a short scan summary. "
                     "API usage is billed separately.")
         if provider != OFFLINE:
-            text += " Images require separate approval."
+            text += (" Your model can inspect instrument settings, local counts and action results. "
+                     "Images require separate approval. Motor proposals need a click.")
         self.line("Guide", text)
         if not self.host.autoscan_tab.worker:
             self.suggest("List models", "Check view", "Start scan")
@@ -360,8 +366,7 @@ class AgentTab(ProviderControls, QWidget):
             self.say("Spoken replies on.")
         else:
             self.hands_free.setChecked(False)
-            if self.voice.engine:
-                self.voice.engine.stop()
+            self.voice.silence()
 
     def conversation(self, active):
         if not active:
@@ -401,6 +406,8 @@ class AgentTab(ProviderControls, QWidget):
         if self.transport.job and not (self.host.autoscan_tab.worker or self.travel.active):
             return
         if self.entry.text() or self.host.isMinimized():
+            return
+        if self.voice.player:
             return
         if self.voice.engine and self.voice.engine.state() != self.voice.engine.Ready:
             self.next_listen = monotonic() + 0.6
@@ -494,6 +501,8 @@ class AgentTab(ProviderControls, QWidget):
         self.entry.setPlaceholderText("Waiting…" if value else "Ask or dictate…")
 
     def cancel_followup(self):
+        self.session.invalidate()
+        self.inspection_epoch = None
         self.scan_chat.clear()
         self.axes.cancel()
         if self.pending and self.pending[0] in ("axis_setup", "scan"):
@@ -602,13 +611,18 @@ class AgentTab(ProviderControls, QWidget):
         # Dispatch stop locally before dealing with any in-flight request.
         if self.travel.active:
             self.travel.stop()
+        elif self.host.autoscan_tab.worker:
+            self.host.autoscan_tab.stop_scan()
+        if self.transport.job and not self.training_answer:
+            self.transport.cancel()
+            self.busy(False)
+        if self.travel.active:
             self.dismiss()
             self.line("App", "Stop requested. An in-flight motor command can still finish.")
             return
         if not self.host.autoscan_tab.worker:
             self.line("App", "Pending check cancelled." if pending_check else "There is no active scan.")
             return
-        self.host.autoscan_tab.stop_scan()
         self.dismiss()
         self.line("App", "Stop requested. An in-flight motor command can still finish.")
         self.refresh()
@@ -660,7 +674,7 @@ class AgentTab(ProviderControls, QWidget):
             self.stop_scan()
             self.cancel()
             return
-        if self.handle_alert(text):
+        if not self.model_ready() and self.handle_alert(text):
             self.entry.clear()
             return
         if self.transport.job:
@@ -694,6 +708,7 @@ class AgentTab(ProviderControls, QWidget):
             return
         if self.approve_in_chat(text):
             return
+        previous = self.pending[0] if self.pending and self.pending[2] > monotonic() else None
         self.dismiss()
         self.request_key = state_key(self.host)
         data = snapshot(self.host)
@@ -714,11 +729,29 @@ class AgentTab(ProviderControls, QWidget):
                 self.history.append({"user": question})
                 self.ask()
             return
-        if self.axes.handle(text) or self.records.handle(text):
-            return
+        # The connected model owns free-form dialogue. Only exact UI choices,
+        # observations, safety controls and explicit local commands bypass it.
         shortcut = self.lab.alias(text)
         if shortcut:
             self.say(shortcut.text)
+            return
+        if self.model_ready():
+            phrase = normalize(text)
+            if self.axes.waiting and phrase in ("left", "right", "up", "down", "cancel", "no movement"):
+                self.history.append({"user": text})
+                self.axes.handle(text)
+                return
+            if self.axes.current_moves() and phrase in ("stage settings", "compare views"):
+                self.history.append({"user": text})
+                self.axes.handle(text)
+                return
+            if phrase in ("list models", "show models"):
+                self.receive(self.lab.models("list models"), private=True)
+                return
+            self.awaiting_direction = None
+            self.session.start(text, previous)
+            return
+        if self.axes.handle(text) or self.records.handle(text):
             return
         phrase = normalize(text)
         if phrase in ("check view", "check the view", "check this view", "test this view"):
@@ -827,6 +860,7 @@ class AgentTab(ProviderControls, QWidget):
             anchor = self.axes.corner()
             if anchor:
                 data["verified_corner" if " " in anchor else "verified_edge"] = anchor
+        self.session.context(data)
         query = prompt(self.history, data)
         self.busy(True)
         if self.provider.currentIndex() == CHATGPT and self.transport.signed_in:
@@ -840,7 +874,7 @@ class AgentTab(ProviderControls, QWidget):
         else:
             self.failure("Sign in or choose a local model first.")
 
-    def receive(self, reply, private=False, manual=False):
+    def receive(self, reply, private=False, manual=False, provider=False):
         self.busy(False)
         if self.training_answer:
             done, self.training_answer = self.training_answer, None
@@ -859,10 +893,21 @@ class AgentTab(ProviderControls, QWidget):
         if action == "lookup_scan":
             filters = tuple(v + "x" if k == "objective" else v for k, v in reply.edits)
             self.records.lookup(filters, index=max(0, reply.number-1))
+            if provider:
+                i = self.records.index
+                if i < len(self.records.matches):
+                    record = self.records.matches[i]
+                    self.session.record("past_scan_selected", index=i+1, filters=filters,
+                                        duration_s=round(record.seconds), fields=record.fields,
+                                        candidate_regions=record.regions)
+                else:
+                    self.session.record("no_matching_scan", filters=filters)
             return
-        if action in ("calibrate_axes", "retest_axes", "scan_direction") or action.startswith(("corner_", "edge_")):
+        if action in ("move_stage", "calibrate_axes", "retest_axes", "scan_direction") or action.startswith(("corner_", "edge_")):
             if self.request_key != state_key(self.host):
                 self.say("Setup changed. Ask again.")
+            elif action in ("move_stage", "calibrate_axes", "retest_axes"):
+                self.axes.prepare(action, reply.edits)
             elif action == "scan_direction":
                 self.say(self.axes.direction())
             else:
@@ -926,6 +971,9 @@ class AgentTab(ProviderControls, QWidget):
         if action in ("new_hits", "row_status", "previous_row", "status"):
             self.report_scan(action)
             return
+        if self.axes.current_moves() and action in (*CHECK_JOGS, "ask_direction"):
+            self.say("Do you want a motor-only move or a flake check? A motor test needs no detector.")
+            return
         needs_detector = action in CHECK_JOGS or action == "inspect"
         if needs_detector and not scan.worker and self.host.A_Eye_Tab.pipeline._model is None:
             text, action = "Choose a flake detector first. You can also ask me to list models.", "load"
@@ -966,7 +1014,8 @@ class AgentTab(ProviderControls, QWidget):
         if self.hands_free.isChecked() and self.voice.listener and not self.dictating:
             self.voice.stop()
             self.reset_mic()
-        self.say(text, "Guide" if self.provider.currentIndex() == OFFLINE else "Assistant")
+        source = "Guide" if self.provider.currentIndex() == OFFLINE else "App"
+        self.say(text, "Assistant" if provider and text == reply.text else source)
         if action not in LABELS:
             if action == "ask_direction":
                 self.suggest("Left", "Right", "Up", "Down")
@@ -1002,10 +1051,13 @@ class AgentTab(ProviderControls, QWidget):
             if spoken:
                 self.say("Return expired. Ask again.")
             return
+        epoch = self.session.approved(proposal)
         if proposal[0] == "axis_setup":
             if not spoken:
-                self.axes.accept(proposal[1])
+                self.axes.accept(proposal[1], epoch)
             return
+        if proposal[0] == "inspect":
+            self.inspection_epoch = epoch
         if proposal[0] == "scan" and self.scan_chat.draft:
             if not spoken:
                 self.scan_chat.accept(proposal[1])
@@ -1033,6 +1085,12 @@ class AgentTab(ProviderControls, QWidget):
             self.reset_mic()
         if result:
             self.say(result)
+        if epoch is not None and proposal[0] in ("connect", "load", "second", "focus", "slower", *STARTERS):
+            data = snapshot(self.host)
+            self.session.completed(epoch, "control_result", action=proposal[0],
+                                   stage=data["stage"], detectors=data["models"],
+                                   speeds=data.get("fast_and_slow_rev_s"),
+                                   result=result if proposal[0] in ("connect", "focus", "slower") else None)
         if proposal[0] in STARTERS or proposal[0] in ("load", "second", "local_pick"):
             pipeline = self.host.A_Eye_Tab.pipeline
             path = pipeline.second_path if proposal[0] == "second" else pipeline.active_path
@@ -1184,6 +1242,8 @@ class AgentTab(ProviderControls, QWidget):
             message += " Green is A, magenta is B, yellow is both."
         self.announce(message)
         self.log.picture(image, "Local detector")
+        epoch, self.inspection_epoch = self.inspection_epoch, None
+        self.session.completed(epoch, "detector_result", **summary)
         if not self.pending and not self.transport.job:
             self.suggest("Check again", "Missed flake", "Review plan" if self.scan_chat.draft else "Start scan")
 
@@ -1269,6 +1329,9 @@ class AgentTab(ProviderControls, QWidget):
         self.timer.stop()
         self.hands_free.setChecked(False)
         self.voice.stop()
+        if self.voice.setup:
+            self.voice.setup.kill()
+            self.voice.setup.waitForFinished(1000)
         self.api_key = ""
         self.transport.close()
         self.last_check = None

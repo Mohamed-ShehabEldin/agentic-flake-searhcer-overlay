@@ -352,5 +352,7 @@ class Supervisor(QObject):
             self.panel.schedule_check(job, self.capture_area)
         else:
             self.panel.announce(job.result)
+        if hasattr(job, "reviewed_move"):
+            self.panel.axes.measured(job, self.capture_area)
         self.panel.refresh()
         job.deleteLater()

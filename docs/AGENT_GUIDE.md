@@ -38,13 +38,17 @@ local unless you separately share an image or type a path into a message.
 
 ## Ask the selected model
 
-Speak or type naturally. Common actions like Stop and scan status run locally.
-Use **“Ask AI”** to send a question directly to the selected chat model when a
-local shortcut keeps answering instead. Try **“Ask AI what I should change
-based on the last trial.”** The model can propose several settings at once.
+When a model is connected, it receives free-form speech and text directly.
+The application still handles Stop, explicit local controls and confirmations.
+The model can request up to three additional instrument readings in a turn.
+After a reviewed move or detector check, it can interpret the result in a
+separate read-only response. Each provider call may incur charges or usage.
+Try asking what to change based on the last trial. The model can propose
+several settings at once.
 Check the plan and ask for changes or undo before starting.
 
-The model receives up to 12 recent conversation entries and a snapshot of
+The model receives up to 12 recent conversation entries, up to ten structured
+operation events and a snapshot of
 the app. This can include the loaded detectors, requested target, overlay
 size, sampling settings, stage position and orientation, trial results,
 active travel limits, progress, elapsed time and latest pass counts.
@@ -56,7 +60,7 @@ what might explain the dark strip?”** Click **Preview image for AI** and
 check the exact capture. Only approval attaches that frame. The picture
 appears in chat and the reply can only give advice. Later questions use
 text and current readings. Share a new image to discuss a new view.
-For local detection without sharing, say **“Check view.”**
+For local detection without a model call, use **Actions → Find and focus → Check view locally**.
 
 Select **ChatGPT**, click **Sign in** and wait for the browser
 to open. If Codex is missing on a new Windows x64 or Apple Silicon computer,
@@ -133,8 +137,14 @@ Practise first with the stage disconnected. Check clearance in both
 directions and keep the hardware disconnect accessible. A motor command
 already in progress may finish after Stop.
 
-1. Connect the XY stage. Say **“Check motor directions”**. Approve one
-   raw +X movement of 5 steps at 0.05 rev/s. Watch where new material
+1. Connect the XY stage. Check the distances in **Stage** first. Say
+   **“Check motor directions”** or specify a small distance with a connected
+   assistant. Review the actual signed step count before approving each motor.
+   **Stage settings** reads the current distances and speeds. The supervised
+   limit is 1,000 steps and 0.1 rev/s. A limit cannot establish safe clearance.
+   **Compare views** estimates a local image shift with no flake detector.
+   A motion acknowledgement records controller steps. Verify the physical
+   result yourself. Approve +X first. Watch where new material
    enters. If a fixed speck moves left, **right** is the side to report.
    Say it or tap the button. Repeat for +Y. The two tests leave the
    stage at its new position. If the movement is unclear, say “cancel”.
@@ -253,8 +263,8 @@ scanning continues. **Stop** alone requests a motion stop. Keep the scan
 supervised and the microscope view clear. Keep the physical disconnect
 accessible. Speech and visual detection can miss events.
 
-All provider choices share these local commands. A connected assistant can
-propose the same actions for other wording. Review proposals on screen.
+The Actions menu operates locally. A connected assistant can
+propose the same actions by chat. Review proposals on screen.
 Alert images stay local and generating alerts needs no provider request.
 
 ## Return to a detection
@@ -280,6 +290,21 @@ Say the exact phrase on its own while listening. Use “list stop phrases” or
 the default stop commands. During a scan, the hands-free listener can still
 receive a stop while a provider is busy. Recognition, microphone and speaking
 delays make voice unsuitable as a physical emergency stop.
+
+## Voice and dictation
+
+Choose **Agent → Actions → Voice and dictation** to try two English voices.
+The first selection downloads about 550 MB of optional runtime and model files.
+The app checks the Kokoro and Whisper model archives and runs a local audio test.
+It uses a separate folder under `~/Agentic Flake Searcher/tools/speech`.
+You can return to system speech from the same menu. Reopening with the
+download installed selects Voice 1.
+
+The mic fills a draft. The waveform sends recognized text and listens again
+when the reply ends. Speech runs in turns. It cannot listen while speaking.
+English recognition can mishear scientific names, negations and numbers.
+Review the exact action on screen. Use Stop or Esc directly if something
+looks wrong. Keep a physical disconnect within reach.
 
 ## Work offline
 

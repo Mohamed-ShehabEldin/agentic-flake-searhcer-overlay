@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, main]
   pull_request:
   release:
     types: [published]
@@ -142,6 +142,24 @@ jobs:
           assert mask.any() and not mask.all()
           print("CPU segmentation passed")
           '@ | & $env:APP_PYTHON -I -
+      - name: Check local speech and transcription without microphone or playback
+        if: matrix.build == 'preview'
+        run: |
+          Set-Location $env:APP_ROOT
+          & $env:APP_PYTHON -I flake_searcher/neural_voice.py install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          @'
+          import sys
+          from flake_searcher import neural_voice as n
+          assert n.ready()
+          sys.path.insert(0, str(n.ROOT / "lib"))
+          for speaker in (0, 3):
+              audio = n.synthesize("Check the stage settings. Please test one thousand steps on the other motor.", speaker)
+              result = n.transcribe(audio.samples, audio.sample_rate).lower()
+              print(result)
+              assert "motor" in result and ("1000" in result.replace(",", "") or "thousand" in result)
+          '@ | & $env:APP_PYTHON -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Exercise the full preview test suite
         if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
         env:
