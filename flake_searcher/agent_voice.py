@@ -1,5 +1,6 @@
 """Platform speech and an optional local neural voice and dictation worker."""
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +23,19 @@ try {
   if ($heard -and $heard.Confidence -ge 0.55) { [Console]::Write($heard.Text) }
 } finally { $r.Dispose() }
 """
+
+
+def spoken_text(text):
+    """Keep signs audible even on speech engines that discard punctuation."""
+    text = re.sub(r"(?<!\w)([+−-])([XYZ])\b",
+                  lambda m: ("positive " if m[1] == "+" else "negative ") + m[2], text)
+    text = re.sub(r"(?<!\w)([+−-])(?=\d)",
+                  lambda m: "plus " if m[1] == "+" else "minus ", text)
+    text = re.sub(r"\brev/s\b", "revolutions per second", text)
+    if len(text) > 700:
+        end = max((m.end() for m in re.finditer(r"[.!?](?=\s)", text[:650])), default=0)
+        return (text[:end] + " Read the full reply in chat.").strip()
+    return text
 
 
 class Voice(QObject):
@@ -106,6 +120,7 @@ class Voice(QObject):
                 player.deleteLater()
 
     def speak(self, text):
+        text = spoken_text(text)
         if self.speaker is not None:
             self.silence()
             self.player = job = QProcess(self)
@@ -119,7 +134,7 @@ class Voice(QObject):
             job.finished.connect(lambda code, _: finished(code))
             job.errorOccurred.connect(lambda _: finished(-1))
             job.start(sys.executable, ["-I", str(neural_voice.__file__), "speak", str(self.speaker)])
-            job.write(text[:700].encode("utf-8"))
+            job.write(text.encode("utf-8"))
             job.closeWriteChannel()
             return True
         try:
@@ -129,7 +144,7 @@ class Voice(QObject):
                     return False
                 self.engine = QTextToSpeech(self)
             self.engine.stop()
-            self.engine.say(text[:700])
+            self.engine.say(text)
             return True
         except (ImportError, RuntimeError):
             return False

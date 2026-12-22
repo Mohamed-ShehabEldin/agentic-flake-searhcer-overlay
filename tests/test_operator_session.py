@@ -24,6 +24,17 @@ def wire(action, **args):
                            edits=[dict(field=k, value=str(v)) for k, v in args.items()])).encode()
 
 
+class SpeechTests(unittest.TestCase):
+    def test_signs_and_speed_survive_speech_punctuation(self):
+        from flake_searcher.agent_voice import spoken_text
+        self.assertEqual(spoken_text("Move -X at 0.04 rev/s. +Y, −Z, -37, −15, +1,000."),
+                         "Move negative X at 0.04 revolutions per second. "
+                         "positive Y, negative Z, minus 37, minus 15, plus 1,000.")
+        self.assertEqual(spoken_text("2-4 steps with a 5× detector"), "2-4 steps with a 5× detector")
+        self.assertEqual(spoken_text("Ready. " + "a"*620 + " -37.5 " + "b"*80),
+                         "Ready. Read the full reply in chat.")
+
+
 class OperatorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

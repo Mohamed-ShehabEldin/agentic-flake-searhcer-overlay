@@ -151,6 +151,7 @@ jobs:
           @'
           import sys
           from flake_searcher import neural_voice as n
+          from flake_searcher.agent_voice import spoken_text
           assert n.ready()
           sys.path.insert(0, str(n.ROOT / "lib"))
           import contextlib
@@ -161,10 +162,10 @@ jobs:
               def stream(**kwargs):
                   assert kwargs["samplerate"] == 24000
                   return contextlib.nullcontext(SimpleNamespace(write=chunks.append))
-              n.play("Check the stage settings. Please test one thousand steps on the other motor.", speaker, stream)
+              n.play(spoken_text("Test the motor. Move -X by one thousand steps at 0.04 rev/s."), speaker, stream)
               result = n.transcribe(np.concatenate(chunks), 24000).lower()
               print(result)
-              assert "motor" in result and ("1000" in result.replace(",", "") or "thousand" in result)
+              assert "negative" in result and "motor" in result and ("1000" in result.replace(",", "") or "thousand" in result)
           '@ | & $env:APP_PYTHON -
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Exercise the full preview test suite
