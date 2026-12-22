@@ -41,7 +41,10 @@ TOOLS = [
     tool("move_stage", "Propose or revise a single jog. Speed in revolutions per second.",
          dict(**COMMON, direction=choice("+X", "-X", "+Y", "-Y", "left", "right", "up", "down"),
               detect=choice("yes", "no")), ("direction",)),
-    tool("calibrate_axes", "Propose or revise axis tests. Supply observation only after an actual test. Omit motor after second observation.",
+    tool("calibrate_axes", "Propose or revise both axis tests. Shared steps and speed set BOTH motors. "
+         "Edit an individual value with x_steps, y_steps, x_speed or y_speed. "
+         "Optional motor checks which test is next. It does not select the axis to edit. "
+         "Supply observation only after a test. Omit motor after second observation.",
          dict(**COMMON, motor=choice("X", "Y"), observation=choice("left","right","up","down","retry"),
               x_steps=COUNT, y_steps=COUNT, x_speed=SPEED, y_speed=SPEED)),
     tool("edit_scan", "Propose a scan or update changed fields. Defaults to smart zigzag ending on base. Objective is magnification.",

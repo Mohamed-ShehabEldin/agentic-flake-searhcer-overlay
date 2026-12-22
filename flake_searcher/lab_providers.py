@@ -205,7 +205,9 @@ class ProviderThread(QObject):
             elif isinstance(text, str) and text.strip():
                 if self.image_turn:
                     # Never retransmit a previously approved image on a later question.
-                    self.messages[self.committed] = dict(role="user", content="[Reviewed frame removed]")
+                    question = self.operator.question if self.operator else ""
+                    self.messages[self.committed] = dict(
+                        role="user", content=(question + "\n[Reviewed frame removed]").strip())
                 if self.identity[0] == "ollama":
                     # Keep tool results together, without replaying stale settings or reasoning.
                     if self.operator and not self.image_turn:

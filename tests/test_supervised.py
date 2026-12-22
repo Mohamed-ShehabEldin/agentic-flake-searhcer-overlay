@@ -177,9 +177,19 @@ class SupervisedTests(unittest.TestCase):
         self.p.history.append(dict(user="What is in this image?"))
         self.p.ask(b"abc")
         self.assertIn("YWJj", json.dumps(self.lab.messages))
+        state = json.loads(self.lab.messages[-1]["content"][1]["text"])["instrument"]
+        self.assertTrue(state["image_attached"] and state["advice_only"])
+        self.assertNotIn("motion_limits", state)
+        self.assertNotIn("stage_jog_settings", state)
+        self.claude("stage")
+        self.assertIn("stage_jog_settings", self.lab.messages[-1]["content"][0]["content"])
         self.claude("move_stage",direction="-X",steps=50)
         self.finish("visual answer")
         self.assertIsNone(self.p.pending)
+        self.assertNotIn("YWJj", json.dumps(self.lab.messages))
+        self.assertIn("What is in this image?", self.lab.messages[0]["content"])
+        self.t.send("What details were missing?")
+        self.assertIn("What is in this image?", self.lab.messages[0]["content"])
         self.assertNotIn("YWJj", json.dumps(self.lab.messages))
 
     def test_each_native_provider_uses_the_same_tools(self):

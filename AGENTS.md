@@ -198,3 +198,40 @@ reviewed labels before changing thresholds. Experimental needs include tilt
 tracking on irregular chips, a locally trained crop classifier with matched
 optics, and richer user-approved visual reasoning. Keep them separate from
 features already validated.
+
+## Let an existing agent run the experiment
+
+Start with the [external agent simulator](docs/EXTERNAL_AGENT.md). The host agent
+owns its planning and history. Expose measurements and validated previews through
+`instrument_tools.py`. Keep provider-specific chat logic out of the MCP transport.
+Test the actual app link separately from the simulator. Verify tool results against
+Qt state and reject unapproved motion. Keep raw images and credentials out of Git.
+Treat differences between direct and embedded trials as integration issues to
+investigate. Check model identity, context, prompt, tool visibility, permissions,
+history and timing before changing behavior. Never infer parity from unit tests.
+
+## Repeat the same conversation inside and outside the app
+
+Run `python tools/compare_agent.py ../new-trial` from a source checkout with the test
+dependencies. Choose a new directory outside the repository. Export is offline. The
+fixture renders a real Stage panel with simulated hardware and saves a PNG, questions
+and a separate rubric. Keep the rubric away from the model.
+
+- Start fresh in the provider's own app. Match the exact model and effort. Attach
+  the PNG with the first question. Ask the follow-ups in order. Log what the model
+  saw, said and requested. Record guesses and missing evidence as well as successes.
+- For an installed local model, add `--ollama qwen3.5:9b-q4_K_M --turns 7` to the
+  export command. It compares the first question through the local API and the
+  supervised app, then continues in the simulated app. The optional `--direct` flag
+  disables thinking on both sides when supported. Keep those results separate.
+  No cloud models, serial ports, microphone, real images or movement approvals are
+  needed. The spoken turn replays a transcript at the speech handler. Evaluate the
+  recognizer separately with the same synthetic audio in each route.
+- Inspect `answers.jsonl`. The preview score checks the pending action, signed
+  distances, per-axis speeds and detector flags. A correct preview alone says
+  nothing about the quality of an explanation. Review it against the rubric.
+  Compare image interpretation, follow-up continuity, tool arguments, actual
+  state and response time separately. Repeat trials before drawing conclusions.
+- Add new scientific questions and vary settings. If direct answers are clearer,
+  inspect what context or tools the app added, omitted or replayed. Avoid fixes
+  that recognize a particular sentence. Keep raw conversations out of Git.

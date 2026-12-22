@@ -171,6 +171,8 @@ class AgentTab(ProviderControls, QWidget):
         self.investigate.setCheckable(True)
         self.investigate.triggered.connect(self.switch_investigation)
         self.notebook = menu.addAction("Session notes and reports…", self.show_notes)
+        from .instrument_link import InstrumentLink
+        self.instrument_link = InstrumentLink(self, menu.addAction("Link external agent…"))
         menu.addSeparator()
         alert_menu = menu.addMenu("Flake alerts")
         for mode, label in MODES.items():
@@ -339,6 +341,7 @@ class AgentTab(ProviderControls, QWidget):
         notebook(self)
 
     def clear_chat(self):
+        self.instrument_link.close()
         self.cancel()
         self.alerts.reset()
         self.notes = ""
@@ -693,6 +696,7 @@ class AgentTab(ProviderControls, QWidget):
             self.travel.stop()
         elif self.host.autoscan_tab.worker:
             self.host.autoscan_tab.stop_scan()
+        self.instrument_link.close()
         if self.codex_lab.request or self.other_lab.request:
             self.cancel()
         if self.transport.job and not self.training_answer:
@@ -1513,6 +1517,7 @@ class AgentTab(ProviderControls, QWidget):
             self.log.folder(path, name)
 
     def shutdown(self):
+        self.instrument_link.close()
         self.codex_lab.reset()
         self.other_lab.reset()
         self.alerts.reset()

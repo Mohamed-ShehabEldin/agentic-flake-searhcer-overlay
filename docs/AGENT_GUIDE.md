@@ -5,6 +5,9 @@ Agent opens first in beginner mode. Choose **List models**, **Check view** or
 have been checked. Choose **Check axes** before the first movement. Once you
 find a corner, the travel preview rejects a pitch that points out of the chip.
 
+To keep your conversation inside a separate agent application, see
+[Link an external agent](EXTERNAL_AGENT.md). It includes a simulator.
+
 ## Try the supervised agent on this test branch
 
 In **Agent**, connect a provider and select the model, then choose **Actions → Supervised agent**.

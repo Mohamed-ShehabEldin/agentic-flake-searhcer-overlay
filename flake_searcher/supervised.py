@@ -96,6 +96,13 @@ class SupervisedTurn:
             state.pop("smart_scan_checks", None)
         if not state.get("models"):
             state.pop("detector_settings", None)
+        if data.get("image_attached"):
+            # An image can show a different device, an earlier run or a simulation.
+            # Keep current app values out of visual evidence. Readings remain available.
+            state = dict(image_attached=True, task=(
+                "Review the attached image without proposing operations. Describe what is visible. "
+                "If you need live app readings, request them separately and identify their source. "
+                "Do not treat live readings or prior context as part of the image."))
         state["advice_only"] = self.readonly
         if notes:
             state["operator_notes"] = notes
