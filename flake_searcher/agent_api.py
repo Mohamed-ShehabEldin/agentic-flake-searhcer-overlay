@@ -129,6 +129,9 @@ def read_reply(provider, data):
 
 def handle(job):
     provider, key = job["provider"], job["key"]
+    if job.get("investigation"):
+        path = {"openai": "/v1/responses", "claude": "/v1/messages", "deepseek": "/chat/completions"}[provider]
+        return {"investigation": request_json(provider, key, path, job["investigation"])}
     if not job.get("text"):
         return {"catalog": list_models(provider, key)}
     path, body = chat_request(provider, job["model"], job["effort"], job["text"], job["image"], job["schema"])

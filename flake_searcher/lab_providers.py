@@ -1,0 +1,154 @@
+"""Native multi-turn tool calls for the app's other selectable chat providers."""
+import json
+from PyQt5.QtCore import QObject, pyqtSignal
+
+from .agent_transport import Transport
+from .lab_thread import INSTRUCTIONS, READINGS, measure, specifications
+
+
+def payload(provider, model, effort, messages):
+    tools = [dict(name=t["name"], description=t["description"], parameters=t["inputSchema"])
+             for t in specifications()]
+    if provider == "openai":
+        body = dict(model=model, instructions=INSTRUCTIONS, store=False, input=messages,
+                    include=["reasoning.encrypted_content"],
+                    tools=[dict(type="function", **t) for t in tools])
+        if effort:
+            body["reasoning"] = dict(effort=effort)
+    elif provider == "claude":
+        body = dict(model=model, system=INSTRUCTIONS, max_tokens=4096, messages=messages,
+                    tools=[dict(name=t["name"], description=t["description"],
+                                input_schema=t["parameters"]) for t in tools])
+        if effort:
+            body["output_config"] = dict(effort=effort)
+    else:
+        body = dict(model=model, messages=[dict(role="system", content=INSTRUCTIONS), *messages],
+                    tools=[dict(type="function", function=t) for t in tools])
+        if provider == "ollama":
+            body.update(stream=False, options=dict(num_ctx=16384, num_predict=4096))
+            if effort:
+                body["think"] = True if effort == "on" else effort
+        elif provider == "deepseek":
+            if effort == "none":
+                body["thinking"] = dict(type="disabled")
+            elif effort:
+                body["reasoning_effort"] = effort
+        else:
+            raise ValueError()
+    return body
+
+
+def advance(provider, data, messages, read):
+    """Keep tool call IDs and native assistant messages together, with no text-to-action parsing."""
+    if provider == "claude":
+        if data["stop_reason"] not in ("tool_use", "end_turn", "stop_sequence"):
+            raise ValueError()
+        blocks = data["content"]
+        messages.append(dict(role="assistant", content=blocks))
+        results = [dict(type="tool_result", tool_use_id=b["id"], content=read(b["name"], b["input"]))
+                   for b in blocks if b["type"] == "tool_use"]
+        if results:
+            messages.append(dict(role="user", content=results))
+            return None
+        return "\n".join(b["text"] for b in blocks if b["type"] == "text")
+    if provider == "openai":
+        if data["status"] != "completed":
+            raise ValueError()
+        blocks = data["output"]
+        messages.extend(blocks)
+        results = [dict(type="function_call_output", call_id=b["call_id"],
+                        output=read(b["name"], json.loads(b["arguments"])))
+                   for b in blocks if b["type"] == "function_call"]
+        if results:
+            messages.extend(results)
+            return None
+        return "\n".join(c["text"] for b in blocks if b["type"] == "message"
+                         for c in b["content"] if c["type"] == "output_text")
+    local = provider == "ollama"
+    choice = data if local else data["choices"][0]
+    if choice.get("done_reason" if local else "finish_reason") == "length":
+        raise ValueError()
+    message = choice["message"]
+    if message["role"] != "assistant":
+        raise ValueError()
+    messages.append(message)
+    if not message.get("tool_calls"):
+        return message["content"]
+    for call in message["tool_calls"]:
+        fn = call["function"]
+        args = fn["arguments"]
+        result = read(fn["name"], json.loads(args) if isinstance(args, str) else args)
+        link = dict(tool_name=fn["name"]) if local else dict(tool_call_id=call["id"])
+        messages.append(dict(role="tool", content=result, **link))
+    return None
+
+
+class ProviderThread(QObject):
+    answer = pyqtSignal(str)
+    error = pyqtSignal(str)
+    measured = pyqtSignal(str)
+
+    def __init__(self, window, parent):
+        super().__init__(parent)
+        self.window = window
+        self.transport = Transport(self)
+        self.transport.tool_reply.connect(self.receive)
+        self.transport.error.connect(self.fail)
+        self.reset()
+
+    def reset(self):
+        self.transport.cancel()
+        self.messages = []
+        self.key = self.identity = self.request = None
+
+    def fail(self, message):
+        self.reset()
+        self.error.emit(message + " The next message starts a new investigation.")
+
+    def ask(self, provider, model, key, effort, text):
+        if self.request:
+            return
+        if self.identity != (provider, model):
+            self.reset()
+        self.identity = provider, model
+        self.key = key
+        self.request = True
+        self.effort = effort
+        self.rounds = self.readings = 0
+        self.messages.append(dict(role="user", content=text))
+        self.send()
+
+    def send(self):
+        provider, model = self.identity
+        self.rounds += 1
+        if self.rounds > 8 or len(json.dumps(self.messages)) > 180000:
+            self.fail("Investigation limit reached.")
+            return
+        body = payload(provider, model, self.effort, self.messages)
+        if provider == "ollama":
+            self.transport.ollama(investigation=body)
+        else:
+            self.transport.cloud(provider, self.key, investigation=body)
+
+    def read(self, name, args):
+        self.readings += 1
+        if self.readings > 24 or name not in READINGS or args != {}:
+            raise ValueError()
+        out = json.dumps(measure(self.window, name), allow_nan=False)
+        self.measured.emit(name)
+        return out
+
+    def receive(self, data):
+        if not self.request:
+            return
+        try:
+            text = advance(self.identity[0], data, self.messages, self.read)
+            if text is None:
+                self.send()
+            elif isinstance(text, str) and text.strip():
+                self.request = self.key = None
+                self.answer.emit(text.strip())
+            else:
+                raise ValueError()
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError, RuntimeError, RecursionError):
+            self.fail("Could not complete the tool exchange with this model.")

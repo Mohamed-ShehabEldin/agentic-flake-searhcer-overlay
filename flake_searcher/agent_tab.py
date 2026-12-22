@@ -152,6 +152,19 @@ class AgentTab(ProviderControls, QWidget):
         self.row(self.entry, self.talk, self.hands_free, self.send_btn)
         self.quick = QPushButton("Actions")
         menu = QMenu(self.quick)
+        from .lab_thread import LabThread
+        from .lab_providers import ProviderThread
+        self.codex_lab = LabThread(host, self)
+        self.other_lab = ProviderThread(host, self)
+        for lab in (self.codex_lab, self.other_lab):
+            lab.measured.connect(lambda name: self.line("Reading", name.capitalize()))
+            lab.answer.connect(self.investigation_answer)
+            lab.error.connect(lambda message: self.investigation_answer(message, "App"))
+        self.investigate = menu.addAction("Investigate · read only")
+        self.investigate.setToolTip("Starts a new text conversation and clears current proposals")
+        self.investigate.setCheckable(True)
+        self.investigate.triggered.connect(self.clear_chat)
+        menu.addSeparator()
         alert_menu = menu.addMenu("Flake alerts")
         for mode, label in MODES.items():
             alert_menu.addAction(label, lambda checked=False, m=mode: self.alerts.configure(m))
@@ -324,6 +337,21 @@ class AgentTab(ProviderControls, QWidget):
         self.log.clear()
         self.entry.clear()
         provider = self.provider.currentIndex()
+        active = self.investigate.isChecked()
+        self.investigate.setVisible(provider != OFFLINE)
+        self.investigate.setText("End investigation" if active else "Investigate · read only")
+        self.quick.setText("Investigation · read only" if active else "Actions")
+        for action in self.quick.menu().actions()[1:]:
+            action.setVisible(not active)
+        for button in (self.talk, self.hands_free, self.speak):
+            button.setVisible(not active)
+        if active:
+            self.suggest()
+            self.entry.setPlaceholderText("Ask about the measurements…")
+            self.line("Guide", "Read only. The selected model can request Stage settings, detector settings, "
+                      "trial results and this session’s scan summaries. No photos or file paths are attached. "
+                      "Clear starts a new conversation. Use the menu below to return to controls.")
+            return
         text = ["What are you looking for? Try “Graphene for a gate at 5×”.\n\n"
                 "Start with a known photo in Find, or place the overlay on your microscope and check the view. "
                 "Before moving, ask me to check motor directions.",
@@ -506,7 +534,8 @@ class AgentTab(ProviderControls, QWidget):
             self.reset_mic()
         if not value and self.provider.currentIndex() == CHATGPT:
             self.account.setText("Sign out" if self.transport.signed_in else "Sign in")
-        self.entry.setPlaceholderText("Waiting…" if value else "Ask or dictate…")
+        hint = "Ask about the measurements…" if self.investigate.isChecked() else "Ask or dictate…"
+        self.entry.setPlaceholderText("Waiting…" if value else hint)
 
     def cancel_followup(self):
         self.session.invalidate()
@@ -522,6 +551,8 @@ class AgentTab(ProviderControls, QWidget):
             self.travel.active.check_after = None
 
     def cancel(self):
+        self.codex_lab.reset()
+        self.other_lab.reset()
         self.cancel_followup()
         self.hands_free.setChecked(False)
         self.transport.cancel()
@@ -549,7 +580,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def suggest(self, *options):
         """These shortcuts send ordinary chat text and can never click Apply."""
-        self.options = tuple(options[:4])
+        self.options = () if self.investigate.isChecked() else tuple(options[:4])
         self.options_until = monotonic() + 180
         for index, button in enumerate(self.option_buttons):
             button.setVisible(index < len(self.options))
@@ -622,6 +653,8 @@ class AgentTab(ProviderControls, QWidget):
             self.travel.stop()
         elif self.host.autoscan_tab.worker:
             self.host.autoscan_tab.stop_scan()
+        if self.codex_lab.request or self.other_lab.request:
+            self.cancel()
         if self.transport.job and not self.training_answer:
             self.transport.cancel()
             self.busy(False)
@@ -673,6 +706,41 @@ class AgentTab(ProviderControls, QWidget):
         self.request_key = state_key(self.host)
         self.receive(Reply(LABELS.get(action, "Status"), action), manual=True)
 
+    def investigation_answer(self, text, label=None):
+        self.busy(False)
+        self.line(label or self.model.currentText(), text)
+
+    def investigate_text(self, text):
+        from . import agent_transport
+        from .reasoning import effort_for
+        model = self.model.currentData() or {}
+        name = model.get("id")
+        provider = self.provider.currentIndex()
+        if not name or provider == OFFLINE:
+            self.line("App", "Select a connected model to investigate.")
+            return
+        if provider == OLLAMA and not model.get("tools"):
+            self.line("App", "Select an installed Ollama model with tool support or reload the model list.")
+            return
+        mode = self.effort.currentData()
+        if mode == "review":
+            self.line("App", "Choose Auto or a single reasoning effort for this conversation.")
+            return
+        effort = effort_for(mode, model.get("effort", []), self.host.autoscan_tab.worker is not None)
+        if provider == CHATGPT:
+            program = agent_transport.codex_program()
+            if not program or not self.transport.session:
+                self.line("App", "Reconnect ChatGPT to start an investigation.")
+                return
+            home = Path(self.transport.session.name)
+        self.entry.clear()
+        self.line("You", text)
+        self.busy(True)
+        if provider == CHATGPT:
+            self.codex_lab.ask(program, home, agent_transport.private_environment(home), name, effort, text)
+        else:
+            self.other_lab.ask("ollama" if provider == OLLAMA else API[provider], name, self.api_key, effort, text)
+
     def send(self):
         text = self.entry.text().strip()
         if self.voice.listener:
@@ -682,6 +750,13 @@ class AgentTab(ProviderControls, QWidget):
             self.entry.clear()
             self.stop_scan()
             self.cancel()
+            return
+        if self.codex_lab.request or self.other_lab.request:
+            if self.sender() is self.entry:
+                self.line("App", "Still working. Your next question is saved in the input box.")
+                return
+            self.cancel()
+            self.line("App", "Investigation cancelled. Your next question starts a new conversation.")
             return
         if not self.transport.job and self.provider.currentIndex() != OFFLINE and not self.model_ready():
             self.line("App", "The selected assistant is unavailable. Connect it or select an installed model. Your message is still here.")
@@ -697,6 +772,9 @@ class AgentTab(ProviderControls, QWidget):
             self.line("App", "Cancelled.")
             return
         if not text:
+            return
+        if self.investigate.isChecked():
+            self.investigate_text(text)
             return
         self.entry.clear()
         self.line("You", text)
@@ -1280,7 +1358,8 @@ class AgentTab(ProviderControls, QWidget):
         if self.isVisible() or alerts:
             self.report_scan("status", finished=True, quiet=alerts)
         self.records.reset()
-        self.scan_chat.completed()
+        if not self.investigate.isChecked():
+            self.scan_chat.completed()
 
     def report_scan(self, action, finished=False, quiet=False):
         scan = self.host.autoscan_tab
@@ -1340,6 +1419,8 @@ class AgentTab(ProviderControls, QWidget):
             self.log.folder(path, name)
 
     def shutdown(self):
+        self.codex_lab.reset()
+        self.other_lab.reset()
         self.alerts.reset()
         self.cancel_followup()
         self.capture_context = None

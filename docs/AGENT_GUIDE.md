@@ -5,6 +5,32 @@ Agent opens first in beginner mode. Choose **List models**, **Check view** or
 have been checked. Choose **Check axes** before the first movement. Once you
 find a corner, the travel preview rejects a pitch that points out of the chip.
 
+## Investigate measurements with a selected model (local preview)
+
+1. In **Agent**, connect ChatGPT, Ollama, Claude API, OpenAI API or DeepSeek API.
+   Select a model with tool support. For this mode use Auto, Default or a single effort level.
+2. Choose **Actions → Investigate · read only**. This opens a fresh text conversation
+   in the same panel, clears pending proposals and leaves an active scan running.
+3. Ask a scientific question. For example, “Which completed scan covered more fields
+   per minute? Did it also find more candidate regions per field?” Each **Reading**
+   shows what the selected model requested. Try a follow-up after changing a setting.
+4. **Clear** starts a fresh thread. To return to the usual controls choose
+   **Investigation · read only → End investigation**. Changing provider or model,
+   disconnecting and cancelling also end the thread. Conversation memory stays
+   within the current session and model context limits.
+
+The model can request Stage settings and acknowledged steps, detector settings,
+scan counts and plan, up to 100 recent passes, trial measurements and up to 12
+concluded runs from this session. These readings and your text go to your selected
+provider. A question can use several calls, which may incur costs. The app attaches
+no image files, personal detector names, saved journal files or output paths.
+Use a local Ollama model for local processing. The Offline guide keeps its existing controls.
+
+Investigation replies are displayed as text. There is no computer, hardware or
+camera control in this mode. Stop remains local. Check the measured values and
+the assumptions before acting on any advice. A connected controller can acknowledge
+steps without proving how far the sample moved.
+
 ## Check and move from Agent
 
 Choose a flake detector first, for example by asking “list models”. All of

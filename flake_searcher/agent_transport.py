@@ -45,6 +45,7 @@ def private_environment(folder):
 
 class Transport(QObject):
     result = pyqtSignal(object)
+    tool_reply = pyqtSignal(object)
     error = pyqtSignal(str)
     connected = pyqtSignal(bool)
     models = pyqtSignal(list)
@@ -302,25 +303,26 @@ class Transport(QObject):
         timeout.timeout.connect(job.abort)
         timeout.start(5000)
 
-    def ollama(self, model=None, text=None, image=None, effort="", native=False):
+    def ollama(self, model=None, text=None, image=None, effort="", native=False, investigation=None):
         if self.network is None:
             self.network = QNetworkAccessManager(self)
             self.network.setProxy(QNetworkProxy(QNetworkProxy.NoProxy))
-        endpoint = "chat" if text else "tags"
+        endpoint = "chat" if text or investigation else "tags"
         request = QNetworkRequest(QUrl("http://127.0.0.1:11434/api/" + endpoint))
         request.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.ManualRedirectPolicy)
-        if text:
+        if text or investigation:
             request.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
             from .reasoning import local_request
-            data = local_request(model, text, effort, native)
+            data = investigation or local_request(model, text, effort, native)
             if image:
                 data["messages"][-1]["images"] = [base64.b64encode(image).decode("ascii")]
             job = self.network.post(request, json.dumps(data).encode())
         else:
             job = self.network.get(request)
         self.job = job
-        job.finished.connect(lambda: self._ollama_done(job, "tools" if native else endpoint))
-        self.timer.start(180000 if text else 5000)
+        mode = "investigation" if investigation else "tools" if native else endpoint
+        job.finished.connect(lambda: self._ollama_done(job, mode))
+        self.timer.start(180000 if endpoint == "chat" else 5000)
 
     def _ollama_done(self, job, endpoint):
         if self.job is not job:
@@ -338,6 +340,9 @@ class Transport(QObject):
             if len(raw) > 1000000:
                 raise ValueError()
             text = raw.decode("utf-8")
+            if endpoint == "investigation":
+                self.tool_reply.emit(json.loads(text))
+                return
             if endpoint == "tags":
                 self.models.emit([m["name"] for m in json.loads(text)["models"]
                                   if isinstance(m["name"], str) and not m.get("remote_host")
@@ -359,7 +364,7 @@ class Transport(QObject):
         else:
             self.result.emit(reply)
 
-    def cloud(self, provider, key, model="", effort="", text=None, image=None):
+    def cloud(self, provider, key, model="", effort="", text=None, image=None, investigation=None):
         from .agent_api import HOSTS
         if provider not in HOSTS or self.job:
             return
@@ -368,11 +373,13 @@ class Transport(QObject):
             return
         data = dict(provider=provider, key=key, model=model, effort=effort, text=text,
                     schema=SCHEMA, image=base64.b64encode(image).decode("ascii") if image else None)
+        if investigation:
+            data["investigation"] = investigation
         job = QProcess(self)
         self.job = job
         job.finished.connect(lambda code, state: self._cloud_done(job, code))
         job.errorOccurred.connect(lambda err: self._cloud_done(job, -1))
-        self.timer.start(90000 if text else 25000)
+        self.timer.start(90000 if text or investigation else 25000)
         job.start(sys.executable, ["-I", str(Path(__file__).with_name("agent_api.py"))])
         job.write(json.dumps(data).encode())
         job.closeWriteChannel()
@@ -385,7 +392,9 @@ class Transport(QObject):
         job.deleteLater()
         try:
             result = json.loads(bytes(job.readAllStandardOutput())) if not code else {}
-            if "catalog" in result:
+            if "investigation" in result:
+                self.tool_reply.emit(result["investigation"])
+            elif "catalog" in result:
                 self.catalog.emit(result["catalog"])
             elif isinstance(result.get("text"), str):
                 self._decode(result["text"].encode("utf-8"))

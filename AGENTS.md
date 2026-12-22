@@ -95,6 +95,15 @@ tests of a more general capability. Prefer one state model, structured
 actions, local validation and contextual choices over individual phrase
 exceptions. Keep the original tabs useful for manual work.
 
+- **Read-only investigation preview.** The operator chooses the provider and model.
+  Keep reasoning in the selected model. Expose measurements as tools with units,
+  provenance and missing information. In `lab_thread.py` the pinned Codex App Server
+  maintains one ephemeral isolated thread with dynamic tools. Verify isolation
+  and model identity before sending text. `lab_providers.py` preserves native tool
+  messages for the other providers. Keep threads private to one provider, model
+  and session. Never send generated prose to the control parser. Validate unfamiliar
+  scientific questions, changes of evidence and ambiguous conclusions on simulated
+  instruments before adding capabilities. Do not infer parity from protocol tests.
 - **Preserve the conversation.** In this experimental branch a connected model
   handles free-form turns. `operator_session.py` coordinates read requests,
   state changes, and read-only follow-ups. `motion_draft.py` resolves the

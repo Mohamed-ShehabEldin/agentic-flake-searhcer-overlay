@@ -50,6 +50,9 @@ class ProviderControls:
     """Behaviour shared by the chat panel and its provider-specific controls."""
 
     def switch(self):
+        self.investigate.setChecked(False)
+        self.codex_lab.reset()
+        self.other_lab.reset()
         self.transport.close()
         self.api_key = ""
         self.model.clear()
@@ -69,6 +72,7 @@ class ProviderControls:
             self.account_action()
 
     def account_action(self):
+        self.investigate.setChecked(False)
         provider = self.provider.currentIndex()
         if provider in API:
             self.clear_chat()
