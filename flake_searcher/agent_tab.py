@@ -160,10 +160,16 @@ class AgentTab(ProviderControls, QWidget):
             lab.measured.connect(lambda name: self.line("Reading", name.capitalize()))
             lab.answer.connect(self.investigation_answer)
             lab.error.connect(lambda message: self.investigation_answer(message, "App"))
+        self.operator_mode = menu.addAction("Supervised agent")
+        self.operator_mode.setCheckable(True)
+        self.operator_mode.triggered.connect(self.switch_operator)
+        self.turn = None
+        self.notes = ""
         self.investigate = menu.addAction("Investigate · read only")
         self.investigate.setToolTip("Starts a new text conversation and clears current proposals")
         self.investigate.setCheckable(True)
-        self.investigate.triggered.connect(self.clear_chat)
+        self.investigate.triggered.connect(self.switch_investigation)
+        self.notebook = menu.addAction("Session notes and reports…", self.show_notes)
         menu.addSeparator()
         alert_menu = menu.addMenu("Flake alerts")
         for mode, label in MODES.items():
@@ -250,6 +256,8 @@ class AgentTab(ProviderControls, QWidget):
         self.voice.stop()
         self.reset_mic()
         self.voice.local_only = enabled
+        if enabled:
+            self.voice.route = None
         self.line("App", "On-device recognition required for this session." if enabled else
                   "Speech may use Apple servers when local recognition is unavailable.")
 
@@ -317,9 +325,22 @@ class AgentTab(ProviderControls, QWidget):
         if self.pending and (monotonic() > self.pending[2] or self.pending[1] != state_key(self.host)):
             self.dismiss()
 
+    def switch_operator(self):
+        self.investigate.setChecked(False)
+        self.clear_chat()
+
+    def switch_investigation(self):
+        self.operator_mode.setChecked(False)
+        self.clear_chat()
+
+    def show_notes(self):
+        from .lab_notebook import notebook
+        notebook(self)
+
     def clear_chat(self):
         self.cancel()
         self.alerts.reset()
+        self.notes = ""
         self.scan_chat.previous = None
         self.records.reset()
         self.chat_generation += 1
@@ -340,9 +361,23 @@ class AgentTab(ProviderControls, QWidget):
         active = self.investigate.isChecked()
         self.investigate.setVisible(provider != OFFLINE)
         self.investigate.setText("End investigation" if active else "Investigate · read only")
-        self.quick.setText("Investigation · read only" if active else "Actions")
-        for action in self.quick.menu().actions()[1:]:
-            action.setVisible(not active)
+        operator = self.operator_mode.isChecked()
+        self.quick.setText("Investigation · read only" if active else "Supervised agent" if operator else "Actions")
+        for action in self.quick.menu().actions():
+            if action is not self.investigate:
+                action.setVisible(not active)
+        self.operator_mode.setVisible(not active and provider != OFFLINE)
+        self.operator_mode.setText("End supervised session" if operator else "Supervised agent")
+        self.notebook.setVisible(operator)
+        if operator:
+            for button in (self.talk, self.hands_free, self.speak):
+                button.show()
+            self.line("Guide", "Ask me to investigate, plan or revise. Review the actual settings before "
+                      "approving movement. Images and notes need separate permission. "
+                      "The selected model receives your messages, instrument settings and scan summaries. "
+                      "Clear ends this conversation.")
+            self.suggest("Check axes", "List models", "Start scan")
+            return
         for button in (self.talk, self.hands_free, self.speak):
             button.setVisible(not active)
         if active:
@@ -438,7 +473,7 @@ class AgentTab(ProviderControls, QWidget):
             return
         if not self.hands_free.isChecked() or not self.isVisible() or self.voice.listener:
             return
-        if self.transport.job and not (self.host.autoscan_tab.worker or self.travel.active):
+        if (self.transport.job or self.turn) and not (self.host.autoscan_tab.worker or self.travel.active):
             return
         if self.entry.text() or self.host.isMinimized():
             return
@@ -551,6 +586,7 @@ class AgentTab(ProviderControls, QWidget):
             self.travel.active.check_after = None
 
     def cancel(self):
+        self.turn = None
         self.codex_lab.reset()
         self.other_lab.reset()
         self.cancel_followup()
@@ -707,10 +743,18 @@ class AgentTab(ProviderControls, QWidget):
         self.receive(Reply(LABELS.get(action, "Status"), action), manual=True)
 
     def investigation_answer(self, text, label=None):
+        turn, self.turn = self.turn, None
+        if turn:
+            if label:
+                self.session.invalidate()
+                self.failure(text)
+            else:
+                self.session.receive(turn.finish(text))
+            return
         self.busy(False)
         self.line(label or self.model.currentText(), text)
 
-    def investigate_text(self, text):
+    def investigate_text(self, text, operator=None, image=None):
         from . import agent_transport
         from .reasoning import effort_for
         model = self.model.currentData() or {}
@@ -723,7 +767,7 @@ class AgentTab(ProviderControls, QWidget):
             self.line("App", "Select an installed Ollama model with tool support or reload the model list.")
             return
         mode = self.effort.currentData()
-        if mode == "review":
+        if not operator and mode == "review":
             self.line("App", "Choose Auto or a single reasoning effort for this conversation.")
             return
         effort = effort_for(mode, model.get("effort", []), self.host.autoscan_tab.worker is not None)
@@ -733,13 +777,15 @@ class AgentTab(ProviderControls, QWidget):
                 self.line("App", "Reconnect ChatGPT to start an investigation.")
                 return
             home = Path(self.transport.session.name)
-        self.entry.clear()
-        self.line("You", text)
+        if not operator:
+            self.entry.clear()
+            self.line("You", text)
+        self.turn = operator
         self.busy(True)
         if provider == CHATGPT:
-            self.codex_lab.ask(program, home, agent_transport.private_environment(home), name, effort, text)
+            self.codex_lab.ask(program, home, agent_transport.private_environment(home), name, effort, text, operator, image)
         else:
-            self.other_lab.ask("ollama" if provider == OLLAMA else API[provider], name, self.api_key, effort, text)
+            self.other_lab.ask("ollama" if provider == OLLAMA else API[provider], name, self.api_key, effort, text, operator, image)
 
     def send(self):
         text = self.entry.text().strip()
@@ -803,6 +849,9 @@ class AgentTab(ProviderControls, QWidget):
         self.request_key = state_key(self.host)
         data = snapshot(self.host)
         self.axes.proposal = None
+        if self.operator_mode.isChecked():
+            self.session.start(text, previous)
+            return
         # A direct question bypasses local keyword shortcuts. Stop still has priority.
         direct = re.match(r"^(?:please )?ask (?:the )?ai\b[,: ]*(.*)", text, re.I)
         if direct:
@@ -950,6 +999,19 @@ class AgentTab(ProviderControls, QWidget):
             if anchor:
                 data["verified_corner" if " " in anchor else "verified_edge"] = anchor
         self.session.context(data)
+        if self.operator_mode.isChecked():
+            from .supervised import SupervisedTurn
+            if self.turn:
+                self.line("App", "Wait for the current investigation or use Cancel.")
+                return
+            if self.session.interpret or self.session.refresh or self.session.review:
+                text = data["task"]
+            else:
+                text = next((item["user"] for item in reversed(self.history) if "user" in item), "")
+            op = SupervisedTurn(self, data, bool(image or self.session.interpret or self.session.refresh
+                                                 or self.training_answer))
+            self.investigate_text(op.context(data, text, self.notes), op, image)
+            return
         from .reasoning import effort_for
         mode = self.effort.currentData() or "auto"
         effort = effort_for(mode, (self.model.currentData() or {}).get("effort", []),
@@ -1242,8 +1304,9 @@ class AgentTab(ProviderControls, QWidget):
         if not ok:
             return "Could not encode the image."
         self.log.picture(rgb[:, :, ::-1].copy(), "Shared microscope view")
-        self.history.append({"user": "Use this single approved microscope capture to answer my latest "
-                                     "image question. If unspecified, describe candidates and uncertainty."})
+        if not self.operator_mode.isChecked():
+            self.history.append({"user": "Use this single approved microscope capture to answer my latest "
+                                         "image question. If unspecified, describe candidates and uncertainty."})
         self.ask(image.tobytes())
 
     def recheck(self):

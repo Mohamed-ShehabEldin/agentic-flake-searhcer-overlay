@@ -50,6 +50,8 @@ class ProviderControls:
     """Behaviour shared by the chat panel and its provider-specific controls."""
 
     def switch(self):
+        self.voice.route = None
+        self.operator_mode.setChecked(False)
         self.investigate.setChecked(False)
         self.codex_lab.reset()
         self.other_lab.reset()
@@ -72,6 +74,8 @@ class ProviderControls:
             self.account_action()
 
     def account_action(self):
+        self.voice.route = None
+        self.operator_mode.setChecked(False)
         self.investigate.setChecked(False)
         provider = self.provider.currentIndex()
         if provider in API:
@@ -154,6 +158,9 @@ class ProviderControls:
         self.effort.addItem("Auto", "auto")
         for level in item.get("effort", []):
             self.effort.addItem(level.capitalize(), level)
+        if self.provider.currentIndex() == OLLAMA and "on" in item.get("effort", []):
+            self.effort.addItem("Direct", "off")
+            self.effort.setItemData(self.effort.count()-1, "Use the same model without its thinking pass", Qt.ToolTipRole)
         self.effort.addItem("Review", "review")
         self.effort.addItem("Default", "default")
         self.effort.setVisible(self.model.count() > 0)

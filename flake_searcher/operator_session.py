@@ -204,7 +204,7 @@ class OperatorSession:
         self.record(kind, **result)
         if epoch is not None and epoch != self.epoch:
             return
-        if (epoch is None or not p.model_ready() or p.transport.job or p.pending
+        if (epoch is None or not p.model_ready() or p.transport.job or p.turn or p.pending
                 or not p.isVisible() or p.host.isMinimized() or p.entry.text() or p.training_answer):
             return
         self.reads = {}

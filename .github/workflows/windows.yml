@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, main]
   pull_request:
   release:
     types: [published]

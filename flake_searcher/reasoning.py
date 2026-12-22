@@ -4,6 +4,8 @@ from .agent import SCHEMA
 
 
 def effort_for(mode, available, active):
+    if mode == "off" and "on" in available:
+        return "off"
     if mode == "default":
         return ""
     if mode not in ("auto", "review"):
@@ -56,5 +58,5 @@ def local_request(model, text, effort, native=False):
         payload["tools"] = available_tools(data["current"])
         messages[-1]["content"] = "Current instrument data and task:\n" + state + "\n" + question
     if effort:
-        payload["think"] = True if effort == "on" else effort
+        payload["think"] = {"on": True, "off": False}.get(effort, effort)
     return payload

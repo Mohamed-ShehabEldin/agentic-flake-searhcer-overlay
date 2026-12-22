@@ -1,4 +1,5 @@
 """A session-scoped Codex App Server thread. Its only tools return measurements."""
+import base64
 import json
 from pathlib import Path
 
@@ -80,6 +81,7 @@ class LabThread(QObject):
     def __init__(self, window, parent):
         super().__init__(parent)
         self.window = window
+        self.operator = None
         self.process = None
         self.thread = self.turn = self.request = None
         self.timer = QTimer(self)
@@ -88,6 +90,7 @@ class LabThread(QObject):
 
     def reset(self):
         self.timer.stop()
+        self.operator = None
         job, self.process = self.process, None
         self.request = self.turn = self.thread = None
         if job:
@@ -102,13 +105,17 @@ class LabThread(QObject):
     def _write(self, msg):
         self.process.write(json.dumps(msg, ensure_ascii=False).encode() + b"\n")
 
-    def ask(self, program, home, environment, model, effort, text):
+    def ask(self, program, home, environment, model, effort, text, operator=None, image=None):
         if self.request is not None:
             return
-        if self.process and self.model != model:
+        if self.process and (self.model != model or bool(operator) != bool(self.operator)):
             self.reset()
         self.model = model
+        self.operator = operator
         self.request = dict(input=[dict(type="text", text=text)], effort=effort or None)
+        if image:
+            uri = "data:image/png;base64," + base64.b64encode(image).decode("ascii")
+            self.request["input"].append(dict(type="image", url=uri))
         self.read_count = 0
         self.final = ""
         self.timer.start(180000)
@@ -148,7 +155,9 @@ class LabThread(QObject):
         if method and "id" in msg:
             if (method != "item/tool/call" or not self.turn or params.get("turnId") != self.turn
                     or params.get("threadId") != self.thread or params.get("namespace") is not None
-                    or params.get("tool") not in READINGS or params.get("arguments") != {}):
+                    or not isinstance(params.get("tool"), str) or not isinstance(params.get("arguments"), dict)
+                    or (params["tool"] in READINGS and params["arguments"] != {})
+                    or (params["tool"] not in READINGS and not self.operator)):
                 self._write(dict(id=msg["id"], error=dict(code=-32601, message="Unavailable")))
                 return
             self.read_count += 1
@@ -158,7 +167,9 @@ class LabThread(QObject):
             name = params["tool"]
             success = True
             try:
-                reading = json.dumps(measure(self.window, name), allow_nan=False)
+                data = (measure(self.window, name) if name in READINGS
+                        else self.operator.call(name, params["arguments"]))
+                reading = json.dumps(data, allow_nan=False)
             except (KeyError, AttributeError, ValueError, TypeError, RuntimeError, OSError):
                 success = False
                 reading = '{"unavailable": true}'
@@ -170,11 +181,13 @@ class LabThread(QObject):
                 self.fail("Codex declined the investigation request.")
             elif msg.get("id") == 1:
                 self._write(dict(method="initialized", params={}))
+                from .supervised import RULES
+                tools = specifications() + (self.operator.specs() if self.operator else [])
                 self._write(dict(id=2, method="thread/start", params=dict(
                     model=self.model, ephemeral=True, isolatedDynamicTools=True,
-                    allowProviderModelFallback=False, dynamicTools=specifications(),
+                    allowProviderModelFallback=False, dynamicTools=tools,
                     baseInstructions="You are a helpful AI assistant working with a scientist.",
-                    developerInstructions=INSTRUCTIONS, environments=[])))
+                    developerInstructions=RULES if self.operator else INSTRUCTIONS, environments=[])))
             elif msg.get("id") == 2:
                 result = msg["result"]
                 if result.get("isolatedDynamicTools") is not True or result.get("model") != self.model:

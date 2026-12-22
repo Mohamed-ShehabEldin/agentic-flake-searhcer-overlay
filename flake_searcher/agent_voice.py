@@ -1,5 +1,6 @@
 """Platform speech and an optional local neural voice and dictation worker."""
 import os
+import json
 import re
 import sys
 from pathlib import Path
@@ -52,24 +53,81 @@ class Voice(QObject):
         self.player = self.setup = None
         self.speaker = 0 if neural_voice.ready() else None
         self.local_only = False
+        self.route = None
         self.limit = QTimer(self)
         self.limit.setSingleShot(True)
         self.limit.timeout.connect(self.finish)
+
+    def provider_option(self, parent):
+        from .provider_controls import API, CHATGPT, OLLAMA
+        index = parent.provider.currentIndex()
+        provider = "ollama" if index == OLLAMA else API.get(index)
+        if provider == "claude":
+            return None, "Claude API · use local or system speech"
+        if index == CHATGPT:
+            return None, "ChatGPT sign-in · use local or system speech"
+        if provider and parent.model_ready() and (not self.local_only or provider == "ollama"):
+            return provider, parent.provider.currentText() + " · voice and dictation"
+        return None, ""
+
+    def select_route(self, parent, provider):
+        from PyQt5.QtWidgets import QInputDialog, QMessageBox
+        route = dict(provider=provider)
+        if provider == "ollama":
+            names = [parent.model.itemText(i) for i in range(parent.model.count())]
+            for key, label, preferred in (("asr", "Audio transcription model", "gemma4"),
+                                          ("tts", "Speech generation model", "phonon")):
+                initial = next((i for i, n in enumerate(names) if n.startswith(preferred)), 0)
+                name, ok = QInputDialog.getItem(parent, "Installed Ollama speech models",
+                    label + ". Requires a compatible local model.", names, initial, False)
+                if not ok or not name:
+                    return
+                route[key] = name
+        elif QMessageBox.question(parent, "Enable provider audio?",
+                "Send microphone clips for transcription and spoken reply text for AI speech to "
+                + parent.provider.currentText() + " for this session? Separate API charges apply. "
+                "Use a local voice to keep audio on this PC.",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
+            return
+        self.route = route
+        parent.line("App", "AI voice and dictation enabled through " + parent.provider.currentText()
+                    + ". Switching accounts or providers turns this off.")
+
+    def audio_job(self, job, text=None):
+        from . import provider_audio
+        data = self.route.copy()
+        if data["provider"] != "ollama":
+            data["key"] = self.parent().api_key
+        if text:
+            data["text"] = text
+        job.start(sys.executable, ["-I", str(provider_audio.__file__)])
+        job.write(json.dumps(data).encode())
+        job.closeWriteChannel()
 
     def menu(self, parent):
         from PyQt5.QtWidgets import QMenu, QMessageBox
         from PyQt5.QtCore import QPoint
         options = QMenu()
+        provider, label = self.provider_option(parent)
+        online = options.addAction(label) if label else None
+        if online:
+            online.setEnabled(bool(provider))
+            online.setCheckable(True)
+            online.setChecked(bool(self.route))
         system = options.addAction("System voice and dictation")
         voices = [options.addAction(f"Local English · {name}") for name in ("Voice 1", "Voice 2")]
         for action, value in zip([system, *voices], (None, 0, 3)):
             action.setCheckable(True)
-            action.setChecked(value == self.speaker)
+            action.setChecked(not self.route and value == self.speaker)
         chosen = options.exec_(parent.quick.mapToGlobal(QPoint(0, 0)))
         if not chosen:
             return
         parent.hands_free.setChecked(False)
         self.stop()
+        if chosen == online and provider:
+            self.select_route(parent, provider)
+            return
+        self.route = None
         if chosen == system:
             self.speaker = None
             parent.say("System voice and dictation selected.")
@@ -121,7 +179,7 @@ class Voice(QObject):
 
     def speak(self, text):
         text = spoken_text(text)
-        if self.speaker is not None:
+        if self.route or self.speaker is not None:
             self.silence()
             self.player = job = QProcess(self)
             def finished(code):
@@ -129,10 +187,14 @@ class Voice(QObject):
                     self.player = None
                     job.deleteLater()
                     if code:
-                        self.last_error = "Local speech failed. Check output or select System voice in Actions."
+                        self.last_error = ("Provider speech failed. Check audio model support, access and output."
+                                           if self.route else "Local speech failed. Check output or select System voice in Actions.")
                         self.failed.emit()
             job.finished.connect(lambda code, _: finished(code))
             job.errorOccurred.connect(lambda _: finished(-1))
+            if self.route:
+                self.audio_job(job, text)
+                return True
             job.start(sys.executable, ["-I", str(neural_voice.__file__), "speak", str(self.speaker)])
             job.write(text.encode("utf-8"))
             job.closeWriteChannel()
@@ -153,7 +215,9 @@ class Voice(QObject):
         self.stop()
         self.building = False
         self.last_error = ""
-        if self.speaker is not None:
+        if self.route:
+            program, args = None, None
+        elif self.speaker is not None:
             program, args = sys.executable, ["-I", str(neural_voice.__file__), "listen"]
         elif sys.platform == "darwin":
             from .voice_macos.build import BINARY, HERE
@@ -176,10 +240,19 @@ class Voice(QObject):
         job.errorOccurred.connect(lambda err: self.finish(job))
         job.readyReadStandardError.connect(lambda: self.ready(job))
         self.limit.start(90000)
-        job.start(program, args)
+        if self.route:
+            self.audio_job(job)
+        else:
+            job.start(program, args)
 
     def ready(self, job):
-        if self.listener is job and b"ready" in bytes(job.readAllStandardError()):
+        if self.listener is not job:
+            return
+        status = bytes(job.readAllStandardError())
+        if b"transcribing" in status:
+            self.limit.start(65000)
+            self.status.emit("Transcribing…")
+        elif b"ready" in status:
             self.limit.start(30000)
             self.status.emit("Listening…")
 
@@ -192,7 +265,9 @@ class Voice(QObject):
             self.listen()
             return
         if code:
-            if self.speaker is not None:
+            if self.route:
+                self.last_error = "Provider dictation failed. Check microphone, audio model and provider access."
+            elif self.speaker is not None:
                 self.last_error = "Local dictation failed. Check microphone access or select System voice."
             elif self.building:
                 self.last_error = "Install Apple Command Line Tools (xcode-select --install), then retry."

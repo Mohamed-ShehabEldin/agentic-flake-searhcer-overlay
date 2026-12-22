@@ -1,4 +1,5 @@
 """Native multi-turn tool calls for the app's other selectable chat providers."""
+import base64
 import json
 from PyQt5.QtCore import QObject, pyqtSignal
 
@@ -6,28 +7,47 @@ from .agent_transport import Transport
 from .lab_thread import INSTRUCTIONS, READINGS, measure, specifications
 
 
-def payload(provider, model, effort, messages):
+def user_message(provider, text, image):
+    if not image:
+        return dict(role="user", content=text)
+    encoded = base64.b64encode(image).decode("ascii")
+    url = "data:image/png;base64," + encoded
+    if provider == "ollama":
+        return dict(role="user", content=text, images=[encoded])
+    if provider == "claude":
+        item = dict(type="image", source=dict(type="base64", media_type="image/png", data=encoded))
+    elif provider == "openai":
+        item = dict(type="input_image", image_url=url)
+    else:
+        item = dict(type="image_url", image_url=dict(url=url))
+    return dict(role="user", content=[item, dict(type="input_text" if provider == "openai" else "text", text=text)])
+
+
+def payload(provider, model, effort, messages, operator=None):
+    from .supervised import RULES
+    rules = RULES if operator else INSTRUCTIONS
+    specs = specifications() + (operator.specs() if operator else [])
     tools = [dict(name=t["name"], description=t["description"], parameters=t["inputSchema"])
-             for t in specifications()]
+             for t in specs]
     if provider == "openai":
-        body = dict(model=model, instructions=INSTRUCTIONS, store=False, input=messages,
+        body = dict(model=model, instructions=rules, store=False, input=messages,
                     include=["reasoning.encrypted_content"],
                     tools=[dict(type="function", **t) for t in tools])
         if effort:
             body["reasoning"] = dict(effort=effort)
     elif provider == "claude":
-        body = dict(model=model, system=INSTRUCTIONS, max_tokens=4096, messages=messages,
+        body = dict(model=model, system=rules, max_tokens=4096, messages=messages,
                     tools=[dict(name=t["name"], description=t["description"],
                                 input_schema=t["parameters"]) for t in tools])
         if effort:
             body["output_config"] = dict(effort=effort)
     else:
-        body = dict(model=model, messages=[dict(role="system", content=INSTRUCTIONS), *messages],
+        body = dict(model=model, messages=[dict(role="system", content=rules), *messages],
                     tools=[dict(type="function", function=t) for t in tools])
         if provider == "ollama":
             body.update(stream=False, options=dict(num_ctx=16384, num_predict=4096))
             if effort:
-                body["think"] = True if effort == "on" else effort
+                body["think"] = {"on": True, "off": False}.get(effort, effort)
         elif provider == "deepseek":
             if effort == "none":
                 body["thinking"] = dict(type="disabled")
@@ -106,6 +126,7 @@ class ProviderThread(QObject):
 
     def reset(self):
         self.transport.cancel()
+        self.operator = None
         self.messages = []
         self.committed = 0
         self.key = self.identity = self.request = None
@@ -118,26 +139,28 @@ class ProviderThread(QObject):
         note = " Earlier turns are still available." if self.messages else ""
         self.error.emit(message + note)
 
-    def ask(self, provider, model, key, effort, text):
+    def ask(self, provider, model, key, effort, text, operator=None, image=None):
         if self.request:
             return
-        if self.identity != (provider, model):
+        if self.identity != (provider, model) or bool(operator) != bool(self.operator):
             self.reset()
+        self.operator = operator
         self.identity = provider, model
         self.key = key
         self.request = True
         self.effort = effort
         self.rounds = self.readings = 0
-        self.messages.append(dict(role="user", content=text))
+        self.image_turn = bool(image)
+        self.messages.append(user_message(provider, text, image))
         self.send()
 
     def send(self):
         provider, model = self.identity
         self.rounds += 1
-        if self.rounds > 8 or len(json.dumps(self.messages)) > 180000:
+        if self.rounds > 8 or len(json.dumps(self.messages)) > (16000000 if self.image_turn else 180000):
             self.fail("Investigation limit reached.")
             return
-        body = payload(provider, model, self.effort, self.messages)
+        body = payload(provider, model, self.effort, self.messages, self.operator)
         if provider == "ollama":
             self.transport.ollama(investigation=body)
         else:
@@ -145,9 +168,15 @@ class ProviderThread(QObject):
 
     def read(self, name, args):
         self.readings += 1
-        if self.readings > 24 or name not in READINGS or args != {}:
+        if self.readings > 24 or not isinstance(name, str) or not isinstance(args, dict):
             raise ValueError()
-        out = json.dumps(measure(self.window, name), allow_nan=False)
+        if name in READINGS and args == {}:
+            data = measure(self.window, name)
+        elif self.operator and name not in READINGS:
+            data = self.operator.call(name, args)
+        else:
+            raise ValueError()
+        out = json.dumps(data, allow_nan=False)
         self.measured.emit(name)
         return out
 
@@ -159,6 +188,9 @@ class ProviderThread(QObject):
             if text is None:
                 self.send()
             elif isinstance(text, str) and text.strip():
+                if self.image_turn:
+                    # Never retransmit a previously approved image on a later question.
+                    self.messages[self.committed] = dict(role="user", content="[Reviewed frame removed]")
                 self.committed = len(self.messages)
                 self.request = self.key = None
                 self.answer.emit(text.strip())
