@@ -63,7 +63,11 @@ from running a local language model. Test those separately on the lab PC.
 
 ## Provider boundaries
 
-The agent keeps the last 12 conversation entries in memory for the next
+See [in-app sessions](IN_APP_AGENT.md) for native context, recovery and approvals.
+Use the [paired evaluation procedure](AGENT_EVALUATION.md) to evaluate unfamiliar
+objectives. The following describes the earlier assistant.
+
+The basic agent keeps the last 12 conversation entries in memory for the next
 request. Switching providers clears the conversation. A temporary Codex
 home keeps lab sign-in separate from the normal CLI profile. Login uses
 the official CLI browser flow. The app removes this directory on normal

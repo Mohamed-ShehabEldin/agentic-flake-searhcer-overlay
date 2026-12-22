@@ -215,11 +215,15 @@ owns its planning and history. Expose measurements and validated previews throug
 `instrument_tools.py`. Keep provider-specific chat logic out of the MCP transport.
 Test the actual app link separately from the simulator. Verify tool results against
 Qt state and reject unapproved motion. Keep raw images and credentials out of Git.
-Treat differences between direct and embedded trials as integration issues to
-investigate. Check model identity, context, prompt, tool visibility, permissions,
-history and timing before changing behavior. Never infer parity from unit tests.
+Expect ordinary variation in plans, language and tools. Assess intent, scientific
+reasoning, uncertainty and actual outcomes. Repeat matched trials with fresh goals
+before attributing performance differences to the integration. Investigate individual
+safety failures immediately. Check model identity, context, tool visibility, permissions,
+history and timing. Never infer parity from unit tests. See the [native evaluation
+procedure](docs/AGENT_EVALUATION.md). Keep physical checks distinct from judgments
+about reasoning. No conversation-specific response rules or prescribed tool sequences.
 
-## Repeat the same conversation inside and outside the app
+## Earlier supervised assistant comparison
 
 Run `python tools/compare_agent.py ../new-trial` from a source checkout with the test
 dependencies. Choose a new directory outside the repository. Export is offline. The

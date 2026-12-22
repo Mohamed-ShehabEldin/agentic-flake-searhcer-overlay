@@ -43,6 +43,19 @@ def engine(provider):
             CLAUDE: "Claude Code", DEEPSEEK: "Claude Code · DeepSeek"}.get(provider, "")
 
 
+def service_message(error, fallback):
+    # Return only locally written descriptions. Server errors may contain credentials.
+    code = str(error).casefold()
+    if any(token in code for token in ("insufficient_quota", "quota exceeded", "exceeded your current quota",
+                                       "exceeded your quota", "billing", "credit balance", "insufficient credits")):
+        return "The provider reported a quota or billing issue. Check the selected account's API credits."
+    if "rate_limit" in code or "rate limit" in code:
+        return "The provider is rate limiting requests. Try again later."
+    if "invalid_api_key" in code or "authentication_error" in code:
+        return "The provider rejected the credentials. Reconnect the selected account."
+    return fallback
+
+
 class NativeSession(QObject):
     def __init__(self, panel):
         super().__init__(panel)
@@ -54,6 +67,9 @@ class NativeSession(QObject):
         self.active = self.busy = self.vision = self.realtime = False
         self.timer = QTimer(self)
         self.deadline = None
+        self.cancelling = False
+        self.recent = []
+        self.recover_for = self.question = self.attachment = None
         self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(lambda: self.fail("The runtime timed out. Check the last action locally."))
@@ -67,17 +83,22 @@ class NativeSession(QObject):
             self.fail("The local agent reached its ten-minute turn limit.")
             return
         self.timer.start(min(300000, left))
-        self.panel.voice_status("Local model working… Cancel to end this session.")
+        self.panel.voice_status("Local model working… Cancel to interrupt this reply.")
 
     def can_call(self):
-        return self.active and (self.busy or self.realtime) and self.current() == self.identity
+        return self.active and not self.cancelling and (self.busy or self.realtime) and self.current() == self.identity
 
     def current(self):
         p = self.panel
         return (p.provider.currentIndex(), p.model.currentText(), p.chat_generation)
 
-    def reset(self):
+    def reset(self, *, preserve_text=False):
         self.timer.stop()
+        self.cancelling = False
+        self.question = None
+        if not preserve_text:
+            self.recent.clear()
+            self.recover_for = self.attachment = None
         self.deadline = None
         self.audio.stop()
         if self.realtime and self.proc and self.thread:
@@ -101,14 +122,50 @@ class NativeSession(QObject):
             self.temp.cleanup()
             self.temp = None
 
+    def cancel_reply(self):
+        """Withdraw local proposals immediately. Wait only for the runtime to drain."""
+        if self.cancelling:
+            return
+        p = self.panel
+        p.cancel_followup()
+        p.dismiss()
+        if not self.active or not self.busy or self.realtime or not self.proc:
+            self.fail("Request cancelled.")
+            return
+        self.cancelling = True
+        self.tools.read_only = True
+        self.tools.owner = self.tools.motion_receipt = None
+        self.deadline = None
+        self.timer.start(8000)
+        p.voice_status("Cancelling reply…")
+        if self.claude and self.pending is None:
+            self.write(dict(type="control_request", request_id="cancel",
+                            request=dict(subtype="interrupt")))
+        elif self.turn and self.thread:
+            self.rpc(5, "turn/interrupt", threadId=self.thread, turnId=self.turn)
+        else:
+            self.fail("Cancelled before the runtime was ready.")
+
+    def cancelled(self):
+        self.timer.stop()
+        self.cancelling = self.busy = False
+        self.question = self.pending = self.turn = None
+        self.final = ""
+        self.panel.busy(False)
+        self.panel.line("App", "Reply cancelled. Conversation kept. Check the stage for any earlier movement.")
+
     def fail(self, message):
         p = self.panel
-        self.reset()
+        restore = bool(self.recent and self.identity and self.current() == self.identity)
+        self.recover_for = self.identity if restore else None
+        self.reset(preserve_text=restore)
         p.cancel_followup()
         p.dismiss()
         p.hands_free.setChecked(False)
         p.busy(False)
-        p.line("App", message + " Session ended. No automatic retry.")
+        extra = (" Your next message includes recent completed text on this same model. Clear to forget."
+                 if restore else "")
+        p.line("App", message + " Session ended. No automatic retry." + extra)
 
     def start_voice(self):
         p = self.panel
@@ -122,12 +179,15 @@ class NativeSession(QObject):
     def end_voice(self):
         if not self.realtime:
             return
-        self.reset()
+        restore = bool(self.recent and self.identity == self.current())
+        self.recover_for = self.identity if restore else None
+        self.reset(preserve_text=restore)
         p = self.panel
         p.dismiss()
         p.cancel_followup()
         p.busy(False)
-        p.line("App", "Live voice ended. The next message starts a fresh session.")
+        p.line("App", "Live voice ended. " + ("Your next text message can use prior completed text. Clear to forget."
+                                              if restore else "The next message starts a fresh session."))
 
     def audio_event(self, kind, params):
         if not self.realtime:
@@ -144,7 +204,7 @@ class NativeSession(QObject):
             p.busy(False)
             p.voice_status("Live · microphone on · tap waveform to end")
         elif kind in ("error", "closed"):
-            self.fail("Live audio closed. Check OpenAI API realtime access and billing.")
+            self.fail(service_message(params.get("message"), "Live audio closed. Check OpenAI API realtime access and billing."))
         elif kind == "outputAudio/delta":
             self.audio.playback(params["audio"])
         elif kind == "itemAdded" and isinstance(params.get("item"), dict):
@@ -177,10 +237,15 @@ class NativeSession(QObject):
         if self.realtime and self.thread and message:
             self.rpc(8, "thread/realtime/appendText", threadId=self.thread, text=message)
             return
+        self.question = message
+        if self.recover_for and self.recover_for != self.current():
+            self.recent.clear()
+            self.recover_for = self.attachment = None
         self.pending = message
         if self.tools:
             self.tools.owner = self.tools.motion_receipt = None
             self.tools.read_only = False
+            self.tools.display = None
         p.dismiss()
         self.busy = True
         self.final = ""
@@ -333,6 +398,17 @@ class NativeSession(QObject):
 
     def send_turn(self):
         prompt, self.pending = self.pending, None
+        if prompt and (self.recover_for or self.attachment):
+            context = {}
+            if self.recover_for == self.current():
+                context["previous_completed_text"] = self.recent
+                self.recover_for = None
+            if self.attachment:
+                context["reviewed_notes"] = self.attachment
+                self.attachment = None
+            prompt = ("Historical context only. Previous settings and results may be stale. "
+                      "No prior request or approval is active. Read fresh instrument state as needed.\n"
+                      + json.dumps(context, ensure_ascii=False) + "\nCurrent user message\n" + prompt)
         if self.realtime:
             self.timer.start(30000)
             self.rpc(6, "thread/realtime/start", threadId=self.thread, outputModality="audio",
@@ -359,6 +435,11 @@ class NativeSession(QObject):
         self.turn = None
         self.timer.stop()
         self.deadline = None
+        if self.question:
+            self.recent.append(dict(user=self.question[:2000], assistant=reply.strip()[:3000]))
+            while len(self.recent) > 12 or sum(len(v) for d in self.recent for v in d.values()) > 12000:
+                self.recent.pop(0)
+            self.question = None
         self.panel.busy(False)
         self.panel.say(reply.strip(), "Assistant")
         if self.tools:
@@ -383,8 +464,10 @@ class NativeSession(QObject):
                 return
             self.send_turn()
         elif kind == "result":
-            if event.get("is_error") or event.get("subtype") != "success":
-                self.fail("Claude Code could not complete the turn. Check model access and billing.")
+            if self.cancelling:
+                self.cancelled()
+            elif event.get("is_error") or event.get("subtype") != "success":
+                self.fail(service_message(event.get("result"), "Claude Code could not complete the turn. Check model access and billing."))
             else:
                 self.done(event["result"])
 
@@ -416,8 +499,12 @@ class NativeSession(QObject):
                      dict(type="inputImage",imageUrl="data:image/png;base64,"+b["data"]) for b in r["content"]]
             self.write(dict(id=i, result=dict(success=not r["isError"],contentItems=items)))
         elif not method:
+            if i == 5:
+                if self.cancelling and "error" in event:
+                    self.fail("The runtime could not confirm cancellation.")
+                return
             if "error" in event:
-                self.fail("Codex declined the request. Check runtime, provider access and model.")
+                self.fail(service_message(event["error"], "Codex declined the request. Check runtime, provider access and model."))
             elif i == 1:
                 self.write(dict(method="initialized", params={}))
                 if self.identity[0] == OPENAI:
@@ -442,7 +529,9 @@ class NativeSession(QObject):
                 if item.get("type") == "agentMessage" and item.get("phase") in (None,"final_answer"):
                     self.final = item["text"]
             elif method == "turn/completed" and self.turn and params["turn"]["id"] == self.turn:
-                if params["turn"]["status"] != "completed":
-                    self.fail("Codex did not complete the turn.")
+                if self.cancelling:
+                    self.cancelled()
+                elif params["turn"]["status"] != "completed":
+                    self.fail(service_message(params["turn"].get("error"), "Codex did not complete the turn."))
                 else:
                     self.done(self.final)

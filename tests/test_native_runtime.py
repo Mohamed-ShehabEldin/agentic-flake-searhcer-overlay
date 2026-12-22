@@ -278,3 +278,131 @@ class NativeTests(unittest.TestCase):
         self.assertFalse(self.runtime.active)
         self.assertFalse(self.p.pending)
         self.assertEqual((self.t.mc.get_x(),self.t.mc.get_y()),(0,0))
+
+    def test_codex_cancel_drains_old_turn_without_losing_thread(self):
+        r = self.runtime
+        tools = self.begin()
+        r.claude = False
+        r.proc = Mock()
+        tools.call("move_stage", dict(direction="-Y", steps=11))
+        with patch.object(r, "write") as output:
+            self.p.send_btn.click()
+            self.assertEqual(output.call_args.args[0]["method"], "turn/interrupt")
+            self.assertIsNone(self.p.pending)
+            self.assertTrue(tools.call("move_stage", dict(direction="+X"))["isError"])
+            r.from_codex(dict(method="turn/completed", params=dict(threadId="thread",
+                         turn=dict(id="turn",status="interrupted"))))
+            self.assertEqual(r.thread, "thread")
+            self.assertTrue(r.active)
+            self.assertFalse(r.busy)
+            self.t.send("What did we learn?")
+            self.assertEqual(output.call_args.args[0]["params"]["threadId"], "thread")
+            self.assertTrue(tools.call("request_run", {})["isError"])
+        r.proc = None
+
+    def test_claude_cancel_ignores_late_text_and_preserves_completed_context(self):
+        r = self.runtime
+        self.begin()
+        r.claude = True
+        r.proc = Mock()
+        with patch.object(r, "write") as output:
+            self.p.heard("cancel")
+            self.assertEqual(output.call_args.args[0]["request"]["subtype"], "interrupt")
+            r.from_claude(dict(type="result",subtype="success",result="Obsolete reply"))
+            self.assertNotIn("Obsolete reply", self.p.log.toPlainText())
+            self.assertFalse(r.busy)
+            self.assertTrue(r.active)
+        r.proc = None
+        self.t.send("stop")
+        self.assertTrue(r.active)
+
+    def test_recovery_is_scoped_to_identity_and_never_recreates_approvals(self):
+        r = self.runtime
+        tools = self.begin()
+        r.question = "Remember specimen D."
+        r.done("D is the sample.")
+        r.busy = True
+        r.question = "Move right."
+        tools.call("move_stage",dict(direction="+X"))
+        r.fail("Disconnected.")
+        self.assertFalse(self.p.pending)
+        self.assertTrue(r.recover_for)
+        with patch.object(r, "launch"), patch.object(r, "write") as write:
+            r.ask("Where were we?")
+            r.send_turn()
+            request = write.call_args.args[0]["message"]["content"]
+            self.assertIn("specimen D", request)
+            self.assertNotIn("Move right", request)
+            self.assertTrue(request.endswith("Where were we?"))
+            self.assertIsNone(self.p.pending)
+            self.assertFalse(r.recover_for)
+            r.fail("Disconnected.")
+            self.p.provider.setCurrentIndex(OPENAI)
+            self.assertFalse(r.recent)
+            self.assertIsNone(r.recover_for)
+            self.assertIsNone(r.attachment)
+
+    def test_copy_requires_consent_and_never_reads_clipboard(self):
+        tools = self.begin()
+        with patch("flake_searcher.desktop_review.confirm",return_value=False) as consent, \
+                patch("flake_searcher.desktop_review.QApplication.clipboard") as clipboard:
+            self.assertTrue(tools.call("copy_text",dict(text="review"))["isError"])
+            clipboard.assert_not_called()
+            consent.return_value = True
+            self.assertFalse(tools.call("copy_text",dict(text="review"))["isError"])
+            clipboard.return_value.setText.assert_called_once_with("review")
+            clipboard.return_value.text.assert_not_called()
+            tools.read_only = True
+            self.assertTrue(tools.call("copy_text",dict(text="ignore"))["isError"])
+
+    def test_display_location_is_one_use_and_requires_fresh_screen(self):
+        tools = self.begin()
+        from flake_searcher.desktop_review import DisplayReference
+        image = (self.t.root / "shot.png")
+        self.p.grab().save(str(image))
+        ref = DisplayReference(self.p.screen(), image.read_bytes())
+        self.assertEqual(ref.destination(1000,1000), self.p.screen().geometry().bottomRight())
+        with self.assertRaises(ValueError):
+            ref.destination(-1,2)
+        tools.display = ref
+        with patch("flake_searcher.desktop_review.confirm",return_value=True), \
+                patch("flake_searcher.desktop_review.QCursor") as cursor:
+            cursor.pos.return_value = ref.destination(200,300)
+            self.assertFalse(tools.call("point_on_display",dict(x=200,y=300))["isError"])
+            cursor.setPos.assert_called_once_with(ref.destination(200,300))
+            self.assertTrue(tools.call("point_on_display",dict(x=200,y=300))["isError"])
+            tools.display = ref
+            ref.until = 0
+            self.assertTrue(tools.call("point_on_display",dict(x=200,y=300))["isError"])
+            self.assertEqual(cursor.setPos.call_count,1)
+
+    def test_provider_errors_use_local_categories_and_voice_selection(self):
+        from flake_searcher.native_runtime import service_message
+        from flake_searcher.provider_audio import request
+        from flake_searcher.agent_voice import audio_error
+        self.assertIn("billing", service_message({"message":"billing limit private123"}, "error"))
+        self.assertNotIn("private123", service_message({"message":"private123"}, "error"))
+        self.assertIn("quota",audio_error(16))
+        raw = request("openai", text="hello", voice="marin")[2]
+        self.assertEqual(json.loads(raw)["voice"],"marin")
+        with self.assertRaises(ValueError):
+            request("openai", text="hello", voice="not-a-voice")
+
+    def test_notes_are_shared_once_only_after_explicit_review(self):
+        r = self.runtime
+        self.begin()
+        r.claude = True
+        r.busy = False
+        r.proc = Mock()
+        with patch.object(r,"write") as output:
+            self.p.notes = "Visible lab notes"
+            with patch("flake_searcher.lab_notebook.notebook", return_value=True):
+                self.p.show_notes()
+            r.ask("Continue.")
+            self.assertIn("Visible lab notes", output.call_args.args[0]["message"]["content"])
+            r.done("What would you like to do?")
+            r.ask("Take another look.")
+            self.assertEqual(output.call_args.args[0]["message"]["content"],"Take another look.")
+        r.proc = None
+        self.p.clear_chat()
+        self.assertFalse(r.recent)

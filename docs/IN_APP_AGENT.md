@@ -30,10 +30,25 @@ The built-in **Offline guide** remains a separate, deterministic option.
 The runtime receives ordinary conversation directly and chooses its own tool calls,
 retries and follow-up questions. The app supplies lab context, available tools,
 a local Stop handler and instrument validation. Multiple readings and revisions can
-happen in one exchange. The runtime has a finite context. Switching providers, models
-or modes, cancelling an active request, a timeout or a process failure ends the session.
-There is no automatic provider switch or replay of a physical command. Save important
-notes locally and explicitly share them again when starting over.
+happen in one exchange. The runtime has a finite context.
+
+## Interrupting, saving and resuming
+
+- **Cancel** interrupts a text reply and withdraws its local proposals. When the runtime
+  confirms the interruption, keep chatting in that thread. Use **Stop** to halt a scan
+  or motor travel. Cancelling a reply does not undo an executed command.
+- After a timeout, lost process or failed cancellation, the next text message to the same
+  model includes recent completed exchanges as historical context. Recovery keeps at
+  most 12 text pairs and 12,000 characters in memory, with limits of 2,000 characters
+  per user message and 3,000 per assistant answer. It excludes unfinished requests,
+  image attachments, tool calls and approvals. A reply may still mention image contents.
+  Verify current readings before continuing. Switching accounts, models or modes or
+  choosing **Clear** forgets this history. There is no automatic command replay.
+- For another day, choose **In-app agent → Save conversation…** to review and save
+  visible text locally. Choose **Open notes or files…**, open the file, keep the relevant
+  part and select **Use in chat**. The next text message includes the reviewed excerpt.
+  Remove personal data and check which provider will receive it. This is optional,
+  with no automatic transcript file on a shared PC.
 
 For local Ollama, a successful tool call gives the model up to five more minutes
 to respond, capped at ten minutes total per turn. **Cancel** ends the request.
@@ -47,8 +62,12 @@ works, check the stage and request a fresh preview before taking action.
 - On a vision-capable model, review each requested microscope frame or display image.
   **Desktop view includes other windows on that display.** Cancel if anything private
   is visible. The approved image can remain in the provider's context.
-- Ask for the notebook to share edited notes, review code, summarize numeric CSV
-  columns locally or save a text report. Check the contents before **Use in chat**.
+- After a reviewed desktop image, the model can propose a location. Check the red
+  circle before allowing the cursor to move. Each image allows one attempt within a
+  minute. No click is sent. The model can offer plain text for the clipboard. Review it
+  before replacing your clipboard. The app never gives the previous contents to the model.
+- Ask for the notebook to share edited notes, compare up to eight selected text files,
+  summarize numeric CSV columns locally or save a text report. Review before **Use in chat**.
   General desktop clicks, shell commands, background screen streaming and arbitrary
   filesystem access are unavailable in this mode.
 - The runtime can prepare and revise moves, axis tests and scan settings.
@@ -69,13 +88,16 @@ The mic dictates into the input box. The waveform starts conversation.
 With headphones, optional interruption mode listens during playback and cuts it
 when speech is recognized. Echo and recognition latency can interfere.
 
-With **OpenAI API** in this mode and local-only recognition off, the waveform offers
-experimental realtime audio through Codex. Only approve if you want continuous audio
+With **OpenAI API**, choosing the provider's [speech service](https://developers.openai.com/api/docs/guides/text-to-speech/)
+lets you select a spoken voice. The waveform then uses the chosen dictation and playback
+engines. With local-only recognition off, **Waveform · OpenAI realtime API** in the
+voice menu independently enables the experimental realtime path through Codex. Only approve if you want continuous audio
 sent to OpenAI and understand separate billing. The realtime service controls its
 audio model. The selected text model does not determine the voice. Tap the waveform
 again or leave the tab to stop. Ending live audio ends that session. Movement still
 requires on-screen review. In our browser-login test Codex required an API key
-for realtime. No live paid audio session has been verified.
+for realtime. A live OpenAI API trial was blocked by billing. DeepSeek synthesized
+and transcribed a short synthetic clip. The Claude API path uses local or system audio.
 
 ## Evidence and limits
 
@@ -83,7 +105,9 @@ The in-app Codex test used a simulated controller and an image of simulated cont
 The agent retained a sample name over a tangent, revised distances, compared settings
 to a screenshot, and respected a declined jog. A small local Qwen 3.5 4B model made
 unrequested edits in repeated testing. Use it only with simulated data for now.
-Claude Code exchanged tools and preserved history against a simulated service.
-Live Claude and DeepSeek quality through this new path remains unverified.
+Claude Code preserved history after cancellation against a simulated service.
+Live DeepSeek through Claude Code prepared a correct signed movement preview but
+also described a Stage setting as pending. Live Anthropic model quality remains
+unverified. See [the comparison procedure](AGENT_EVALUATION.md).
 See [the automated boundary tests](../tests/test_native_runtime.py) for what is
 checked independently of a provider. Software checks cannot verify your microscope.

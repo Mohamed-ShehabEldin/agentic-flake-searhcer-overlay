@@ -39,6 +39,16 @@ def spoken_text(text):
     return text
 
 
+def audio_error(code):
+    return {11: "Audio key rejected. Reconnect your provider.",
+            12: "This account lacks access to the requested audio service.",
+            13: "The provider requires payment for audio.",
+            14: "Audio endpoint or model unavailable.",
+            15: "The audio service is rate limited. Try later.",
+            16: "Audio quota exhausted. Check the provider's API billing.",
+            17: "The audio service rejected the request."}.get(code)
+
+
 class Voice(QObject):
     transcript = pyqtSignal(str)
     failed = pyqtSignal()
@@ -48,6 +58,7 @@ class Voice(QObject):
         super().__init__(parent)
         self.listener = None
         self.overlap = False
+        self.use_realtime = True
         self.building = False
         self.last_error = ""
         self.engine = None
@@ -90,7 +101,15 @@ class Voice(QObject):
                 "Use a local voice to keep audio on this PC.",
                 QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
             return
+        if provider == "openai":
+            from .provider_audio import VOICES
+            name, ok = QInputDialog.getItem(parent, "OpenAI speech", "Voice for spoken replies",
+                                            list(VOICES), 0, False)
+            if not ok:
+                return
+            route["voice"] = name
         self.route = route
+        self.use_realtime = False
         parent.line("App", "AI voice and dictation enabled through " + parent.provider.currentText()
                     + ". Switching accounts or providers turns this off.")
 
@@ -114,11 +133,18 @@ class Voice(QObject):
         from PyQt5.QtCore import QPoint
         options = QMenu()
         provider, label = self.provider_option(parent)
+        if self.route and self.route.get("voice"):
+            label += " · " + self.route["voice"]
         online = options.addAction(label) if label else None
         if online:
             online.setEnabled(bool(provider))
             online.setCheckable(True)
             online.setChecked(bool(self.route))
+        realtime = None
+        if provider == "openai" and parent.native_mode.isChecked():
+            realtime = options.addAction("Waveform · OpenAI realtime API")
+            realtime.setCheckable(True)
+            realtime.setChecked(self.use_realtime)
         overlap = options.addAction("Allow voice interruptions · headphones")
         overlap.setCheckable(True)
         overlap.setChecked(parent.interrupt_voice)
@@ -132,6 +158,11 @@ class Voice(QObject):
             return
         parent.hands_free.setChecked(False)
         self.stop()
+        if chosen == realtime:
+            self.use_realtime = realtime.isChecked()
+            parent.line("App", "The waveform will ask before starting billable realtime audio."
+                        if self.use_realtime else "The waveform will use the selected voice and dictation.")
+            return
         if chosen == overlap:
             parent.interrupt_voice = overlap.isChecked()
             parent.line("App", "The microphone will also listen during replies. Use headphones to avoid echo."
@@ -141,6 +172,7 @@ class Voice(QObject):
             self.select_route(parent, provider)
             return
         self.route = None
+        self.use_realtime = False
         if chosen == system:
             self.speaker = None
             parent.say("System voice and dictation selected.")
@@ -200,7 +232,7 @@ class Voice(QObject):
                     self.player = None
                     job.deleteLater()
                     if code:
-                        self.last_error = ("Provider speech failed. Check audio model support, access and output."
+                        self.last_error = (audio_error(code) or "Provider speech failed. Check audio model support, access and output."
                                            if self.route else "Local speech failed. Check output or select System voice in Actions.")
                         self.failed.emit()
             job.finished.connect(lambda code, _: finished(code))
@@ -283,7 +315,7 @@ class Voice(QObject):
             return
         if code:
             if self.route:
-                self.last_error = "Provider dictation failed. Check microphone, audio model and provider access."
+                self.last_error = audio_error(code) or "Provider dictation failed. Check microphone, audio model and provider access."
             elif self.speaker is not None:
                 self.last_error = "Local dictation failed. Check microphone access or select System voice."
             elif self.building:

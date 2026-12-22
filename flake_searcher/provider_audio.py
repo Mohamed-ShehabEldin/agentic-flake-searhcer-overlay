@@ -11,7 +11,15 @@ HOSTS = {"openai": "api.openai.com", "deepseek": "api.deepseek.com"}
 LIMIT = 16 * 1024 * 1024
 
 
-def request(provider, audio=None, text="", model=""):
+VOICES = ("marin", "cedar", "coral", "alloy", "ash", "ballad", "echo", "fable", "nova",
+          "onyx", "sage", "shimmer", "verse")
+
+
+class AudioError(ValueError):
+    """Expose a category only. Remote bodies can contain secrets and account details."""
+
+
+def request(provider, audio=None, text="", model="", voice="coral"):
     if provider not in (*HOSTS, "ollama"):
         raise ValueError()
     deep = provider == "deepseek"
@@ -32,7 +40,9 @@ def request(provider, audio=None, text="", model=""):
         return "/v1/tools/tts", "application/json", json.dumps(dict(text=text, format="wav")).encode()
     body = dict(input=text, response_format="wav")
     if provider == "openai":
-        body.update(model="gpt-4o-mini-tts", voice="coral")
+        if voice not in VOICES:
+            raise ValueError()
+        body.update(model="gpt-4o-mini-tts", voice=voice)
     else:
         body["model"] = model
     return "/v1/audio/speech", "application/json", json.dumps(body).encode()
@@ -58,7 +68,12 @@ def exchange(config, **data):
         conn.request("POST", path, body, headers)
         response = conn.getresponse()
         result = response.read(LIMIT+1)
-        if response.status != 200 or len(result) > LIMIT:
+        if response.status != 200:
+            limited = response.status == 429 and b"insufficient_quota" in result
+            reason = "quota" if limited else {401:"auth",403:"access",402:"billing",404:"model",
+                                              429:"limit"}.get(response.status, "service")
+            raise AudioError(reason)
+        if len(result) > LIMIT:
             raise ValueError()
         return result
     finally:
@@ -162,12 +177,15 @@ if __name__ == "__main__":
         app = QCoreApplication([])
         config = json.load(sys.stdin.buffer)
         if config.get("text"):
-            play(app, exchange(config, text=config["text"], model=config.get("tts")))
+            play(app, exchange(config, text=config["text"], model=config.get("tts"),
+                               voice=config.get("voice", "coral")))
         else:
             audio = record(app)
             if audio:
                 print("transcribing", file=sys.stderr, flush=True)
                 out = exchange(config, audio=audio, model=config.get("asr"))
                 sys.stdout.buffer.write(json.loads(out)["text"].encode("utf8"))
+    except AudioError as error:
+        sys.exit(dict(auth=11, access=12, billing=13, model=14, limit=15, quota=16).get(str(error), 17))
     except Exception:
         sys.exit(1)

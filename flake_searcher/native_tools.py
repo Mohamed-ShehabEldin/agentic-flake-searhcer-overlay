@@ -26,6 +26,7 @@ class NativeTools(InstrumentTools):
         self.motion_receipt = None
         self.inside = False
         self.read_only = False
+        self.display = None
 
     def tools(self):
         items = super().tools()
@@ -44,7 +45,14 @@ class NativeTools(InstrumentTools):
         if self.runtime.vision:
             items.append(spec("desktop_view", "Request one reviewed screenshot of the display containing the app. "
                               "Use only for an explicit desktop question. Use view for the microscope."))
+            items.append(spec("point_on_display", "Offer to move the desktop cursor without clicking, "
+                              "only on request after desktop_view. Coordinates from 0 (left/top) to 1000 "
+                              "(right/bottom). Each screenshot permits a single reviewed point.",
+                              x=dict(type="integer", minimum=0, maximum=1000),
+                              y=dict(type="integer", minimum=0, maximum=1000)))
         items.extend([
+            spec("copy_text", "Offer text for the operator to copy to the OS clipboard. Never pastes, "
+                 "types or reads the clipboard. Use only on request.", text=dict(type="string",maxLength=1500)),
             spec("motion_rate", "Only for explicit speed changes. Revise one motor's speed in an existing "
                  "jog or calibration preview. Preserves distances. No execution.",
                  axis=dict(type="string", enum=["X", "Y"]),
@@ -110,10 +118,26 @@ class NativeTools(InstrumentTools):
                 (p.instrument_link.moving() and not (name == "controls" and
                  args.get("action") in ("slower","alerts_voice","alerts_chat","alerts_off")))):
             return text("Keep Agent visible. Wait for motion to finish before local review.", True)
+        if name == "copy_text":
+            from .desktop_review import copy_text
+            if copy_text(self, args["text"]):
+                return text("Operator copied the reviewed text. Nothing was pasted.")
+            return text("No clipboard change.", True)
+        if name == "point_on_display":
+            ref, self.display = self.display, None
+            if ref and ref.point(self, args["x"], args["y"]):
+                return text("Pointer moved. Nothing clicked.")
+            return text("No verified pointer move. A fresh reviewed screenshot is required.", True)
         if name == "desktop_view":
+            from .desktop_review import DisplayReference
+            self.display = None
+            screen = p.screen()
+            geometry = screen.geometry()
             image = p.instrument_link.image(embedded=True, desktop=True)
             if not image:
                 return text("No desktop image shared.", True)
+            if screen is p.screen() and screen.geometry() == geometry:
+                self.display = DisplayReference(screen, image)
             import base64
             return dict(isError=False, content=[dict(type="image", mimeType="image/png",
                         data=base64.b64encode(image).decode("ascii"))])

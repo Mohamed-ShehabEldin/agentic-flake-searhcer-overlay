@@ -177,6 +177,7 @@ class AgentTab(ProviderControls, QWidget):
         self.investigate.setCheckable(True)
         self.investigate.triggered.connect(self.switch_investigation)
         self.notebook = menu.addAction("Session notes and reports…", self.show_notes)
+        self.save_dialogue = menu.addAction("Save conversation…", self.save_conversation)
         from .instrument_link import InstrumentLink
         self.instrument_link = InstrumentLink(self, menu.addAction("Link external agent…"))
         menu.addSeparator()
@@ -352,9 +353,18 @@ class AgentTab(ProviderControls, QWidget):
         self.operator_mode.setChecked(False)
         self.clear_chat()
 
+    def save_conversation(self):
+        from .lab_notebook import notebook
+        draft = self.log.toPlainText() if self.native.recent else ""
+        if not draft:
+            self.line("App", "No completed text exchanges to save yet.")
+            return
+        notebook(self, draft, save_only=True)
+
     def show_notes(self):
         from .lab_notebook import notebook
-        notebook(self)
+        if notebook(self) and self.native_mode.isChecked():
+            self.native.attachment = self.notes or None
 
     def clear_chat(self):
         self.instrument_link.close()
@@ -393,7 +403,9 @@ class AgentTab(ProviderControls, QWidget):
         self.native_mode.setVisible(provider != OFFLINE and not active and not operator)
         self.native_mode.setText("End in-app agent" if native else "Start in-app agent · " + engine(provider))
         self.instrument_link.action.setVisible(not active and not native)
-        self.notebook.setVisible(operator)
+        self.notebook.setVisible(operator or native)
+        self.notebook.setText("Open notes or files…" if native else "Session notes and reports…")
+        self.save_dialogue.setVisible(native)
         if native:
             self.operator_mode.setVisible(False)
             self.investigate.setVisible(False)
@@ -493,7 +505,8 @@ class AgentTab(ProviderControls, QWidget):
         if not self.can_talk():
             self.hands_free.setChecked(False)
             return
-        if self.native_mode.isChecked() and self.provider.currentIndex() == OPENAI and not self.voice.local_only:
+        if (self.native_mode.isChecked() and self.provider.currentIndex() == OPENAI
+                and self.voice.use_realtime and not self.voice.local_only):
             consent = QMessageBox.question(self, "Start live voice?",
                 "Send microphone audio continuously to OpenAI for this conversation? "
                 "Realtime API usage is billed separately. Use headphones. You can interrupt while it speaks. "
@@ -613,6 +626,9 @@ class AgentTab(ProviderControls, QWidget):
                 self.accept()
                 return
         if phrase in ("cancel", "cancel that"):
+            if self.native.busy:
+                self.native.cancel_reply()
+                return
             if self.turn:
                 self.cancel()
             self.cancel_followup()
@@ -771,11 +787,11 @@ class AgentTab(ProviderControls, QWidget):
         if self.native.active:
             self.native.tools.read_only = True
             self.native.tools.owner = self.native.tools.motion_receipt = None
-            if self.native.realtime or (self.native.busy and not from_runtime):
+            if self.native.realtime:
                 self.hands_free.setChecked(False)
-                self.native.reset()
-                self.busy(False)
-                self.line("App", "The active request ended. The next message starts a fresh session.")
+                self.native.end_voice()
+            elif self.native.busy and not from_runtime:
+                self.native.cancel_reply()
         if self.codex_lab.request or self.other_lab.request:
             self.cancel()
         if self.transport.job and not self.training_answer:
@@ -892,14 +908,14 @@ class AgentTab(ProviderControls, QWidget):
         if normalize(text) in STOP_WORDS or normalize(text) in self.lab.stops:
             self.entry.clear()
             self.stop_scan()
-            self.cancel()
+            if not self.native_mode.isChecked():
+                self.cancel()
             return
         if self.native.busy:
             if self.sender() is not self.send_btn:
                 self.line("App", "Still working. Your draft is saved.")
             else:
-                self.cancel()
-                self.line("App", "Cancelled. The next message starts a fresh session.")
+                self.native.cancel_reply()
             return
         if self.codex_lab.request or self.other_lab.request:
             if self.sender() is self.entry:

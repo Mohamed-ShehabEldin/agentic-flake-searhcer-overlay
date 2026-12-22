@@ -53,6 +53,7 @@ class ProviderControls:
         self.native_mode.setChecked(False)
         self.native.reset()
         self.interrupt_voice = False
+        self.voice.use_realtime = True
         self.voice.route = None
         self.operator_mode.setChecked(False)
         self.investigate.setChecked(False)
