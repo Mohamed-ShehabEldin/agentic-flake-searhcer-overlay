@@ -106,7 +106,7 @@ class ScanObserver:
         message = ("Automatic read-only observation. Report relevant changes briefly. "
                    "Do not initiate actions. Observation goal and scan evidence follow.\n"
                    + json.dumps(dict(goal=self.goal, evidence=data), ensure_ascii=False))
-        r.ask(message, observation=True, picture=picture)
+        r.ask(message, observation=True, picture=picture, sample=(self.number, field))
         if self.remaining == 0:
             self.stop()
             p.line("App", "AI update limit reached. The scan continues independently.")

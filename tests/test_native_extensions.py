@@ -246,3 +246,14 @@ class SavedTests(unittest.TestCase):
             r.done("Review counts.")
             done.assert_called_once_with("Review counts.")
             self.assertIsNone(self.panel.training_answer)
+
+    def test_delayed_observation_labels_original_and_current_counts(self):
+        self.begin()
+        self.r.sample = (3, 4)
+        self.trial.scan.scan_number = 3
+        self.trial.scan.scan_counts = dict(state="finished", positions=20, candidate_regions=40)
+        self.r.done("Eight candidates at sampling time.")
+        shown = self.panel.log.toPlainText()
+        self.assertIn("Scan 3, field 4", shown)
+        self.assertIn("finished at 20 fields with 40 candidate regions", shown)
+        self.assertIn("Eight candidates at sampling time.", shown)

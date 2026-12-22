@@ -71,6 +71,7 @@ class NativeSession(QObject):
         from .scan_observer import ScanObserver
         self.observer = ScanObserver(self)
         self.observing = False
+        self.sample = None
         self.followup = self.picture = None
         self.archive = None
         self.resuming = False
@@ -103,6 +104,7 @@ class NativeSession(QObject):
         self.cancelling = False
         self.observer.stop()
         self.observing = False
+        self.sample = None
         self.followup = self.picture = self.question = None
         self.resuming = False
         if not preserve_text:
@@ -164,6 +166,7 @@ class NativeSession(QObject):
         self.final = ""
         self.panel.busy(False)
         self.observing = False
+        self.sample = None
         self.panel.line("App", "Reply cancelled. Conversation kept. Check the stage for any earlier movement.")
         followup, self.followup = self.followup, None
         if followup:
@@ -251,7 +254,7 @@ class NativeSession(QObject):
         elif kind == "transcript/done" and params.get("role") == "assistant":
             p.line("Assistant", params["text"])
 
-    def ask(self, message, *, observation=False, picture=None):
+    def ask(self, message, *, observation=False, picture=None, sample=None):
         p = self.panel
         if self.busy:
             return
@@ -270,7 +273,7 @@ class NativeSession(QObject):
         if self.realtime and self.thread and message:
             self.rpc(8, "thread/realtime/appendText", threadId=self.thread, text=message)
             return
-        self.observing, self.picture = observation, picture
+        self.observing, self.picture, self.sample = observation, picture, sample
         self.question = message
         if self.recover_for and self.recover_for != self.current():
             self.recent.clear()
@@ -500,6 +503,17 @@ class NativeSession(QObject):
         self.turn = None
         self.timer.stop()
         self.deadline = None
+        if self.sample:
+            number, field = self.sample
+            scan = self.panel.host.autoscan_tab
+            counts = scan.scan_counts
+            source = f"Scan {number}, field {field}."
+            if scan.scan_number != number:
+                source += " A different scan is now selected."
+            elif counts.get("positions") != field or counts.get("state") != "running":
+                source += (f" Scan now {counts.get('state', 'unknown')} at {counts.get('positions', 0)} fields"
+                           f" with {counts.get('candidate_regions', 0)} candidate regions.")
+            reply = source + "\n\n" + reply.strip()
         if self.question:
             if self.archive:
                 try:
@@ -511,6 +525,7 @@ class NativeSession(QObject):
                 self.recent.pop(0)
             self.question = None
         self.observing = False
+        self.sample = None
         self.panel.busy(False)
         if self.panel.voice.listener and self.panel.interrupt_voice and not self.panel.dictating:
             self.panel.voice.stop()

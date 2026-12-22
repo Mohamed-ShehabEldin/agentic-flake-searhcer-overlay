@@ -48,3 +48,34 @@ hardware, cold starts, latency and timeouts. Repeat and vary the task. For voice
 compare the original audio with the transcript first. Evaluate reasoning with that
 same transcript, then evaluate playback separately. Preserve natural variation.
 A small sample can identify a defect or a useful lead. It cannot establish parity.
+
+## Native checkpoint trial
+
+In a source checkout with the test dependencies, run the following command with
+an installed local model. Replace the provider with `chatgpt`, `openai`, `claude`
+or `deepseek` and supply the exact available model for a live cloud trial. ChatGPT
+uses browser login. API connections prompt for a key in a local terminal. Never
+put credentials in the command. The trial makes two live turns and may incur charges.
+
+```sh
+python tools/native_restart.py ollama qwen3.5:4b-q4_K_M --live
+```
+
+The trial closes the runtime process and clears the panel after the first response.
+It then reads the saved native checkpoint from a temporary folder and changes the
+simulated X jog from 5 to 23 steps. Look for evidence the agent can distinguish
+the old readings from the new measurements. Judge its scientific conclusions
+separately. Different explanations are welcome. This checks a runtime restart,
+not hardware operation, an OS crash or the durability of a provider account.
+
+A signed-in Codex trial and a local Qwen 3.5 4B trial recovered the sample name
+and reported the change with unchanged Y and speeds. The local model also inferred
+optical tolerance from motor steps without calibration. A Claude Code protocol
+trial used a simulated API and confirmed that the restarted process sent the
+earlier question and answer. It cannot assess Anthropic model quality.
+
+A paired Qwen 3.5 9B trial retained the specimen name through a tangent in both
+conditions. With lab tools the model queried seven tools and took about 147 seconds
+on the first question. Without them it took about 67 seconds. The embedded answer
+later overstated evidence of stage drift. These are single observations. Repeat
+with randomized order and additional objectives before drawing broad conclusions.

@@ -45,6 +45,7 @@ def observe(t, messages, emit, timeout=625):
 
     with patch.object(NativeTools, "call", trace), \
             patch.object(QMessageBox, "exec_", return_value=QMessageBox.Cancel), \
+            patch("flake_searcher.lab_compute.review", return_value=dict(isError=True, content=[dict(type="text", text="Trial · unavailable")])), \
             patch.object(panel.instrument_link, "image", return_value=None), \
             patch("flake_searcher.lab_notebook.notebook", return_value=False):
         for question in messages:
