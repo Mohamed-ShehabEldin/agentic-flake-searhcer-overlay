@@ -134,6 +134,27 @@ class LabTests(unittest.TestCase):
                     lab.read("stage", {"steps":1})
                 lab.reset()
 
+    def test_incomplete_exchange_keeps_prior_turn_and_drops_partial_results(self):
+        lab = self.p.other_lab
+        with patch.object(lab.transport, "ollama"):
+            lab.ask("ollama", "test", "", "", "Keep this label")
+            lab.receive(dict(message=dict(role="assistant", content="Juniper")))
+            original = list(lab.messages)
+            lab.ask("ollama", "test", "", "", "Failed question")
+            lab.receive(dict(message=dict(role="assistant", tool_calls=[
+                dict(function=dict(name="stage", arguments={}))])))
+            self.assertGreater(len(lab.messages), len(original))
+            lab.receive(dict(done_reason="length", message=dict(role="assistant", content="partial")))
+            self.assertIn("output limit", self.p.log.toPlainText())
+            self.assertIsNone(lab.request)
+            self.assertEqual(lab.messages, original)
+            lab.ask("ollama", "test", "", "", "Try again")
+            self.assertEqual(lab.messages[:-1], original)
+            lab.receive(dict(message=dict(role="assistant", content="Completed")))
+            self.assertEqual(len(lab.messages), 4)
+            self.p.clear.click()
+            self.assertFalse(lab.messages)
+
     def test_typed_followup_while_waiting_does_not_discard_thread(self):
         self.p.provider.setCurrentIndex(CLAUDE)
         self.p.investigate.trigger()

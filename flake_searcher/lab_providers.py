@@ -38,9 +38,15 @@ def payload(provider, model, effort, messages):
     return body
 
 
+class IncompleteResponse(ValueError):
+    """The provider explicitly reported reaching an output limit."""
+
+
 def advance(provider, data, messages, read):
     """Keep tool call IDs and native assistant messages together, with no text-to-action parsing."""
     if provider == "claude":
+        if data["stop_reason"] == "max_tokens":
+            raise IncompleteResponse()
         if data["stop_reason"] not in ("tool_use", "end_turn", "stop_sequence"):
             raise ValueError()
         blocks = data["content"]
@@ -52,6 +58,8 @@ def advance(provider, data, messages, read):
             return None
         return "\n".join(b["text"] for b in blocks if b["type"] == "text")
     if provider == "openai":
+        if (data.get("incomplete_details") or {}).get("reason") == "max_output_tokens":
+            raise IncompleteResponse()
         if data["status"] != "completed":
             raise ValueError()
         blocks = data["output"]
@@ -67,7 +75,7 @@ def advance(provider, data, messages, read):
     local = provider == "ollama"
     choice = data if local else data["choices"][0]
     if choice.get("done_reason" if local else "finish_reason") == "length":
-        raise ValueError()
+        raise IncompleteResponse()
     message = choice["message"]
     if message["role"] != "assistant":
         raise ValueError()
@@ -99,11 +107,16 @@ class ProviderThread(QObject):
     def reset(self):
         self.transport.cancel()
         self.messages = []
+        self.committed = 0
         self.key = self.identity = self.request = None
 
     def fail(self, message):
-        self.reset()
-        self.error.emit(message + " The next message starts a new investigation.")
+        # Never replay a dangling tool call, or lose earlier successful turns on a bad response.
+        self.transport.cancel()
+        del self.messages[self.committed:]
+        self.request = self.key = None
+        note = " Earlier turns are still available." if self.messages else ""
+        self.error.emit(message + note)
 
     def ask(self, provider, model, key, effort, text):
         if self.request:
@@ -146,9 +159,12 @@ class ProviderThread(QObject):
             if text is None:
                 self.send()
             elif isinstance(text, str) and text.strip():
+                self.committed = len(self.messages)
                 self.request = self.key = None
                 self.answer.emit(text.strip())
             else:
                 raise ValueError()
+        except IncompleteResponse:
+            self.fail("The model reached its output limit. Try a shorter question or another model.")
         except (AttributeError, IndexError, KeyError, TypeError, ValueError, RuntimeError, RecursionError):
             self.fail("Could not complete the tool exchange with this model.")
