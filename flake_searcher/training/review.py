@@ -1,5 +1,6 @@
 """Build and update one review per target, microscope and objective."""
 
+from collections import Counter
 import hashlib
 from time import perf_counter
 import json
@@ -81,12 +82,47 @@ def outline(bgr, xy, bg):
     return (contour.reshape(-1, 2) * step).tolist()
 
 
+PHOTO_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
+
+
+class NoTrainingPhotos(ValueError):
+    """The directory was readable, but had no supported photos directly inside."""
+
+
+def review_photos(source):
+    source = Path(source).resolve()
+    photos = []
+    other = Counter()
+    folders = 0
+    with os.scandir(source) as entries:
+        for entry in entries:
+            if entry.is_dir():
+                folders += 1
+            elif entry.is_file():
+                suffix = Path(entry.name).suffix.lower()
+                if suffix in PHOTO_EXTENSIONS:
+                    photos.append(source / entry.name)
+                else:
+                    other[suffix or "(no extension)"] += 1
+    if photos:
+        return sorted(photos)
+    count = sum(other.values())
+    details = (f"Found {count} other file{'s' if count != 1 else ''} "
+               f"and {folders} subfolder{'s' if folders != 1 else ''}.")
+    if other:
+        details += " File types include " + ", ".join(ext for ext, _ in other.most_common(5)) + "."
+    raise NoTrainingPhotos(
+        f"No training photos found directly in\n{source}\n\n{details}\n"
+        "Choose the folder containing PNG, JPEG, BMP or TIFF photos. "
+        "Subfolders are kept separate so different magnifications stay apart."
+    )
+
+
 def make_review(source, target, previous=None, progress=None):
     source = Path(source).resolve()
     if not target.strip():
         raise ValueError("Enter a target and magnification")
-    files = sorted(p for p in source.iterdir() if p.is_file() and
-                   p.suffix.lower() in {'.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff'})
+    files = review_photos(source)
     old = {r["sha256"]: r for r in previous["images"]} if previous else {}
     previous_hashes = {r["name"]: r["sha256"] for r in old.values()}
     records = []
@@ -108,8 +144,6 @@ def make_review(source, target, previous=None, progress=None):
             record = dict(name=path.name, sha256=sha, xy=xy, rgb=sample(bgr, xy),
                           bg=reference_rgb(bgr), decision="pending", rejected=[])
         records.append(record)
-    if not records:
-        raise ValueError("No supported images in this folder. Select one folder with photos.")
     if set(old) - seen:
         raise ValueError("Existing images are missing or have changed. Start a separate review.")
     return dict(format="flake-review-v1", source=str(source), target=target.strip(), images=records)

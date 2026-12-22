@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import cv2
 import numpy as np
 from PyQt5.QtCore import QTimer
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from flake_searcher.a_eye_tab import A_Eye_Tab
 from flake_searcher.autoscan_tab import ScanWorker
@@ -18,9 +18,9 @@ from flake_searcher.local_detector import LocalDetector
 from flake_searcher.main_window import MainWindow
 from flake_searcher.library import catalog
 from flake_searcher.pipeline import AutoScanPipeline
-from flake_searcher.review_dialog import ReviewDialog
+from flake_searcher.review_dialog import ReviewDialog, choose_photo_folder
 from flake_searcher.training.review import (
-    compare, fit, make_review, read_record, save_model, save_review, suggest_pending,
+    NoTrainingPhotos, compare, fit, make_review, read_record, save_model, save_review, suggest_pending,
 )
 
 
@@ -46,6 +46,46 @@ class LocalReviewTests(unittest.TestCase):
     def confirm(self):
         for row in self.rows:
             row["decision"] = "yes"
+
+    def test_photo_folder_diagnosis_is_specific_and_does_not_mix_objectives(self):
+        (self.root / "sample.png.txt").write_text("placeholder")
+        with self.assertRaises(NoTrainingPhotos) as error:
+            make_review(self.root, "BN")
+        self.assertIn(str(self.root.resolve()), str(error.exception))
+        self.assertIn("1 subfolder", str(error.exception))
+        self.assertIn(".txt", str(error.exception))
+        with self.assertRaises(FileNotFoundError):
+            make_review(self.root / "missing", "BN")
+        (self.root / "broken.png").write_bytes(b"not a photo")
+        with self.assertRaisesRegex(ValueError, "Could not decode"):
+            make_review(self.root, "BN")
+
+    def test_recover_by_picking_one_photo_in_the_intended_folder(self):
+        selected = self.photos / "BN_2-14.5.dielec.PNG"
+        (self.photos / "0.png").rename(selected)
+        (self.root / "another objective").mkdir()
+        (self.root / "another objective" / "3-21.100.png").write_bytes(selected.read_bytes())
+
+        def pick(box):
+            next(b for b in box.buttons() if b.text().startswith("Pick a photo")).click()
+
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.root)),
+              patch.object(QMessageBox, "exec_", pick),
+              patch.object(QFileDialog, "getOpenFileName", return_value=(str(selected), ""))):
+            source, count = choose_photo_folder(None, "Choose training photos")
+        self.assertEqual((source, count), (self.photos.resolve(), 2))
+        self.assertEqual({r["name"] for r in make_review(source, "BN")["images"]},
+                         {"1.png", selected.name})
+
+    def test_retry_or_cancel_empty_folder(self):
+        def retry(box):
+            next(b for b in box.buttons() if b.text().startswith("Choose folder")).click()
+
+        for choice in ("", str(self.photos)):
+            with (patch.object(QFileDialog, "getExistingDirectory", side_effect=[str(self.root), choice]),
+                  patch.object(QMessageBox, "exec_", retry)):
+                result = choose_photo_folder(None, "Choose training photos")
+            self.assertEqual(result, (self.photos.resolve(), 2) if choice else (None, 0))
 
     def test_beginner_workflow_uses_one_folder_and_only_activates_on_request(self):
         with (patch("flake_searcher.library.Path.home", return_value=self.root),

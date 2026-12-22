@@ -58,7 +58,11 @@ sample counts, calibration limits and possible overlap between targets.
 ## How the suggestions adapt
 
 Start **Train** with photos of one target at one objective. Only photos directly
-inside the selected folder are included. The first points favour coherent
+inside the selected folder are included. Check the folder name and photo count
+when naming your model. If no photos are found, check the path in the message.
+**Pick a photo…** locates the folder through one image and includes all PNG,
+JPEG, TIFF and BMP photos directly inside it. Subfolders stay separate.
+The first points favour coherent
 contrast patches near the centre. Move the white point in either view before
 confirming. The outline is approximate.
 

@@ -50,7 +50,8 @@ environment setup usable without a Python editor.
   Three identical smart frames stop further travel, but compression noise
   can defeat this guard. Hardware disconnect must stay accessible.
 - **Train** uses `training_tab.py`, `review_dialog.py` and `training/`.
-  A review is per target and objective. Multiple positives on one photo
+  A review is per target and objective. Picking a photo to locate a folder
+  still uses only files directly in that folder. Multiple positives on one photo
   remain together in validation. Adaptive suggestions use confirmed examples.
   No automatic relabelling, overwriting, retraining or detector switching.
   Guided neural training needs both classes. SAM 2 is optional for expert

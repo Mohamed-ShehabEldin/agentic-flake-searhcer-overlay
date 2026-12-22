@@ -16,6 +16,7 @@ from .local_detector import LocalDetector, version_name
 from .library import library_root, display_name
 from .training.suggestions import examples, suggest_flake, suggest_background
 from .training.review import (
+    NoTrainingPhotos, PHOTO_EXTENSIONS, review_photos,
     positives,
     check_destination, compare, fit, make_review, outline, read_record,
     sample, save_model, save_review, short_name, suggest_pending, verify_samples,
@@ -129,15 +130,46 @@ def button(text, fn):
     return control
 
 
+def choose_photo_folder(parent, title):
+    source = QFileDialog.getExistingDirectory(parent, title)
+    while source:
+        try:
+            files = review_photos(source)
+            return files[0].parent, len(files)
+        except NoTrainingPhotos as exc:
+            box = QMessageBox(parent)
+            box.setWindowTitle("Locate training photos")
+            box.setIcon(QMessageBox.Warning)
+            box.setTextFormat(Qt.PlainText)
+            box.setText(str(exc))
+            box.setInformativeText("Pick one photo to use all supported photos in its folder.")
+            pick = box.addButton("Pick a photo…", QMessageBox.AcceptRole)
+            retry = box.addButton("Choose folder…", QMessageBox.ActionRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec_()
+            if box.clickedButton() is pick:
+                patterns = " ".join("*" + ext for ext in PHOTO_EXTENSIONS)
+                photo, _ = QFileDialog.getOpenFileName(
+                    parent, "Use the folder containing this photo", source, f"Photos ({patterns})")
+                source = str(Path(photo).parent) if photo else ""
+            elif box.clickedButton() is retry:
+                source = QFileDialog.getExistingDirectory(parent, title, source)
+            else:
+                break
+    return None, 0
+
+
 def open_review(parent, create, name=None):
     try:
         if create:
-            source = QFileDialog.getExistingDirectory(parent, "Photos for one target and magnification")
+            source, count = choose_photo_folder(parent, "Photos for one target and magnification")
             if not source:
                 return
             target, ok = QInputDialog.getText(
-                parent, "Name your model", "Material, layers and objective (e.g. Few-layer graphene 5×)",
-                text=getattr(parent, "requested_target", "") or Path(source).name)
+                parent, "Name your model",
+                f"{count} photo{'s' if count != 1 else ''} in {source.name}\n"
+                "Material, layers and objective (e.g. Few-layer graphene 5×)",
+                text=getattr(parent, "requested_target", "") or source.name)
             if not ok:
                 return
             folder = library_root()
@@ -162,7 +194,7 @@ def open_review(parent, create, name=None):
             if project.get("format") != "flake-review-v1" or not project["images"]:
                 raise ValueError("Expected a .review.json file")
             if not Path(project["source"]).is_dir():
-                source = QFileDialog.getExistingDirectory(parent, "Locate the original photo folder")
+                source, _ = choose_photo_folder(parent, "Locate the original photo folder")
                 if not source:
                     return
                 project = run_job(parent, "Verifying photos…",
