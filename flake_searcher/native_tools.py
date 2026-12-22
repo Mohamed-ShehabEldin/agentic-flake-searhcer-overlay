@@ -199,6 +199,12 @@ class NativeTools(InstrumentTools):
 
     def readback(self):
         p = self.panel
+        if self.owner is not None and self.motion_receipt and (
+                self.owner is not p.pending or self.owner[2] <= monotonic()):
+            if self.owner is p.pending:
+                p.dismiss()
+            p.line("App", "This movement preview is no longer actionable. Check Stage before requesting a new one.")
+            return
         if self.owner is not None and self.owner is p.pending and self.motion_receipt:
             if self.motion_receipt != p.axes.describe_draft() or self.owner[1] != state_key(p.host):
                 p.dismiss()

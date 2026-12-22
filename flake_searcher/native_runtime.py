@@ -6,8 +6,9 @@ import shutil
 import socket
 import sys
 import tempfile
+from time import monotonic
 
-from PyQt5.QtCore import QObject, QProcess, QTimer
+from PyQt5.QtCore import QObject, QProcess, QTimer, Qt
 from PyQt5.QtNetwork import QTcpSocket
 
 from . import agent_transport
@@ -52,8 +53,21 @@ class NativeSession(QObject):
         self.thread = self.turn = self.pending = self.identity = None
         self.active = self.busy = self.vision = self.realtime = False
         self.timer = QTimer(self)
+        self.deadline = None
+        self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(lambda: self.fail("The runtime timed out. Check the last action locally."))
+
+    def tool_progress(self):
+        # Only inference gets extra time. Never renew approvals or motion leases here.
+        if self.deadline is None or not self.busy or not self.timer.isActive():
+            return
+        left = int((self.deadline - monotonic()) * 1000)
+        if left <= 0:
+            self.fail("The local agent reached its ten-minute turn limit.")
+            return
+        self.timer.start(min(300000, left))
+        self.panel.voice_status("Local model working… Cancel to end this session.")
 
     def can_call(self):
         return self.active and (self.busy or self.realtime) and self.current() == self.identity
@@ -64,6 +78,7 @@ class NativeSession(QObject):
 
     def reset(self):
         self.timer.stop()
+        self.deadline = None
         self.audio.stop()
         if self.realtime and self.proc and self.thread:
             self.rpc(9, "thread/realtime/stop", threadId=self.thread)
@@ -170,6 +185,7 @@ class NativeSession(QObject):
         self.busy = True
         self.final = ""
         p.busy(True)
+        self.deadline = monotonic() + 600 if provider == OLLAMA else None
         self.timer.start(300000 if provider == OLLAMA else 180000)
         if self.proc:
             self.send_turn()
@@ -342,6 +358,7 @@ class NativeSession(QObject):
         self.busy = False
         self.turn = None
         self.timer.stop()
+        self.deadline = None
         self.panel.busy(False)
         self.panel.say(reply.strip(), "Assistant")
         if self.tools:
@@ -391,6 +408,10 @@ class NativeSession(QObject):
             r = self.tools.call(params["tool"], params["arguments"])
             if self.proc is not proc:
                 return
+            if not r["isError"]:
+                self.tool_progress()
+                if self.proc is not proc:
+                    return
             items = [dict(type="inputText",text=b["text"]) if b["type"]=="text" else
                      dict(type="inputImage",imageUrl="data:image/png;base64,"+b["data"]) for b in r["content"]]
             self.write(dict(id=i, result=dict(success=not r["isError"],contentItems=items)))

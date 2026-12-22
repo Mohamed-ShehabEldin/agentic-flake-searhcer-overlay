@@ -233,6 +233,43 @@ class NativeTests(unittest.TestCase):
         audio.speaker.reset.assert_called_once()
         audio.stop()
 
+    def test_offline_progress_never_extends_physical_approval(self):
+        with patch.object(self.p.transport, "ollama"):
+            self.configure(OLLAMA)
+        tools = self.begin()
+        r = self.runtime
+        r.deadline = 650
+        r.timer.start(2000)
+        with patch("flake_searcher.native_runtime.monotonic", return_value=300) as now, \
+                patch.object(r, "write"):
+            def call(name, args):
+                r.from_codex(dict(method="item/tool/call",id=41,params=dict(
+                    threadId="thread",turnId="turn",tool=name,arguments=args)))
+            call("move_stage", dict(direction="-X", steps=21))
+            self.assertEqual(r.timer.interval(), 300000)
+            receipt = self.p.pending
+            now.return_value = 640
+            call("drafts", {})
+            self.assertEqual(r.timer.interval(), 10000)
+            self.assertIs(self.p.pending, receipt)
+            now.return_value = 649
+            call("bogus", {})
+            self.assertEqual(r.timer.interval(), 10000)
+            now.return_value = 651
+            call("stage", {})
+            self.assertFalse(r.active)
+            self.assertIsNone(self.p.pending)
+            self.assertTrue(tools.call("request_run", {})["isError"])
+            self.assertEqual(self.t.mc.get_x(), 0)
+
+    def test_expired_preview_is_labelled_even_if_model_is_slow(self):
+        tools = self.begin()
+        tools.call("move_stage", dict(direction="+Y", steps=9))
+        self.p.dismiss()
+        self.runtime.done("Here is the plan.")
+        self.assertIn("no longer actionable", self.p.log.toPlainText())
+        self.assertIsNone(self.p.pending)
+
     def test_local_model_mismatch_and_tool_failure_end_safely(self):
         with patch.object(self.p.transport,"ollama"):
             self.configure(OLLAMA)

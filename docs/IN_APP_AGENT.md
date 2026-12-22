@@ -35,6 +35,11 @@ or modes, cancelling an active request, a timeout or a process failure ends the 
 There is no automatic provider switch or replay of a physical command. Save important
 notes locally and explicitly share them again when starting over.
 
+For local Ollama, a successful tool call gives the model up to five more minutes
+to respond, capped at ten minutes total per turn. **Cancel** ends the request.
+This never extends movement approvals. If a preview expires while the model
+works, check the stage and request a fresh preview before taking action.
+
 ## What can happen on the PC?
 
 - The runtime can request current Stage, detector and scan readings. A controller
