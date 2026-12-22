@@ -110,6 +110,52 @@ class GuidedReviewTests(unittest.TestCase):
         self.assertEqual((len(negative), len(positive)), (25, 50))
         self.assertEqual(len(np.unique(positive, axis=0)), 2)
 
+    def test_neural_multiple_marks_and_local_corrections(self):
+        from flake_searcher.training.review import positives
+        dlg = self.dialog(neural=True)
+        dlg.select([45, 80])
+        dlg.add_more.click()
+        dlg.select([180, 110])
+        dlg.yes.click()
+        self.assertFalse(dlg.row["rejected"])  # suggestion isn't a label
+        dlg.select([183, 114])
+        self.assertFalse(dlg.yes.isEnabled())
+        self.assertFalse(dlg.decide("no"))
+        dlg.select([300, 180])
+        dlg.add_more.click()
+        self.assertFalse(dlg.train_button.isEnabled())
+        self.assertIsNone(dlg.xy)
+        self.assertEqual(dlg.index, 0)
+        dlg.select([350, 160])
+        dlg.yes.click()
+        self.assertEqual(dlg.index, 1)
+        self.assertFalse(dlg.row["rejected"])
+        saved = json.loads(self.path.read_text())
+        self.assertEqual([len(c) for c in training_examples(saved, lambda *_: None)], [50, 50])
+        dlg.go(0)
+        dlg.select([301, 181])
+        self.assertFalse(dlg.yes.isEnabled())
+        dlg.select([300, 180])
+        dlg.remove_button.click()
+        self.assertEqual([p["xy"] for p in dlg.row["rejected"]], [[350, 160]])
+        dlg.select([45, 80])
+        dlg.remove_button.click()
+        self.assertEqual([p["xy"] for p in positives(dlg.row)], [[180, 110]])
+        dlg.select([45, 80])
+        dlg.reject_button.click()
+        dlg.select([45, 80])
+        dlg.yes.click()
+        self.assertEqual(dlg.index, 0)
+        row = json.loads(self.path.read_text())["images"][0]
+        self.assertEqual([p["xy"] for p in positives(row)], [[180, 110], [45, 80]])
+        self.assertEqual([p["xy"] for p in row["rejected"]], [[350, 160]])
+
+    def test_neural_legacy_overlapping_patches_preserve_targets(self):
+        self.rows[0].update(decision="yes", xy=[45, 80], rejected=[dict(xy=[46, 80])])
+        before = copy.deepcopy(self.project)
+        self.assertEqual([len(c) for c in training_examples(self.project, lambda *_: None)], [5, 25])
+        self.assertEqual(before, self.project)
+
     def test_beginner_can_use_both_methods_and_expert_keeps_manual(self):
         tab = TrainingAiTab()
         self.addCleanup(tab.close)

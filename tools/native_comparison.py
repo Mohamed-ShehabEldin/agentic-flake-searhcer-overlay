@@ -79,7 +79,8 @@ def run(folder, model, mode, messages, emit):
             raise ValueError("Model missing from app")
         panel.model.setCurrentIndex(index)
         wait_until(lambda: (panel.model.currentData() or {}).get("checked"), 15)
-        panel.native_mode.trigger()
+        if not panel.native_mode.isChecked():
+            raise RuntimeError("Native agent did not start.")
         if mode == "plain":
             stack.enter_context(patch.object(panel.native, "start_thread", lambda: plain_thread(panel.native)))
         observe(t, messages, emit)

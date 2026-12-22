@@ -121,6 +121,7 @@ def replay(t, model, image, thinking, count):
         raise ValueError("The app could not find the requested local model")
     p.model.setCurrentIndex(index)
     wait_until(lambda: p.model.currentData().get("checked"), 12)
+    p.host.expert.setChecked(True)
     p.operator_mode.trigger()
     effort = p.effort.findData("on" if thinking else "off")
     if effort < 0:

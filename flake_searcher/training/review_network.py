@@ -8,7 +8,7 @@ import numpy as np
 
 from ..detector import compute_background_color
 from ..local_detector import version_name
-from .review import positives, check_destination, read_record, short_name
+from .review import PATCH_RADIUS, patches_overlap, positives, check_destination, read_record, short_name
 
 
 def training_examples(project, progress):
@@ -20,17 +20,28 @@ def training_examples(project, progress):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         # Match the exact per-channel mode used by test_grid_batched.
         bg = compute_background_color(rgb)
+        targets = [p["xy"] for p in positives(row)]
         points = [(0, p["xy"]) for p in row["rejected"]]
-        points.extend((1, p["xy"]) for p in positives(row))
+        points.extend((1, xy) for xy in targets)
         for label, (x, y) in points:
             if not (0 <= x < rgb.shape[1] and 0 <= y < rgb.shape[0]):
                 raise ValueError("A labelled point lies outside its photo.")
-            patch = rgb[max(0, y-2):y+3, max(0, x-2):x+3].reshape(-1, 3)
+            radius = PATCH_RADIUS
+            x0, y0 = max(0, x-radius), max(0, y-radius)
+            area = rgb[y0:y+radius+1, x0:x+radius+1]
+            patch = area.reshape(-1, 3)
             # Avoid assigning the same label across a sharp colour boundary.
             keep = np.max(np.abs(patch.astype(int) - rgb[y, x]), axis=1) <= 5
+            # Older reviews can have overlapping marks. Protect every target
+            # patch without rewriting any saved points.
+            if not label:
+                for tx, ty in targets:
+                    if patches_overlap((x, y), (tx, ty)):
+                        keep.reshape(area.shape[:2])[max(0, ty-radius-y0):ty+radius+1-y0,
+                                                     max(0, tx-radius-x0):tx+radius+1-x0] = False
             samples[label].extend(bg + pixel for pixel in patch[keep].tolist())
     if not samples[0] or not samples[1]:
-        raise ValueError("Confirm a flake and a non-target patch before training.")
+        raise ValueError("Confirm a flake and a separate non-target patch away from all flake markers.")
     return tuple(np.asarray(samples[k], dtype=np.float32) / 255 for k in (0, 1))
 
 

@@ -5,8 +5,9 @@ Agent opens first in beginner mode. Choose **List models**, **Check view** or
 have been checked. Choose **Check axes** before the first movement. Once you
 find a corner, the travel preview rejects a pitch that points out of the chip.
 
-For general conversation and multi-step tasks in the Agent tab, connect a model
-and choose **Actions → Start in-app agent**. See the [in-app runtime guide](IN_APP_AGENT.md)
+Connecting a model starts the in-app agent automatically in v0.5.2.
+The shortcuts below describe the Offline guide and classic chat.
+See the [in-app runtime guide](IN_APP_AGENT.md)
 for provider requirements, approvals and experimental live voice.
 
 To keep your conversation inside a separate agent application, see
@@ -14,7 +15,7 @@ To keep your conversation inside a separate agent application, see
 
 ## Try the supervised agent
 
-In **Agent**, connect a provider and select the model, then choose **Actions → Supervised agent**.
+In **Agent**, connect a provider, enable **Expert** and choose **In-app agent → Supervised agent**.
 This starts a fresh conversation. The same menu lets you end it.
 
 Ask a question in your own words. This mode uses a continuing, isolated Codex App Server
@@ -54,7 +55,7 @@ catalogue says nothing about which objective is on the microscope.
 
 1. In **Agent**, connect ChatGPT, Ollama, Claude API, OpenAI API or DeepSeek API.
    Select a model with tool support. For this mode use Auto, Default or a single effort level.
-2. Choose **Actions → Investigate · read only**. This opens a fresh text conversation
+2. Enable **Expert** and choose **In-app agent → Investigate · read only**. This opens a fresh text conversation
    in the same panel, clears pending proposals and leaves an active scan running.
 3. Ask a scientific question. For example, “Which completed scan covered more fields
    per minute? Did it also find more candidate regions per field?” Each **Reading**

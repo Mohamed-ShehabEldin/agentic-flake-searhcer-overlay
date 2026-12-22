@@ -34,6 +34,7 @@ class SupervisedTests(unittest.TestCase):
         with patch.object(p.transport, "ollama"):
             p.provider.setCurrentIndex(provider)
         p.api_key = "test"
+        p.host.expert.setChecked(True)
         p.catalog_ready([dict(id="fixture", effort=[], checked=True, tools=True, vision=True)])
         p.operator_mode.trigger()
 

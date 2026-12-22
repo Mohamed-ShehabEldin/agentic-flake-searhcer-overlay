@@ -1,5 +1,5 @@
 """Account-scoped choices and session-only API credentials."""
-from PyQt5.QtCore import Qt, QUrl
+from PyQt5.QtCore import Qt, QUrl, QSignalBlocker
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
@@ -136,25 +136,30 @@ class ProviderControls:
 
     def catalog_ready(self, entries):
         self.busy(False)
-        self.model.clear()
         provider = self.provider.currentIndex()
-        for item in entries:
-            name = item["id"]
-            self.model.addItem(name, item)
-            note = " · Recommended" if item.get("default") else ""
-            self.model.setItemData(self.model.count()-1, name + note, Qt.ToolTipRole)
+        if provider == OFFLINE:
+            return
+        if entries and not (self.operator_mode.isChecked() or self.investigate.isChecked()):
+            self.native_mode.setChecked(True)
+        with QSignalBlocker(self.model):
+            self.model.clear()
+            for item in entries:
+                name = item["id"]
+                self.model.addItem(name, item)
+                note = " · Recommended" if item.get("default") else ""
+                self.model.setItemData(self.model.count()-1, name + note, Qt.ToolTipRole)
         if not entries:
             if provider == CHATGPT:
-                self.model.addItem("Codex default")
-                self.line("App", "Model list unavailable. Codex will choose its default.")
+                self.line("App", "Model list unavailable. Sign out and reconnect to select a model.")
             elif provider == OLLAMA:
                 self.line("App", "Install a local Ollama chat model and click Reload.")
             else:
                 self.line("App", "No compatible models returned. Check API access and reconnect.")
         self.model.setVisible(self.model.count() > 0)
-        self.select_efforts()
         if entries:
-            self.line("App", f"Selected {self.model.currentText()}. Choose Actions → Start in-app agent for a continuing conversation with your instruments.")
+            self.clear_chat()
+            self.line("App", f"Selected {self.model.currentText()}.")
+        self.select_efforts()
 
     def select_efforts(self):
         item = self.model.currentData() or {}

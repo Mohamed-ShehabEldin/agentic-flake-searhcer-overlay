@@ -31,7 +31,6 @@ class NativeTests(unittest.TestCase):
         p.provider.setCurrentIndex(provider)
         p.api_key = "simulated"
         p.catalog_ready([dict(id="fixture-model", effort=[], checked=True, tools=True, vision=True)])
-        p.native_mode.trigger()
         self.assertTrue(p.native_mode.isChecked())
 
     def begin(self):

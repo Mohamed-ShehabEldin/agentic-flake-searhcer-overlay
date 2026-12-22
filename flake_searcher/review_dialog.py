@@ -17,7 +17,7 @@ from .library import library_root, display_name
 from .training.suggestions import examples, suggest_flake, suggest_background
 from .training.review import (
     NoTrainingPhotos, PHOTO_EXTENSIONS, review_photos,
-    positives,
+    positives, patches_overlap,
     check_destination, compare, fit, make_review, outline, read_record,
     sample, save_model, save_review, short_name, suggest_pending, verify_samples,
 )
@@ -117,8 +117,15 @@ class ImageView(QWidget):
             return
         frame = self.viewport()
         if frame.contains(event.localPos()):
-            point = self.source.topLeft() + (event.localPos()-frame.topLeft()) * (
-                self.source.width()/frame.width())
+            scale = self.source.width()/frame.width()
+            point = self.source.topLeft() + (event.localPos()-frame.topLeft()) * scale
+            # Select the existing mark when clicking its ring in either view.
+            if self.labels:
+                distance, nearest = min((((point.x()-x)**2 + (point.y()-y)**2), [x, y])
+                                        for (x, y), _ in self.labels)
+                if distance <= (7 * scale)**2:
+                    self.selected.emit(nearest)
+                    return
             self.selected.emit([min(self.image.width()-1, int(point.x())),
                                 min(self.image.height()-1, int(point.y()))])
 
@@ -289,6 +296,12 @@ class ReviewDialog(QDialog):
         self.marks.setChecked(True)
         self.marks.toggled.connect(self.render)
         options.addWidget(self.marks)
+        if neural:
+            self.here = QLabel()
+            options.addWidget(self.here)
+            self.remove_button = button("Remove mark", self.remove_mark)
+            self.remove_button.setToolTip("Click a saved green or gold ring first.")
+            options.addWidget(self.remove_button)
         self.colors = QLabel()
         self.colors.setVisible(expert)
         options.addStretch()
@@ -299,14 +312,17 @@ class ReviewDialog(QDialog):
         self.yes.setObjectName("confirm")
         actions.addWidget(self.yes)
         self.add_more = button("+ Add another", self.add_another)
-        self.add_more.setToolTip("Save the selected flake and stay on this photo to mark another.")
+        self.add_more.setToolTip("Save this point and stay on the same photo to mark another.")
         actions.addWidget(self.add_more)
         if expert or neural:
-            self.reject = button("Mark non-target", lambda: self.decide("no"))
-            actions.addWidget(self.reject)
+            self.reject_button = button("Mark non-target", self.mark_other)
+            actions.addWidget(self.reject_button)
         self.skip = button("Skip photo", self.skip_step)
         actions.addWidget(self.skip)
-        actions.addWidget(button("Clear photo labels", self.clear_labels))
+        if neural:
+            options.addWidget(button("Clear photo labels", self.clear_labels))
+        else:
+            actions.addWidget(button("Clear photo labels", self.clear_labels))
         actions.addStretch()
         self.status = QLabel()
         actions.addWidget(self.status)
@@ -334,7 +350,7 @@ class ReviewDialog(QDialog):
         tools.addWidget(self.use_button)
         tools.addStretch()
         tools.addWidget(button("Close", self.accept))
-        self.info = QLabel("Confirm a flake and a non-target patch to train. Each run saves a new model."
+        self.info = QLabel("Only marked patches train the network. Click a green or gold ring to change or remove it."
                            if neural else "Confirm at least one flake to train. Each run saves a new model.")
         self.info.setWordWrap(True)
         self.info.setTextFormat(Qt.PlainText)
@@ -418,20 +434,38 @@ class ReviewDialog(QDialog):
         labels = {"yes": "Confirmed", "no": "Non-target saved", "unsure": "Skipped",
                   "pending": "Awaiting review"}
         changed = self.manual and self.xy != self.row["xy"]
-        self.yes.setText("Confirm non-target" if self.background else "Confirm flake")
         saved_point = any(p["xy"] == self.xy for p in positives(self.row))
-        self.yes.setEnabled(bool(self.xy) and not (saved_point and (self.background or self.adding)))
-        self.add_more.setEnabled(self.background or (bool(self.xy) and self.yes.isEnabled()))
+        gold = any(p.get("xy") == self.xy for p in self.row["rejected"]) if self.xy else False
+        conflict = self.neural and self.xy and any(patches_overlap(p["xy"], self.xy)
+                                                   for p in positives(self.row))
+        near_gold = self.neural and self.xy and any(
+            p["xy"] != self.xy and patches_overlap(p["xy"], self.xy) for p in self.row["rejected"])
+        can_reject = bool(self.xy) and not (saved_point or gold or conflict)
+        can_confirm = bool(self.xy) and not (saved_point and self.adding or near_gold
+                                             or self.neural and gold and not self.manual)
+        self.yes.setText("Confirm non-target" if self.background else
+                         "Change to flake" if self.neural and gold else "Confirm flake")
+        self.yes.setEnabled(can_reject if self.background else can_confirm)
+        self.add_more.setText("+ Add non-target" if self.background else "+ Add another")
+        self.add_more.setEnabled(self.yes.isEnabled() and not (self.neural and gold))
         self.skip.setText("Skip background" if self.background else "Skip photo")
         if self.adding:
             self.skip.setText("Cancel addition" if self.xy else "Done adding")
         if self.expert or self.neural:
-            self.reject.setVisible(not self.background)
-            self.reject.setEnabled(bool(self.xy) and not saved_point)
+            self.reject_button.setText(("Change to flake" if gold else "Add flake instead")
+                                       if self.background else "Mark non-target")
+            self.reject_button.setEnabled(
+                bool(self.xy and self.manual and not saved_point and not near_gold)
+                if self.background else can_reject)
+        if self.neural:
+            self.remove_button.setEnabled(self.manual and (saved_point or gold))
+            self.here.setText(f"This photo · Flakes {len(positives(self.row))} · Non-targets {len(self.row['rejected'])}")
         if self.background:
-            hint = "Step 2 of 2 · Green marks your flake. Move the white point to bare substrate if needed."
+            hint = "Select bare substrate or a distractor. + Add non-target saves it and stays here. Confirm non-target finishes this photo."
             if not self.xy:
-                hint = "Step 2 of 2 · Click a background point. No clear patch was found."
+                hint = "Click another background or distractor. Only confirmed patches count as non-targets."
+            if self.row["rejected"]:
+                self.skip.setText("Done with photo")
             status = "Flake saved"
         else:
             prefix = "Step 1 of 2 · " if self.neural else ""
@@ -452,6 +486,13 @@ class ReviewDialog(QDialog):
         if self.adding:
             hint = "Click another flake. Confirm to finish, or use + Add another to keep marking this photo."
             status = f"{len(positives(self.row))} saved here"
+        if self.neural and self.manual and self.xy:
+            if gold:
+                hint = "Gold marks a saved non-target. Change it to a flake or remove it."
+            elif saved_point:
+                hint = "Green marks a saved flake. Use Remove mark to undo this label."
+            elif conflict or near_gold:
+                hint = "Keep green and gold patches separate. Choose a point farther from the other label."
         self.note.setText(hint)
         self.status.setText(status)
         ready = yes > 0 and (not self.neural or negatives > 0)
@@ -471,21 +512,24 @@ class ReviewDialog(QDialog):
             self.info.setText("Training needs both a confirmed flake and a confirmed non-target patch.")
 
     def add_another(self):
-        if not self.background and not self.decide("yes", stay=True):
+        background = self.background
+        if not self.decide("no" if background else "yes", stay=True):
             return
-        self.background = False
-        self.manual = self.adding = True
+        self.background = background
+        self.adding = not background
+        self.manual = True
         self.xy = None
         self.render()
 
+    def mark_other(self):
+        self.decide("yes" if self.background else "no", stay=True)
+
     def confirm(self):
         if not self.background:
-            self.decide("yes")
+            correcting = self.neural and any(p["xy"] == self.xy for p in self.row["rejected"])
+            self.decide("yes", stay=correcting)
             return
-        if not self.xy or any(p["xy"] == self.xy for p in positives(self.row)):
-            return
-        point = dict(xy=self.xy, rgb=sample(self.bgr, self.xy))
-        if self.commit(dict(self.row, rejected=self.row["rejected"] + [point])):
+        if self.decide("no", stay=True):
             self.advance()
 
     def skip_step(self):
@@ -496,6 +540,9 @@ class ReviewDialog(QDialog):
             return
         if not self.background:
             self.decide("unsure")
+        elif self.row["rejected"]:
+            self.load(self.index)
+            self.advance()
         elif self.commit(dict(self.row, background_skipped=True)):
             self.advance()
 
@@ -522,11 +569,30 @@ class ReviewDialog(QDialog):
     def clear_labels(self):
         self.commit(dict(self.row, decision="pending", additional=[], rejected=[], background_skipped=False))
 
+    def remove_mark(self):
+        if not self.manual or not self.xy:
+            return
+        keep = [p for p in positives(self.row) if p["xy"] != self.xy]
+        rejected = [p for p in self.row["rejected"] if p["xy"] != self.xy]
+        new = dict(self.row, rejected=rejected, additional=keep[1:])
+        if keep:
+            new.update(xy=keep[0]["xy"], rgb=keep[0]["rgb"])
+        else:
+            new.update(decision="no" if rejected else "pending", background_skipped=False)
+        self.commit(new)
+
     def decide(self, decision, stay=False):
         if self.xy is None:
             return False
         saved = positives(self.row)
         duplicate = any(p["xy"] == self.xy for p in saved)
+        if self.neural:
+            if decision == "no" and (any(patches_overlap(p["xy"], self.xy) for p in saved)
+                                     or any(p["xy"] == self.xy for p in self.row["rejected"])):
+                return False
+            if decision == "yes" and any(p["xy"] != self.xy and patches_overlap(p["xy"], self.xy)
+                                         for p in self.row["rejected"]):
+                return False
         if duplicate and decision == "no":
             return False
         rgb = sample(self.bgr, self.xy)

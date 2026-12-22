@@ -31,7 +31,7 @@ class SavedTests(unittest.TestCase):
         p.provider.setCurrentIndex(OPENAI)
         p.api_key = "not-a-real-credential"
         p.catalog_ready([dict(id="mock", tools=True, checked=True, vision=True)])
-        p.native_mode.trigger()
+        self.assertTrue(p.native_mode.isChecked())
         self.r = p.native
 
     def begin(self):

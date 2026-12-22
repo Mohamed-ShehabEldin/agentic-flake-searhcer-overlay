@@ -86,6 +86,7 @@ class LabTests(unittest.TestCase):
         panel.provider.setCurrentIndex(CLAUDE)
         panel.api_key = "placeholder"
         panel.list_models(["test-claude"])
+        panel.host.expert.setChecked(True)
         panel.investigate.trigger()
         lab = panel.other_lab
         with patch.object(lab.transport, "cloud") as cloud, patch.object(panel, "resolve_choice",

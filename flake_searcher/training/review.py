@@ -225,6 +225,14 @@ def positives(row):
     return [row, *row.get("additional", [])]
 
 
+PATCH_RADIUS = 2
+
+
+def patches_overlap(a, b):
+    """Two 5 × 5 training patches must not teach opposing labels on the same pixels."""
+    return max(abs(a[0]-b[0]), abs(a[1]-b[1])) <= 2 * PATCH_RADIUS
+
+
 def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=0,
         min_area_px=1000, max_aspect=10):
     include, exclude = [], []

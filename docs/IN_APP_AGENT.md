@@ -4,13 +4,18 @@ Available since Agentic Flake Searcher v0.5.0. Start with the stage disconnected
 
 1. Launch the app with **Start Agentic Flake Searcher.cmd** on Windows or the
    **.command** launcher on Mac. Open **Agent**. [Update an older installation](../README.md#update-or-go-back-to-an-older-version).
-2. Connect the provider and select a specific model. Choose **Actions → Start in-app agent**.
-   Switching modes clears the existing conversation. The bottom menu now says **In-app agent**.
+2. Connect the provider and select a model. Since v0.5.2, the bottom menu
+   changes to **In-app agent** automatically. Stay there during scans.
+   On v0.5.0 and v0.5.1, choose **Actions → Start in-app agent** once.
 3. Ask a question in your own words. You can change topics, ask for an explanation,
    ask the agent to inspect readings or revise a plan. Check the actual preview
    before approving anything. A reply can be wrong even when it sounds confident.
-4. Choose **Clear** for a fresh session. Choose **In-app agent → End in-app agent**
-   to return to the usual controls. On a shared PC sign out of the provider and browser.
+4. Choose **Clear** for a fresh session. On a shared PC sign out of the provider and browser.
+
+**Expert** reveals alternate modes without interrupting your chat. Selecting
+**Switch to classic chat**, **Supervised agent** or **Investigate · read only**
+starts a new conversation. Save your chat first. Use **Start in-app agent**
+to return. The **Offline guide** remains available without an account.
 
 ## Which agent runs?
 

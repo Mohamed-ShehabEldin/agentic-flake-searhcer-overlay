@@ -70,7 +70,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Agentic Flake Searcher · Preview")
         self.window_title_label.setText("Flake Agent")
         self.expert = QCheckBox("Expert")
-        self.expert.setToolTip("Show manual training, detector settings and extra stage controls")
+        self.expert.setToolTip("Show alternate chat modes, manual training, detector settings and extra stage controls")
         self.window_header_layout.insertWidget(2, self.expert)
         self.expert.toggled.connect(self.set_expert)
         self.ai_tab.use_model.connect(self.use_model)
@@ -99,6 +99,7 @@ class MainWindow(QMainWindow):
         self._show_external_move_handle()
 
     def set_expert(self, enabled):
+        self.agent.set_expert(enabled)
         self.autoscan_tab.expert = enabled
         self.autoscan_tab.update_mode()
         self.ai_tab.set_expert(enabled)

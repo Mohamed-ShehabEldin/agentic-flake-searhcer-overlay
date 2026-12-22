@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt5.QtWidgets import QApplication
 from flake_searcher.main_window import MainWindow
 from flake_searcher.agent_api import handle, model_catalog, chat_request, read_reply, request_json, ProviderError
-from flake_searcher.provider_controls import OPENAI, CLAUDE, DEEPSEEK, CHATGPT
+from flake_searcher.provider_controls import OPENAI, CLAUDE, DEEPSEEK, CHATGPT, OLLAMA, OFFLINE
 from flake_searcher.agent import SCHEMA
 
 
@@ -74,6 +74,52 @@ class Controls(unittest.TestCase):
         self.window.tab_widget.setCurrentWidget(self.panel)
         self.app.processEvents()
 
+    def test_native_default_and_expert_visibility_preserve_the_selected_thread(self):
+        p = self.panel
+        with patch.object(p.transport, "ollama"), patch.object(p.native, "ask") as ask:
+            for provider in (CHATGPT, OPENAI, OLLAMA, CLAUDE, DEEPSEEK):
+                with self.subTest(provider=provider):
+                    p.provider.setCurrentIndex(provider)
+                    p.transport.signed_in = provider == CHATGPT
+                    p.api_key = "fixture"
+                    p.catalog_ready([dict(id="sample", checked=True, tools=True, effort=["high"])])
+                    self.assertTrue(p.native_mode.isChecked())
+                    self.assertEqual(p.quick.text(), "In-app agent")
+                    self.assertTrue(p.watch_scan.isVisible() and p.saved_chats.isVisible())
+                    self.assertFalse(any(action.isVisible() for action in (
+                        p.investigate, p.operator_mode, p.native_mode, p.instrument_link.action)))
+                    self.assertIsNone(p.native.proc)
+                    ask.reset_mock()
+                    p.entry.setText("Where were we?")
+                    p.send()
+                    ask.assert_called_once_with("Where were we?")
+                    generation = p.chat_generation
+                    self.window.expert.setChecked(True)
+                    self.assertTrue(p.investigate.isVisible() and p.operator_mode.isVisible())
+                    self.window.expert.setChecked(False)
+                    self.assertEqual(p.chat_generation, generation)
+                    self.assertTrue(p.native_mode.isChecked())
+                    p.clear.click()
+                    self.assertEqual(p.quick.text(), "In-app agent")
+            p.provider.setCurrentIndex(OFFLINE)
+            self.assertFalse(p.native_mode.isChecked())
+            self.assertEqual(p.quick.text(), "Actions")
+            self.assertFalse(p.instrument_link.action.isVisible())
+            self.window.expert.setChecked(True)
+            self.assertTrue(p.instrument_link.action.isVisible())
+
+    def test_no_model_does_not_silently_use_classic_chat(self):
+        p = self.panel
+        p.provider.setCurrentIndex(CHATGPT)
+        p.transport.signed_in = True
+        p.catalog_ready([])
+        with patch.object(p.transport, "codex") as classic, patch.object(p.native, "ask") as native:
+            p.entry.setText("Check the stage")
+            p.send()
+            classic.assert_not_called()
+            native.assert_not_called()
+            self.assertEqual(p.entry.text(), "Check the stage")
+
     def test_dictation_is_editable_even_for_stop(self):
         p = self.panel
         self.assertTrue(p.hands_free.isVisible() and p.talk.isVisible())
@@ -92,6 +138,8 @@ class Controls(unittest.TestCase):
                     patch.object(p.transport, "cloud") as api:
                 p.account_action()
                 p.catalog_ready([dict(id="model-id", effort=["high"])])
+                self.window.expert.setChecked(True)
+                p.native_mode.trigger()
                 p.effort.setCurrentIndex(1)
                 p.entry.setText("question")
                 p.send()
@@ -108,6 +156,8 @@ class Controls(unittest.TestCase):
         p.transport.signed_in = True
         with patch.object(p.transport, "codex") as ask:
             p.catalog_ready([dict(id="a"), dict(id="b", effort=["medium"])])
+            self.window.expert.setChecked(True)
+            p.native_mode.trigger()
             p.model.setCurrentIndex(1)
             p.effort.setCurrentIndex(1)
             p.entry.setText("discuss an image")

@@ -61,7 +61,9 @@ class OperatorTests(unittest.TestCase):
         self.p.provider.setCurrentIndex(provider)
         self.p.transport.signed_in = True
         self.p.api_key = "placeholder"
+        self.p.host.expert.setChecked(True)
         self.p.catalog_ready([dict(id="synthetic", effort=[])])
+        self.p.native_mode.trigger()  # Exercise the retained classic transport.
 
     def tearDown(self):
         self.p.travel.stop()
@@ -94,6 +96,7 @@ class OperatorTests(unittest.TestCase):
         p = self.p
         scan = self.window.autoscan_tab
         p.catalog_ready([dict(id="fixed", effort=["low", "medium", "high"])])
+        p.native_mode.trigger()
         with tempfile.TemporaryDirectory() as folder, patch(
                 "flake_searcher.autoscan_tab.SETTLE_S", .02), patch.object(
                 self.window.image_frame_manager, "get_screenshot",
@@ -119,6 +122,7 @@ class OperatorTests(unittest.TestCase):
     def test_review_requires_matching_intent_and_does_not_auto_approve(self):
         p = self.p
         p.catalog_ready([dict(id="lab-model", effort=["medium", "high", "max"])])
+        p.native_mode.trigger()
         p.effort.setCurrentIndex(p.effort.findData("review"))
         self.send("Please prepare a motor adjustment")
         self.reply("move_stage", direction="-Y", steps=39)

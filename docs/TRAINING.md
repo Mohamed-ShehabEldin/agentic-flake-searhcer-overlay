@@ -93,10 +93,15 @@ No suggestions train, save or replace an active detector automatically.
 
 1. In **Train**, choose **Neural network (.h5)**. Start a new review or
    reopen a colour review. You can use the same labels for both methods.
-2. Select the target, then **Confirm flake**. The green ring marks it.
-3. Check the proposed white background point. Move it onto bare substrate or
-   another known non-target and choose **Confirm non-target**. Gold rings
-   show saved negatives. **Skip background** preserves the confirmed flake.
+2. Click inside each good flake. Choose **+ Add another** after each except
+   the last. Choose **Confirm flake** on the last one. Each gets a green ring.
+3. Check the suggested white point. Click bare substrate or another known
+   non-target to move it. Use **+ Add non-target** after each except the last,
+   then **Confirm non-target** to advance. Gold rings show saved negatives.
+   If a suggestion falls on a good flake, move it or choose **Skip background**.
+   To add a missed flake during this step, click it and choose **Add flake instead**.
+   To correct a mistake, click a saved ring and choose **Remove mark**.
+   You can also select a gold ring and choose **Change to flake**.
    **Mark non-target** can also record a misleading patch directly.
 4. Choose **Train and save .h5**. The network requires both classes. Include
    several representative photos and distractors. One positive and one
@@ -107,6 +112,9 @@ No suggestions train, save or replace an active detector automatically.
    photos under the same conditions. The default destination is the
    **Agentic Flake Searcher/models** folder in your home directory.
 
+Unmarked flakes stay unlabeled. The overall background colour is a lighting
+reference. Only confirmed non-target patches teach the negative class.
+Overlapping pixels in older reviews are excluded from the negative class.
 Guided training uses the runtime installation. It takes pixels close in
 colour to each confirmed point within a 5 × 5 patch, balances positive and
 negative samples, and trains the original dense network with an input

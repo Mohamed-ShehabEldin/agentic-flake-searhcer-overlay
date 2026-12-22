@@ -51,6 +51,7 @@ class AgentTab(ProviderControls, QWidget):
         self.transport = Transport(self)
         self.voice = Voice(self)
         self.history = deque(maxlen=12)
+        self.expert = False
         self.pending = self.request_key = None
         self.image_request = False
         self.travel = Supervisor(self)
@@ -355,11 +356,13 @@ class AgentTab(ProviderControls, QWidget):
         self.native_mode.setChecked(False)
         self.investigate.setChecked(False)
         self.clear_chat()
+        self.select_efforts()
 
     def switch_investigation(self):
         self.native_mode.setChecked(False)
         self.operator_mode.setChecked(False)
         self.clear_chat()
+        self.select_efforts()
 
     def save_conversation(self):
         from .lab_notebook import notebook
@@ -395,31 +398,12 @@ class AgentTab(ProviderControls, QWidget):
         self.history.clear()
         self.log.clear()
         self.entry.clear()
+        self.refresh_menu()
         provider = self.provider.currentIndex()
         active = self.investigate.isChecked()
-        self.investigate.setVisible(provider != OFFLINE)
-        self.investigate.setText("End investigation" if active else "Investigate · read only")
         operator = self.operator_mode.isChecked()
-        self.quick.setText("Investigation · read only" if active else "Supervised agent" if operator else "Actions")
-        for action in self.quick.menu().actions():
-            if action is not self.investigate:
-                action.setVisible(not active)
-        self.operator_mode.setVisible(not active and provider != OFFLINE)
-        self.operator_mode.setText("End supervised session" if operator else "Supervised agent")
-        from .native_runtime import engine
-        native = self.native_mode.isChecked()
-        self.native_mode.setVisible(provider != OFFLINE and not active and not operator)
-        self.native_mode.setText("End in-app agent" if native else "Start in-app agent · " + engine(provider))
-        self.instrument_link.action.setVisible(not active and not native)
-        self.notebook.setVisible(operator or native)
-        self.notebook.setText("Open notes or files…" if native else "Session notes and reports…")
-        self.watch_scan.setVisible(native)
-        self.saved_chats.setVisible(native)
-        self.save_dialogue.setVisible(native)
-        if native:
-            self.operator_mode.setVisible(False)
-            self.investigate.setVisible(False)
-            self.quick.setText("In-app agent")
+        if self.native_mode.isChecked():
+            from .native_runtime import engine
             self.suggest()
             self.entry.setPlaceholderText("Ask anything…")
             for button in (self.talk, self.hands_free, self.speak):
@@ -429,6 +413,39 @@ class AgentTab(ProviderControls, QWidget):
                       "Images, files and movement need local approval. Clear ends the session.")
             self.reset_mic()
             return
+        self.show_guide(provider, operator, active)
+
+    def set_expert(self, enabled):
+        self.expert = enabled
+        # Changing visibility must not discard the thread or change its permissions.
+        self.refresh_menu()
+
+    def refresh_menu(self):
+        provider = self.provider.currentIndex()
+        active = self.investigate.isChecked()
+        operator = self.operator_mode.isChecked()
+        native = self.native_mode.isChecked()
+        for action in self.quick.menu().actions():
+            action.setVisible(not active)
+        connected = provider != OFFLINE and bool(self.model.currentData())
+        self.investigate.setVisible(active or (self.expert and connected))
+        self.investigate.setText("End investigation" if active else "Investigate · read only")
+        self.quick.setText("Investigation · read only" if active else "Supervised agent" if operator else
+                           "In-app agent" if native else "Classic chat" if connected else "Actions")
+        self.operator_mode.setVisible(operator or (self.expert and connected and not active))
+        self.operator_mode.setText("End supervised session" if operator else "Supervised agent")
+        self.native_mode.setVisible(connected and (self.expert or not native))
+        self.native_mode.setText("Switch to classic chat" if native else "Start in-app agent")
+        link = self.instrument_link
+        link.action.setVisible(not active and not native and
+                               (self.expert or link.server.isListening() or link.client is not None))
+        self.notebook.setVisible(operator or native)
+        self.notebook.setText("Open notes or files…" if native else "Session notes and reports…")
+        self.watch_scan.setVisible(native)
+        self.saved_chats.setVisible(native)
+        self.save_dialogue.setVisible(native)
+
+    def show_guide(self, provider, operator, active):
         if operator:
             for button in (self.talk, self.hands_free, self.speak):
                 button.show()
@@ -726,7 +743,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def model_ready(self):
         provider = self.provider.currentIndex()
-        return bool((provider == CHATGPT and self.transport.signed_in)
+        return bool((provider == CHATGPT and self.transport.signed_in and self.model.currentText())
                     or (provider == OLLAMA and self.model.currentText())
                     or (provider in API and self.api_key and self.model.currentText()))
 

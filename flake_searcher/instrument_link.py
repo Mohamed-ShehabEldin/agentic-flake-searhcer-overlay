@@ -142,6 +142,7 @@ class InstrumentLink(QObject):
         self.owned = None
         self.action.setText("Link external agent…")
         if active:
+            self.action.setVisible(self.panel.expert)
             self.panel.line("App", "External agent disconnected.")
 
     def image(self, *, embedded=False, desktop=False):

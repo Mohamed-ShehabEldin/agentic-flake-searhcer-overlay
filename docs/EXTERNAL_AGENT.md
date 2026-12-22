@@ -43,7 +43,8 @@ tool trace as well as the answer. The simulator cannot confirm motion.
 1. Start with the stage disconnected. Use a trusted agent
    on this computer with local stdio MCP support. Keep its own computer permissions
    restricted. Check what it sends to its provider.
-2. In **Agent → Actions → Link external agent**, read the disclosure. Choose
+2. Enable **Expert**. In **Agent**, use the **Offline guide** or switch to
+   classic chat. Open **Link external agent** in the bottom menu and read the disclosure. Choose
    **Show Details** and copy the temporary command and argument list. Use these
    values for this session in your agent. Replace the simulator entry if present.
    Keep each argument separate. Keep the session address private.

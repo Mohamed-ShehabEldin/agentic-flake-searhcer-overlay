@@ -92,7 +92,7 @@ class TrainingAiTab(QWidget):
         self.review_group.setVisible(not manual)
         self.continue_group.setVisible(not manual)
         self.review_note.setText(
-            "Confirm the flake, then a background patch. The network learns the difference."
+            "Mark each good flake, then one or more non-targets. Unmarked areas stay unlabeled."
             if self.neural else
             ("Start here for consistent lighting. Confirm flakes at one magnification, then compare methods.",
              "Try when brightness varies. Use photos with bare substrate around the edges.",

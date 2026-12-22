@@ -96,7 +96,10 @@ tests of a more general capability. Prefer one state model, structured
 actions, local validation and contextual choices over individual phrase
 exceptions. Keep the original tabs useful for manual work.
 
-- **In-app runtime preview.** Read [the runtime guide](docs/IN_APP_AGENT.md).
+- **Default in-app runtime.** Read [the runtime guide](docs/IN_APP_AGENT.md).
+  Stay offline until the user connects. Use the native runtime once a model
+  is available. Keep alternate chat modes in Expert and preserve the current
+  thread when changing menu visibility.
   In this mode the selected process owns the conversation. Pass ordinary messages
   unchanged. Keep native tool requests separate from generated prose. Use
   `native_runtime.py` for session transports, `native_tools.py` for app operations
