@@ -79,10 +79,15 @@ class SupervisedTurn:
         self.question = text
         state = data.copy()
         if self.panel.interrupted:
-            state["interrupted_request"] = self.panel.interrupted
             state["task"] = ("Recover context. The interrupted request failed and did not create a proposal. "
                              "Compare the latest message with that request and current drafts. Summarize "
                              "the intended settings or ask for clarification. This turn is read only.")
+            # Keep the linked requests together, separate from the instrument readings.
+            text = self.question = (
+                "Earlier user request (interrupted, nothing applied): " + self.panel.interrupted +
+                "\nFollow-up to that request: " + text +
+                "\nRecover the user's intended plan from these two messages together. "
+                "Manual settings are separate from requested values. Ask if uncertain.")
         state["scan"] = {k:v for k,v in data.get("scan", {}).items() if k != "reason"}
         state.pop("tool_results", None)
         state["starters"] = STARTERS

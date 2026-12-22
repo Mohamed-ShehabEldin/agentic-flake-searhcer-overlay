@@ -71,7 +71,10 @@ class SupervisedTests(unittest.TestCase):
             self.t.send("Keep X and revise only Y to 610.")
             state = json.loads(self.lab.messages[-1]["content"])["instrument"]
             self.assertTrue(state["advice_only"])
-            self.assertIn("800", state["interrupted_request"])
+            question = json.loads(self.lab.messages[-1]["content"])["message"]
+            self.assertIn("800", question)
+            self.assertIn("610", question)
+            self.assertNotIn("interrupted_request", state)
             tools = payload("ollama", "test", "", [], self.p.turn)["tools"]
             self.assertNotIn("edit_scan", [t["function"]["name"] for t in tools])
             self.lab.receive(dict(message=dict(role="assistant", tool_calls=[
@@ -81,6 +84,7 @@ class SupervisedTests(unittest.TestCase):
             self.assertFalse(self.p.interrupted)
             self.assertIsNone(self.p.pending)
             self.assertFalse(self.p.scan_chat.draft)
+            self.assertEqual(self.lab.messages[0]["content"], question)
             self.assertNotIn("internal", str(self.lab.messages))
             self.assertNotIn("stage_jog_settings", str(self.lab.messages))
             self.t.send("Propose an axis test at 800 X and 610 Y.")
