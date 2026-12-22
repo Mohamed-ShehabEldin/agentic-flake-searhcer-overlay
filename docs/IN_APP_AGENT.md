@@ -1,9 +1,9 @@
 # Talk to an agent inside Flake Searcher
 
-This is an experimental feature in the source test branch. The published
-installer does not include it. Start with a simulated stage or a disconnected controller.
+Available in Agentic Flake Searcher v0.5.0. Start with the stage disconnected.
 
-1. Start this checkout with the [development instructions](DEVELOPMENT.md). Open **Agent**.
+1. Launch the app with **Start Agentic Flake Searcher.cmd** on Windows or the
+   **.command** launcher on Mac. Open **Agent**. [Update an older installation](../README.md#update-or-go-back-to-an-older-version).
 2. Connect the provider and select a specific model. Choose **Actions → Start in-app agent**.
    Switching modes clears the existing conversation. The bottom menu now says **In-app agent**.
 3. Ask a question in your own words. You can change topics, ask for an explanation,

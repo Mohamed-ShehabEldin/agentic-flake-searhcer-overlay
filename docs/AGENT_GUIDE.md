@@ -12,11 +12,10 @@ for provider requirements, approvals and experimental live voice.
 To keep your conversation inside a separate agent application, see
 [Link an external agent](EXTERNAL_AGENT.md). It includes a simulator.
 
-## Try the supervised agent on this test branch
+## Try the supervised agent
 
 In **Agent**, connect a provider and select the model, then choose **Actions → Supervised agent**.
-This starts a fresh conversation. The same menu lets you end it. The released launcher
-will keep using its selected release.
+This starts a fresh conversation. The same menu lets you end it.
 
 Ask a question in your own words. This mode uses a continuing, isolated Codex App Server
 thread for ChatGPT and a conversation with native tools for Claude API, OpenAI API,
@@ -51,7 +50,7 @@ catalogue says nothing about which objective is on the microscope.
   test and scan plan. Withhold approval and use **Clear** to start over if needed. Reopen
   only the notes you want to share. Stop remains local even during inference.
 
-## Investigate measurements with a selected model (test branch)
+## Investigate measurements with a selected model
 
 1. In **Agent**, connect ChatGPT, Ollama, Claude API, OpenAI API or DeepSeek API.
    Select a model with tool support. For this mode use Auto, Default or a single effort level.

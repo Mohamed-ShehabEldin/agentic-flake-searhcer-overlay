@@ -60,7 +60,7 @@ From a Conda base prompt in this folder, use `python launcher.py --choose` for t
 
 | Command in a Conda prompt | Action |
 | --- | --- |
-| `python launcher.py --version v0.4.2` | Open that exact version |
+| `python launcher.py --version v0.5.0` | Open that exact version |
 | `python launcher.py --latest` | Switch to the latest stable release |
 | `python launcher.py --latest --preview` | Check the latest package listing without installing |
 | `python launcher.py --install-only` | Set up the app without launching |

@@ -11,12 +11,13 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**Test branch** · For a continuing conversation inside Flake Searcher, run this checkout,
-connect a provider in **Agent**, choose a model and select **Actions → Start in-app agent**.
-Read [which runtime and voice you get](docs/IN_APP_AGENT.md) before connecting hardware.
-The [supervised assistant](docs/AGENT_GUIDE.md#try-the-supervised-agent-on-this-test-branch)
-and [external agent link](docs/EXTERNAL_AGENT.md) remain separate options.
-The release installer below continues to install published versions.
+**New in v0.5.0** · To use the native agent, open **Agent**, connect a provider,
+choose a model and select **Actions → Start in-app agent**. Signing in alone
+leaves the usual controls active. Start with the stage disconnected. Ask the
+agent to inspect the settings without moving anything.
+[In-app agent, saved chats and scan updates](docs/IN_APP_AGENT.md) ·
+[Supervised assistant](docs/AGENT_GUIDE.md#try-the-supervised-agent) ·
+[External agent link](docs/EXTERNAL_AGENT.md)
 
 Already installed? [Open Agentic again](#open-agentic-again-on-windows) · [Update or go back](#update-or-go-back-to-an-older-version)
 
@@ -53,7 +54,7 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. The newest appears first. To go back,
+   the internet to see new releases. Choose **v0.5.0** for the new in-app agent. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
@@ -109,8 +110,7 @@ The app opens on **Agent** with Expert off. Choose **List models**, **Check
 view** or **Start scan**. **Check view** always uses the local detector.
 The standalone Scan tab uses raw motor axes. Use Agent for calibrated directions.
 
-In **Agent**, say **“Check motor directions”**. Review each five-step probe
-separately. Report which side shows **new material**, then say “save directions”.
+In **Agent**, say **“Check motor directions”**. Review the step count, speed and clearance for each motor separately. Report which side shows **new material**, then say “save directions”.
 After changing hardware, say **“Retest motors”**. The previous profile stays
 on disk until you confirm the new one.
 
@@ -148,16 +148,16 @@ Agentic and click **Sign in**. Your default browser opens. Automatic
 Codex setup is available from Agentic v0.4.2 onward.
 
 The second row chooses the **chat model** for the selected provider. With
-browser sign-in, Codex recommends the first choice. **Auto** uses the
-model’s default reasoning effort. Available effort levels vary by model.
+browser sign-in, Codex recommends the first choice. **Auto** prefers high effort when idle and medium during a scan when available. Available effort levels vary by model.
 If an API rejects a setting, try Auto or another model. Changing the chat
 model clears the conversation. Your flake detectors stay loaded.
 
-**Privacy** — Online chat sends your messages, recent turns and a short
-instrument summary including the current scan draft to the selected provider. Only **Preview image for AI**
-can attach a microscope image, after you approve it. The scan loop never calls
-an AI service. Never put credentials in chat. On a shared PC, **Sign out** in
-Agent and in your browser. Use a separate OS account per operator.
+**Privacy** — Online chat sends messages and instrument context to your
+selected provider. Review images before sharing. **Watch this scan** can
+share multiple sampled detector overlays if you explicitly allow them.
+The scan worker runs independently of the agent. Use temporary chats on a
+shared PC. Saved chats can include images and tool results and are unencrypted.
+Sign out in Agent and in your browser. Use a separate OS account per operator.
 
 ### Speak with the assistant
 
@@ -177,10 +177,11 @@ use builds a small helper with Apple Command Line Tools. If needed run
 Apple may process audio otherwise, even with Offline guide. Choose
 **Actions → Require on-device speech** to refuse that fallback. On Windows,
 enable desktop microphone access and install a compatible Windows speech
-language. The chat provider receives text. The app does not save audio.
-
-Speech is turn-based. The mic pauses while speaking
-or reviewing motion. Background speech can be transcribed. Use a headset.
+language. Choose **Voice and dictation** in the Agent menu to review audio settings.
+Provider speech services send audio or reply text to the selected service and
+may cost extra. Standard speech is turn-based. Use headphones for optional
+interruptions. Background speech can be transcribed.
+[Voice and dictation options](docs/IN_APP_AGENT.md#voice)
 **Never rely on voice for an emergency stop.**
 
 ### Things to try
@@ -266,8 +267,9 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.4.2/` | Installed release, code, README, docs and firmware |
-| `app/v0.4.2/models/` | Eight colour starters and six neural networks |
+| `app/v0.5.0/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.0/models/` | Eight colour starters and six neural networks |
+| `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
 | `models/` | Personal detectors shared across Agentic versions |
 | `*.review.json` | Guided reviews with references to original photos |
@@ -275,8 +277,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.4.2` environment. Its exact location appears as
-`environment_prefix` in `app/v0.4.2/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.0` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.0/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

@@ -1,6 +1,6 @@
 # Use Flake Searcher from an existing agent
 
-**Experimental test branch only.** The agent you open owns the conversation, model,
+**Experimental in v0.5.0.** The agent you open owns the conversation, model,
 reasoning, memory, voice and other tools. Flake Searcher supplies microscope tools
 over a local Model Context Protocol (MCP) connection. The **Agent** tab's model
 selector applies only to the built-in chat. Starting a link never switches your
@@ -40,7 +40,7 @@ tool trace as well as the answer. The simulator cannot confirm motion.
 
 ## Link a running copy instead
 
-1. Use the test branch. Start with the stage disconnected. Use a trusted agent
+1. Start with the stage disconnected. Use a trusted agent
    on this computer with local stdio MCP support. Keep its own computer permissions
    restricted. Check what it sends to its provider.
 2. In **Agent → Actions → Link external agent**, read the disclosure. Choose
