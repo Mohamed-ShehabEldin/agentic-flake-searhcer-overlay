@@ -37,7 +37,22 @@ happen in one exchange. The runtime has a finite context.
 - **Cancel** interrupts a text reply and withdraws its local proposals. When the runtime
   confirms the interruption, keep chatting in that thread. Use **Stop** to halt a scan
   or motor travel. Cancelling a reply does not undo an executed command.
-- After a timeout, lost process or failed cancellation, the next text message to the same
+- For continuity across restarts, open **In-app agent → Saved chats · new, resume or delete…**
+  and choose **New saved conversation** before beginning. This replaces the current chat.
+  Sign in again with the same provider and choose the same model to reopen a saved chat.
+  The next message resumes the last checkpoint through Codex thread resume or Claude
+  Code session resume. The app clears old approvals and never repeats a request on its own.
+  A checkpoint contains completed visible text and the runtime’s own session log,
+  which can include tool results, unfinished historical turns and approved images.
+  The provider can compact or truncate its own context. Runtime version changes can
+  prevent recovery. A checkpoint failure leaves the previous copy in place.
+- **Use a private OS account.** Saved chats are unencrypted files under
+  `Agentic Flake Searcher/conversations`. Anyone using that OS account can reopen
+  them with another account on the same provider and model. The app does not copy
+  login files. Never paste secrets in messages. Clear closes a saved chat. Reopen
+  the menu and select Discard to delete its local checkpoint. Ordinary chats remain
+  temporary. Saved chats use standard voice and dictation, with realtime disabled.
+- In an ordinary temporary chat, after a timeout, lost process or failed cancellation, the next text message to the same
   model includes recent completed exchanges as historical context. Recovery keeps at
   most 12 text pairs and 12,000 characters in memory, with limits of 2,000 characters
   per user message and 3,000 per assistant answer. It excludes unfinished requests,
@@ -48,7 +63,7 @@ happen in one exchange. The runtime has a finite context.
   visible text locally. Choose **Open notes or files…**, open the file, keep the relevant
   part and select **Use in chat**. The next text message includes the reviewed excerpt.
   Remove personal data and check which provider will receive it. This is optional,
-  with no automatic transcript file on a shared PC.
+  with no automatic transcript file for temporary conversations.
 
 For local Ollama, a successful tool call gives the model up to five more minutes
 to respond, capped at ten minutes total per turn. **Cancel** ends the request.
@@ -63,13 +78,17 @@ works, check the stage and request a fresh preview before taking action.
   **Desktop view includes other windows on that display.** Cancel if anything private
   is visible. The approved image can remain in the provider's context.
 - After a reviewed desktop image, the model can propose a location. Check the red
-  circle before allowing the cursor to move. Each image allows one attempt within a
-  minute. No click is sent. The model can offer plain text for the clipboard. Review it
+  circle before allowing a pointer move, single click or scroll. Each image allows one
+  attempt within a minute. Click and scroll are experimental. They require a disconnected
+  stage, a target outside this app, matching target pixels and a separate confirmation.
+  Avoid other instrument controls and sensitive windows. A display can still change,
+  and sending an event does not confirm its effect. OS permissions may be required. The model can offer plain text for the clipboard. Review it
   before replacing your clipboard. The app never gives the previous contents to the model.
 - Ask for the notebook to share edited notes, compare up to eight selected text files,
   summarize numeric CSV columns locally or save a text report. Review before **Use in chat**.
-  General desktop clicks, shell commands, background screen streaming and arbitrary
-  filesystem access are unavailable in this mode.
+  The agent can also offer a JavaScript calculation. Check its source before allowing
+  it to run in a separate Qt engine with no application bindings and a four-second
+  timeout. Shell access, arbitrary file management and general typing are unavailable.
 - The runtime can prepare and revise moves, axis tests and scan settings.
   Distance edits preserve the speed for the same motor. Speed changes use a separate
   action. Check the actual signed step count and rev/s in the app.
@@ -78,15 +97,38 @@ works, check the stage and request a fresh preview before taking action.
   preview may need another decision. Declining blocks further changes in that turn.
   Expired or changed proposals need fresh review. Other workflows, including
   detector selection and training, can be offered as on-screen controls.
+- After an approved jog the native agent waits up to 30 seconds for the controller result.
+  It can investigate the result and propose a further step. Each operation needs approval.
+  To check the current view, approve a local detector test. It sends counts and shows
+  the annotated picture locally. Training Help uses the current native thread for
+  read-only advice from review counts. You retain control of labels and model selection.
+- After consent, the agent can look up earlier scan summaries and show a clickable local
+  folder link. Custom model names, paths and previous coordinates stay out of that tool.
 - **Stop** and **Esc** work locally. Keep the physical disconnect accessible.
   An in-flight command can finish. Never depend on a cloud response or speech for stopping.
+
+## Watch a scan
+
+Start the scan, return to Agent and choose **In-app agent → Watch this scan…** or ask
+the agent to monitor it. Enter the scientific objective and approve counts or, on
+vision-capable models, detector overlays. The app samples the running scan while
+Agent is visible, at most ten updates per approval with at least 15 seconds between
+requests. These requests can cost money. It skips busy periods and intermediate
+frames. An overlay can be older than the current position. The model can read
+measurements during these updates. Changing settings or starting motion is blocked.
+
+**Stop AI updates** ends sampling and leaves the scan running. A request already
+sent can still finish. Leaving Agent, stopping or replacing the scan or clearing
+the chat ends sampling. For every detection, use the separate local Flake alerts.
 
 ## Voice
 
 The mic dictates into the input box. The waveform starts conversation.
 [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation) lists available audio engines.
 With headphones, optional interruption mode listens during playback and cuts it
-when speech is recognized. Echo and recognition latency can interfere.
+when speech is recognized. In a native text turn, an interruption cancels the
+previous reply and sends the spoken correction only after cancellation is acknowledged.
+Check the input box if cancellation fails. Echo and recognition latency can interfere.
 
 With **OpenAI API**, choosing the provider's [speech service](https://developers.openai.com/api/docs/guides/text-to-speech/)
 lets you select a spoken voice. The waveform then uses the chosen dictation and playback

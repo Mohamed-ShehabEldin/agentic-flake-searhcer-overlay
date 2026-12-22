@@ -11,7 +11,7 @@ from time import monotonic
 from PyQt5.QtCore import QObject, QProcess, QTimer, Qt
 from PyQt5.QtNetwork import QTcpSocket
 
-from . import agent_transport
+from . import agent_transport, native_archive
 from .agent_api import MODEL_ID
 from .instrument_mcp import dispatch
 from .native_tools import NativeTools
@@ -68,6 +68,12 @@ class NativeSession(QObject):
         self.timer = QTimer(self)
         self.deadline = None
         self.cancelling = False
+        from .scan_observer import ScanObserver
+        self.observer = ScanObserver(self)
+        self.observing = False
+        self.followup = self.picture = None
+        self.archive = None
+        self.resuming = False
         self.recent = []
         self.recover_for = self.question = self.attachment = None
         self.timer.setTimerType(Qt.PreciseTimer)
@@ -95,8 +101,12 @@ class NativeSession(QObject):
     def reset(self, *, preserve_text=False):
         self.timer.stop()
         self.cancelling = False
-        self.question = None
+        self.observer.stop()
+        self.observing = False
+        self.followup = self.picture = self.question = None
+        self.resuming = False
         if not preserve_text:
+            self.archive = None
             self.recent.clear()
             self.recover_for = self.attachment = None
         self.deadline = None
@@ -132,6 +142,7 @@ class NativeSession(QObject):
         if not self.active or not self.busy or self.realtime or not self.proc:
             self.fail("Request cancelled.")
             return
+        self.observer.stop()
         self.cancelling = True
         self.tools.read_only = True
         self.tools.owner = self.tools.motion_receipt = None
@@ -152,11 +163,21 @@ class NativeSession(QObject):
         self.question = self.pending = self.turn = None
         self.final = ""
         self.panel.busy(False)
+        self.observing = False
         self.panel.line("App", "Reply cancelled. Conversation kept. Check the stage for any earlier movement.")
+        followup, self.followup = self.followup, None
+        if followup:
+            p = self.panel
+            def forward():
+                if (self.active and not self.busy and p.hands_free.isChecked() and p.isVisible()
+                        and p.interrupt_voice and followup == (self.current(), p.entry.text())):
+                    p.send()
+            QTimer.singleShot(0, forward)
 
     def fail(self, message):
         p = self.panel
-        restore = bool(self.recent and self.identity and self.current() == self.identity)
+        saved = bool(self.archive and self.archive.turns and self.archive.matches(self.current()))
+        restore = saved or bool(self.recent and self.identity and self.current() == self.identity)
         self.recover_for = self.identity if restore else None
         self.reset(preserve_text=restore)
         p.cancel_followup()
@@ -165,10 +186,18 @@ class NativeSession(QObject):
         p.busy(False)
         extra = (" Your next message includes recent completed text on this same model. Clear to forget."
                  if restore else "")
+        if saved:
+            extra = " The next message will try to resume the last saved native checkpoint. Clear to close."
+        if p.training_answer:
+            callback, p.training_answer = p.training_answer, None
+            callback(message)
         p.line("App", message + " Session ended. No automatic retry." + extra)
 
     def start_voice(self):
         p = self.panel
+        if self.archive:
+            p.line("App", "Use standard voice chat with saved conversations. Close this chat before live audio.")
+            return False
         if p.provider.currentIndex() != OPENAI or not p.api_key or p.voice.local_only or self.busy:
             return False
         p.voice.stop()
@@ -222,7 +251,7 @@ class NativeSession(QObject):
         elif kind == "transcript/done" and params.get("role") == "assistant":
             p.line("Assistant", params["text"])
 
-    def ask(self, message):
+    def ask(self, message, *, observation=False, picture=None):
         p = self.panel
         if self.busy:
             return
@@ -230,6 +259,10 @@ class NativeSession(QObject):
             self.fail("The model changed. Please send your message again.")
             return
         provider, model, _ = self.current()
+        if self.archive and not self.archive.matches(self.current()):
+            self.reset()
+            p.line("App", "The saved chat was closed because the selected provider or model changed.")
+            return
         if not p.model_ready() or not MODEL_ID.fullmatch(model):
             self.realtime = False
             p.line("App", "Connect a provider and choose a specific model first.")
@@ -237,6 +270,7 @@ class NativeSession(QObject):
         if self.realtime and self.thread and message:
             self.rpc(8, "thread/realtime/appendText", threadId=self.thread, text=message)
             return
+        self.observing, self.picture = observation, picture
         self.question = message
         if self.recover_for and self.recover_for != self.current():
             self.recent.clear()
@@ -244,7 +278,7 @@ class NativeSession(QObject):
         self.pending = message
         if self.tools:
             self.tools.owner = self.tools.motion_receipt = None
-            self.tools.read_only = False
+            self.tools.read_only = observation
             self.tools.display = None
         p.dismiss()
         self.busy = True
@@ -259,6 +293,7 @@ class NativeSession(QObject):
         self.identity = self.current()
         self.vision = bool((p.model.currentData() or {}).get("vision"))
         self.tools = NativeTools(self)
+        self.tools.read_only = observation
         self.claude = provider in (CLAUDE, DEEPSEEK)
         self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.cwd = Path(self.temp.name)/"empty"
@@ -270,12 +305,16 @@ class NativeSession(QObject):
                 return
             self.home = p.transport.session.name
         try:
+            self.resuming = bool(self.archive and self.archive.turns)
+            if self.resuming:
+                self.archive.restore(self)
+                self.recover_for = None
             if provider == OLLAMA:
                 self.local()
             else:
                 self.launch()
-        except (ValueError, OSError, RuntimeError):
-            self.fail("Unable to start the chosen runtime.")
+        except native_archive.ERRORS:
+            self.fail("Unable to open the selected runtime or its checkpoint.")
 
     def local(self):
         # A sidecar keeps a larger context for tool use without touching the user's daemon.
@@ -336,6 +375,14 @@ class NativeSession(QObject):
                     "--tools", "", "--allowedTools", "mcp__flake__*", "--permission-mode", "dontAsk",
                     "--model", model, "--append-system-prompt", CONTEXT,
                     "--mcp-config", json.dumps(dict(mcpServers=dict(flake=dict(type="sdk", name="flake"))))]
+            if self.archive:
+                from uuid import uuid4
+                args.remove("--no-session-persistence")
+                if self.resuming:
+                    args.extend(["--resume", self.archive.session_id])
+                else:
+                    self.archive.session_id = str(uuid4())
+                    args.extend(["--session-id", self.archive.session_id])
         else:
             config = ['cli_auth_credentials_store="file"' if provider == CHATGPT else
                       'cli_auth_credentials_store="ephemeral"', 'web_search="disabled"',
@@ -394,7 +441,13 @@ class NativeSession(QObject):
                       approvalPolicy="untrusted", sandbox="read-only", cwd=str(self.cwd), environments=[])
         if provider == OLLAMA:
             params.update(modelProvider="localflake")
-        self.rpc(2,"thread/start", **params)
+        if self.resuming:
+            for key in ("ephemeral", "dynamicTools", "environments", "allowProviderModelFallback"):
+                params.pop(key)
+            self.rpc(2, "thread/resume", threadId=self.archive.session_id, excludeTurns=True, **params)
+        else:
+            params["ephemeral"] = not self.archive
+            self.rpc(2, "thread/start", **params)
 
     def send_turn(self):
         prompt, self.pending = self.pending, None
@@ -409,12 +462,21 @@ class NativeSession(QObject):
             prompt = ("Historical context only. Previous settings and results may be stale. "
                       "No prior request or approval is active. Read fresh instrument state as needed.\n"
                       + json.dumps(context, ensure_ascii=False) + "\nCurrent user message\n" + prompt)
+        if self.resuming:
+            prompt = ("Resumed conversation. Earlier tasks have ended. No approvals, previews or previous "
+                      "hardware readings are current. Read fresh state before acting. Do not repeat earlier "
+                      "requests. Current user message follows.\n" + prompt)
+            self.resuming = False
         if self.realtime:
             self.timer.start(30000)
             self.rpc(6, "thread/realtime/start", threadId=self.thread, outputModality="audio",
                      includeStartupContext=False, transport=dict(type="websocket"))
         elif self.claude:
-            self.write(dict(type="user", message=dict(role="user", content=prompt)))
+            content = prompt
+            if self.picture and self.vision:
+                content = [dict(type="text", text=prompt), dict(type="image",
+                    source=dict(type="base64", media_type="image/png", data=self.picture))]
+            self.write(dict(type="user", message=dict(role="user", content=content)))
         else:
             from .reasoning import effort_for
             p = self.panel
@@ -422,8 +484,11 @@ class NativeSession(QObject):
                                 p.host.autoscan_tab.worker is not None)
             if self.identity[0] == OLLAMA:
                 effort = None
-            self.rpc(3, "turn/start", threadId=self.thread, effort=effort or None,
-                     input=[dict(type="text", text=prompt)])
+            content = [dict(type="text", text=prompt)]
+            if self.picture and self.vision:
+                content.append(dict(type="image", url="data:image/png;base64," + self.picture))
+            self.rpc(3, "turn/start", threadId=self.thread, effort=effort or None, input=content)
+        self.picture = None
 
     def done(self, reply):
         if not self.can_call() or not self.busy:
@@ -436,14 +501,77 @@ class NativeSession(QObject):
         self.timer.stop()
         self.deadline = None
         if self.question:
+            if self.archive:
+                try:
+                    self.archive.checkpoint(self, self.question, reply.strip())
+                except native_archive.ERRORS:
+                    self.panel.line("App", "Checkpoint failed. This reply was not saved. Check disk space and runtime support.")
             self.recent.append(dict(user=self.question[:2000], assistant=reply.strip()[:3000]))
             while len(self.recent) > 12 or sum(len(v) for d in self.recent for v in d.values()) > 12000:
                 self.recent.pop(0)
             self.question = None
+        self.observing = False
         self.panel.busy(False)
+        if self.panel.voice.listener and self.panel.interrupt_voice and not self.panel.dictating:
+            self.panel.voice.stop()
+            self.panel.reset_mic()
+        if self.panel.training_answer:
+            callback, self.panel.training_answer = self.panel.training_answer, None
+            callback(reply.strip())
         self.panel.say(reply.strip(), "Assistant")
         if self.tools:
             self.tools.readback()
+
+    def deliver_tool(self, result, send):
+        """Return the observed jog outcome to either native agent without blocking Qt."""
+        proc, tools, p = self.proc, self.tools, self.panel
+        if not tools:
+            return
+        inspection, tools.inspection = tools.inspection, None
+        if inspection:
+            view, began = inspection
+            def inspect():
+                if self.proc is not proc or self.tools is not tools or not self.can_call():
+                    return
+                if p.capture_context and monotonic() - began < 30:
+                    QTimer.singleShot(80, inspect)
+                    return
+                from .instrument_tools import text
+                if p.last_check and view == p.view_key() == p.last_check[0] and not p.capture_context:
+                    result.update(text(dict(local_detection=p.last_check[1], image_shared=False)))
+                else:
+                    result.update(text("No reliable result. Check detector, capture and stage.", True))
+                send()
+            inspect()
+            return
+        started, tools.running_since = tools.running_since, None
+        if started is None:
+            send()
+            return
+        from .lab_thread import measure
+        from .instrument_tools import text
+        job = p.travel.active
+        def check():
+            if self.proc is not proc or self.tools is not tools or not self.can_call():
+                return
+            try:
+                events = [data for when, data in p.session.events if when >= started]
+                receipt = next((e for e in events if e.get("event") == "motor_result"), None)
+                if (not receipt and monotonic() - started < 30 and
+                        (p.travel.active is job or (not p.travel.active and
+                         any(e.get("event") == "motion_ended" for e in events)))):
+                    QTimer.singleShot(80, check)
+                    return
+                result.update(text(dict(local_review="approved", controller_result=receipt,
+                    stage=measure(p.host, "stage"), actual_motion="unverified",
+                    status="controller report" if receipt else "No final receipt. Check before continuing.")))
+                if not receipt or not receipt.get("completed") or receipt.get("stop_requested"):
+                    tools.read_only = True
+            except (TypeError, RuntimeError, ValueError, AttributeError, OSError):
+                tools.read_only = True
+                result.update(text("Outcome unavailable. Check the stage locally.", True))
+            send()
+        check()
 
     def from_claude(self, event):
         kind = event["type"]
@@ -457,6 +585,9 @@ class NativeSession(QObject):
                     return
                 response = dict(request_id=event["request_id"], subtype="success",
                                 response=dict(mcp_response=msg or {}))
+                if msg and isinstance(msg.get("result"), dict):
+                    self.deliver_tool(msg["result"], lambda: self.write(dict(type="control_response", response=response)))
+                    return
             self.write(dict(type="control_response", response=response))
         elif kind == "control_response" and event["response"].get("request_id") == "boot":
             if event["response"].get("subtype") != "success":
@@ -469,7 +600,22 @@ class NativeSession(QObject):
             elif event.get("is_error") or event.get("subtype") != "success":
                 self.fail(service_message(event.get("result"), "Claude Code could not complete the turn. Check model access and billing."))
             else:
-                self.done(event["result"])
+                if self.archive and self.archive.session_id != event.get("session_id"):
+                    self.fail("Claude Code did not confirm the saved session.")
+                    return
+                if self.archive:
+                    # Claude Code emits its result before it flushes the session file.
+                    # Keep the turn busy while waiting, without blocking the GUI or Stop.
+                    proc, question = self.proc, self.question
+                    def committed():
+                        if self.proc is proc and self.question is question and self.busy:
+                            if self.cancelling:
+                                self.cancelled()
+                            else:
+                                self.done(event["result"])
+                    QTimer.singleShot(750, committed)
+                else:
+                    self.done(event["result"])
 
     def from_codex(self, event):
         method, params = event.get("method"), event.get("params", {})
@@ -495,9 +641,11 @@ class NativeSession(QObject):
                 self.tool_progress()
                 if self.proc is not proc:
                     return
-            items = [dict(type="inputText",text=b["text"]) if b["type"]=="text" else
-                     dict(type="inputImage",imageUrl="data:image/png;base64,"+b["data"]) for b in r["content"]]
-            self.write(dict(id=i, result=dict(success=not r["isError"],contentItems=items)))
+            def send():
+                items = [dict(type="inputText",text=b["text"]) if b["type"]=="text" else
+                         dict(type="inputImage",imageUrl="data:image/png;base64,"+b["data"]) for b in r["content"]]
+                self.write(dict(id=i, result=dict(success=not r["isError"],contentItems=items)))
+            self.deliver_tool(r, send)
         elif not method:
             if i == 5:
                 if self.cancelling and "error" in event:
@@ -520,6 +668,12 @@ class NativeSession(QObject):
                     self.fail("The runtime did not confirm the selected model and provider.")
                     return
                 self.thread = result["thread"]["id"]
+                if self.archive:
+                    if self.resuming and self.thread != self.archive.session_id:
+                        self.fail("Codex did not confirm the saved thread.")
+                        return
+                    self.archive.session_id = self.thread
+                    self.archive.source = Path(result["thread"]["path"])
                 self.send_turn()
             elif i == 3:
                 self.turn = event["result"]["turn"]["id"]

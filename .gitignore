@@ -68,3 +68,6 @@ datapoints/
 .env.*
 *.wav
 *.m4a
+
+# Private native chat checkpoints
+*.chat

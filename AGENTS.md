@@ -248,3 +248,14 @@ and a separate rubric. Keep the rubric away from the model.
 - Add new scientific questions and vary settings. If direct answers are clearer,
   inspect what context or tools the app added, omitted or replayed. Avoid fixes
   that recognize a particular sentence. Keep raw conversations out of Git.
+
+## Native lab sessions preview
+
+Read [the native operator guide](docs/IN_APP_AGENT.md) before changing the Agent menu.
+Ordinary chats stay temporary. Opt-in checkpoints preserve the native runtime log.
+Never archive runtime homes, credentials or approval objects. Treat recovered history
+as stale. The scan observer consumes existing overlays only under bounded consent.
+Enforce read-only turns for observations and training in the tool dispatcher.
+Handle delayed results identically across the two runtime protocols. Keep Stop local.
+Use the simulated controller for routine testing. Desktop navigation requires a
+disconnected stage, fresh reviewed target and one local approval per event.

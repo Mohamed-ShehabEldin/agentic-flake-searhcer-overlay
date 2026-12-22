@@ -100,6 +100,9 @@ class AgentTab(ProviderControls, QWidget):
         self.alert_button = QPushButton()
         self.layout_box.addWidget(self.alert_button)
         self.alerts = ScanAlerts(self, self.alert_button)
+        self.watch_button = QPushButton()
+        self.watch_button.hide()
+        self.layout_box.addWidget(self.watch_button)
         self.log = ResultChat()
         # The action row changes the remaining viewport after the message
         # is inserted. Scroll once after the layout has settled.
@@ -162,6 +165,8 @@ class AgentTab(ProviderControls, QWidget):
             lab.error.connect(lambda message: self.investigation_answer(message, "App"))
         from .native_runtime import NativeSession
         self.native = NativeSession(self)
+        self.watch_button.clicked.connect(self.native.observer.stop)
+        self.watch_scan = menu.addAction("Watch this scan…", lambda: self.native.observer.configure())
         self.interrupt_voice = False
         self.native_mode = menu.addAction("Start in-app agent")
         self.native_mode.setCheckable(True)
@@ -177,6 +182,8 @@ class AgentTab(ProviderControls, QWidget):
         self.investigate.setCheckable(True)
         self.investigate.triggered.connect(self.switch_investigation)
         self.notebook = menu.addAction("Session notes and reports…", self.show_notes)
+        from .native_archive import manage
+        self.saved_chats = menu.addAction("Saved chats · new, resume or delete…", lambda: manage(self.native))
         self.save_dialogue = menu.addAction("Save conversation…", self.save_conversation)
         from .instrument_link import InstrumentLink
         self.instrument_link = InstrumentLink(self, menu.addAction("Link external agent…"))
@@ -300,6 +307,7 @@ class AgentTab(ProviderControls, QWidget):
         self.timer.start(400)
 
     def hideEvent(self, event):
+        self.native.observer.stop()
         self.cancel_followup()
         self.dismiss()
         self.request_key = self.question_key = None
@@ -405,6 +413,8 @@ class AgentTab(ProviderControls, QWidget):
         self.instrument_link.action.setVisible(not active and not native)
         self.notebook.setVisible(operator or native)
         self.notebook.setText("Open notes or files…" if native else "Session notes and reports…")
+        self.watch_scan.setVisible(native)
+        self.saved_chats.setVisible(native)
         self.save_dialogue.setVisible(native)
         if native:
             self.operator_mode.setVisible(False)
@@ -497,6 +507,7 @@ class AgentTab(ProviderControls, QWidget):
     def conversation(self, active):
         from .provider_controls import OPENAI
         if not active:
+            self.native.followup = None
             self.native.end_voice()
             self.voice.stop()
             self.reset_mic()
@@ -506,7 +517,7 @@ class AgentTab(ProviderControls, QWidget):
             self.hands_free.setChecked(False)
             return
         if (self.native_mode.isChecked() and self.provider.currentIndex() == OPENAI
-                and self.voice.use_realtime and not self.voice.local_only):
+                and self.voice.use_realtime and not self.voice.local_only and not self.native.archive):
             consent = QMessageBox.question(self, "Start live voice?",
                 "Send microphone audio continuously to OpenAI for this conversation? "
                 "Realtime API usage is billed separately. Use headphones. You can interrupt while it speaks. "
@@ -550,7 +561,11 @@ class AgentTab(ProviderControls, QWidget):
             return
         if not self.hands_free.isChecked() or not self.isVisible() or self.voice.listener:
             return
-        if (self.transport.job or self.turn or self.native.busy) and not (self.host.autoscan_tab.worker or self.travel.active):
+        if self.native.cancelling:
+            return
+        if (self.transport.job or self.turn or self.native.busy) and not (
+                self.host.autoscan_tab.worker or self.travel.active or
+                (self.native.busy and self.interrupt_voice)):
             return
         if self.entry.text() or self.host.isMinimized():
             return
@@ -634,6 +649,13 @@ class AgentTab(ProviderControls, QWidget):
             self.cancel_followup()
             self.dismiss()
             self.say("Cancelled.")
+            return
+        if (self.native.busy and self.interrupt_voice and self.hands_free.isChecked()
+                and not self.native.realtime and not self.native.cancelling and not self.entry.text()):
+            # Keep the user's correction visible until the old runtime turn has drained.
+            self.entry.setText(text)
+            self.native.followup = (self.native.current(), text)
+            self.native.cancel_reply()
             return
         if self.native.busy or self.transport.job or self.turn:
             if self.provider.currentIndex() == OFFLINE and (self.handle_alert(text) or self.busy_scan_question(text)):
@@ -773,6 +795,8 @@ class AgentTab(ProviderControls, QWidget):
         self.apply.hide()
 
     def stop_scan(self, checked=False, *, from_runtime=False):
+        self.native.observer.stop()
+        self.native.followup = None
         pending_check = self.check_timer.isActive()
         self.cancel_followup()
         self.dismiss()

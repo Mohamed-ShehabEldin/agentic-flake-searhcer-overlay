@@ -1,4 +1,4 @@
-"""Operator-reviewed desktop actions. Model text cannot synthesize clicks or keys."""
+"""Operator-reviewed desktop actions. Each navigation event requires a fresh image and approval."""
 from time import monotonic
 
 from PyQt5.QtCore import QPoint, Qt
@@ -75,3 +75,62 @@ class DisplayReference:
             QCursor.setPos(target)
             return QCursor.pos() == target
         return False
+
+    def unchanged(self, x, y):
+        # Compare the actual pixels surrounding the target, using the same Qt
+        # scaling as the screen image approved for desktop_view.
+        from PyQt5.QtGui import QImage
+        pix = self.screen.grabWindow(0)
+        if pix.isNull():
+            return False
+        fresh = pix.scaled(2200, 1600, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        if fresh.size() != self.image.size():
+            return False
+        cx, cy = round(x*(fresh.width()-1)/1000), round(y*(fresh.height()-1)/1000)
+        def crop(image):
+            return image.toImage().convertToFormat(QImage.Format_RGB888).copy(cx-55, cy-35, 111, 71)
+        return crop(self.image) == crop(fresh)
+
+    def navigate(self, tools, x, y, action):
+        actions = {"click": "Click once", "scroll_up": "Scroll up", "scroll_down": "Scroll down"}
+        if action not in actions:
+            raise ValueError()
+        target = self.destination(x, y)
+        def valid():
+            mc = tools.panel.host.manual_tab.motion_controller
+            return (available(tools) and not tools.panel.pending and monotonic() < self.until
+                    and (mc is None or not mc.is_connected()) and not QApplication.mouseButtons()
+                    and not QApplication.queryKeyboardModifiers() and self.screen is tools.panel.screen()
+                    and self.geometry == self.screen.geometry()
+                    and not any(w.isVisible() and w.frameGeometry().contains(target)
+                                for w in QApplication.topLevelWidgets()))
+        if not valid() or not self.unchanged(x, y):
+            return False
+        cx, cy = round(x*(self.image.width()-1)/1000), round(y*(self.image.height()-1)/1000)
+        preview = self.image.copy(cx-180, cy-110, 361, 221)
+        pen = QPainter(preview)
+        pen.setPen(QPen(Qt.red, 2))
+        pen.drawEllipse(QPoint(180, 110), 10, 10)
+        pen.end()
+        if not confirm(tools.panel, actions[action] + " on this window?",
+                "Review the circled target. A click could submit or change data. Use only in trusted "
+                "windows without hardware controls. Keep hands off the mouse during the action.",
+                actions[action], preview):
+            tools.read_only = True
+            return False
+        if not valid():
+            return False
+        try:
+            import pyautogui
+            QCursor.setPos(target)
+            if not self.unchanged(x, y) or not valid() or QCursor.pos() != target:
+                return False
+            # Use the current cursor rather than converting logical to physical coordinates.
+            if action == "click":
+                pyautogui.click(_pause=False)
+            else:
+                pyautogui.scroll(3 if action == "scroll_up" else -3, _pause=False)
+        except Exception:
+            tools.read_only = True
+            return False
+        return True

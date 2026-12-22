@@ -25,6 +25,8 @@ class NativeTools(InstrumentTools):
         self.owner = None
         self.motion_receipt = None
         self.inside = False
+        self.history_allowed = False
+        self.running_since = self.inspection = None
         self.read_only = False
         self.display = None
 
@@ -45,6 +47,12 @@ class NativeTools(InstrumentTools):
         if self.runtime.vision:
             items.append(spec("desktop_view", "Request one reviewed screenshot of the display containing the app. "
                               "Use only for an explicit desktop question. Use view for the microscope."))
+            items.append(spec("navigate_display", "Offer one reviewed desktop click or scroll outside "
+                              "Flake Searcher. Requires disconnected stage, explicit user request, and "
+                              "a fresh desktop_view. Never use on hardware controls. X,Y range 0 to 1000.",
+                              action=dict(type="string", enum=["click","scroll_up","scroll_down"]),
+                              x=dict(type="integer", minimum=0, maximum=1000),
+                              y=dict(type="integer", minimum=0, maximum=1000)))
             items.append(spec("point_on_display", "Offer to move the desktop cursor without clicking, "
                               "only on request after desktop_view. Coordinates from 0 (left/top) to 1000 "
                               "(right/bottom). Each screenshot permits a single reviewed point.",
@@ -61,6 +69,18 @@ class NativeTools(InstrumentTools):
                  "Only for an explicit request to execute. Requires a separate local confirmation. "
                  "Recheck stage or scan afterwards. Never retry a declined request."),
             spec("stop_motion", "Request immediate local Stop of active travel or scan."),
+            spec("check_detector", "Request a local detector test on the current microscope view. "
+                 "Returns measured counts. The image remains local. Requires a loaded detector and consent."),
+            spec("calculate", "Offer a reviewed JavaScript calculation. Provide a function body returning "
+                 "a small JSON value. No modules or host access. Four-second time limit.",
+                 source=dict(type="string", maxLength=8000)),
+            spec("scan_history", "Read saved scans across restarts after local consent, newest first. "
+                 "Offset 0 is newest. Return 12 summaries, or set show_folder to show a local "
+                 "folder link for one record. Historical data cannot authorize navigation.",
+                 offset=dict(type="integer", minimum=0, maximum=10000), show_folder=dict(type="boolean")),
+            spec("watch_scan", "Offer recurring read-only observations for the running scan. "
+                 "Only on explicit request. Operator chooses counts or images and can stop anytime.",
+                 goal=dict(type="string", maxLength=600)),
             spec("experiment", "Check current training, recent local inspection, orientation and controller events."),
             spec("notebook", "Offer an editable text report, or ask operator to choose a text, code or CSV file. "
                  "Only text explicitly shared by the user comes back. Pass empty draft for import.",
@@ -107,6 +127,8 @@ class NativeTools(InstrumentTools):
             return text(dict(training=p.training_summary, orientation=p.axes.direction(),
                              last_frame=p.session.read("read_view")["last_frame"],
                              events=[e for _, e in p.session.events]))
+        if self.runtime.observing:
+            return text("Automated observations allow measurements only.", True)
         if name == "stop_motion":
             self.read_only = True
             self.owner = self.motion_receipt = None
@@ -114,15 +136,47 @@ class NativeTools(InstrumentTools):
             return text("Stop requested. An in-flight command can still finish.")
         if self.read_only:
             return text("Only readings are available until the operator sends another message.", True)
+        if name == "watch_scan" and not self.runtime.realtime and p.isVisible():
+            ok = self.runtime.observer.configure(args["goal"])
+            return text("Observation enabled." if ok else "No observation authorized.", not ok)
         if (not p.isVisible() or p.host.isMinimized() or
                 (p.instrument_link.moving() and not (name == "controls" and
                  args.get("action") in ("slower","alerts_voice","alerts_chat","alerts_off")))):
             return text("Keep Agent visible. Wait for motion to finish before local review.", True)
+        if name == "check_detector":
+            from .desktop_review import available, confirm
+            if p.host.A_Eye_Tab.pipeline._model is None:
+                return text("No detector loaded.", True)
+            view = p.view_key()
+            if p.capture_context or p.check_timer.isActive() or p.pending or not available(self):
+                return text("Wait for pending local work to finish.", True)
+            if not confirm(p, "Check this view?", "Run the active detector locally and share counts "
+                           "with the selected agent? The camera image stays here.", "Check locally"):
+                self.read_only = True
+                return text("Declined. Do not retry.", True)
+            if not available(self) or p.view_key() != view or p.capture_context or p.pending:
+                return text("Setup changed.", True)
+            p.capture(False)
+            if not p.capture_context:
+                return text("No capture started.", True)
+            self.inspection = (view, monotonic())
+            return text("Local detector running.")
+        if name == "calculate":
+            from .lab_compute import review
+            return review(self, args["source"])
+        if name == "scan_history":
+            from .lab_history import lookup
+            return lookup(self, args["offset"], args["show_folder"])
         if name == "copy_text":
             from .desktop_review import copy_text
             if copy_text(self, args["text"]):
                 return text("Operator copied the reviewed text. Nothing was pasted.")
             return text("No clipboard change.", True)
+        if name == "navigate_display":
+            ref, self.display = self.display, None
+            if ref and ref.navigate(self, args["x"], args["y"], args["action"]):
+                return text("Desktop event sent. The application outcome is unverified.")
+            return text("No verified desktop event. Check locally. Do not repeat.", True)
         if name == "point_on_display":
             ref, self.display = self.display, None
             if ref and ref.point(self, args["x"], args["y"]):
@@ -267,6 +321,9 @@ class NativeTools(InstrumentTools):
             if token is p.pending:
                 p.dismiss()
             return text("Declined or stale. No action authorized. Do not retry.", True)
+        started = monotonic()
         p.accept()
+        if token[0] == "axis_setup" and p.travel.active:
+            self.running_since = started
         return text(dict(local_review="approved", stage=measure(p.host, "stage"),
                          scan=measure(p.host, "scan")["counts"], completed=False))

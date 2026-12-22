@@ -1,0 +1,248 @@
+"""Exercise real Qt simulator state independently of any model's chosen language."""
+from contextlib import ExitStack
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
+from zipfile import ZipFile
+
+import numpy as np
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QMessageBox
+
+from tools.compare_agent import fixture, wait_until
+from flake_searcher.native_archive import Archive
+from flake_searcher.native_tools import NativeTools
+from flake_searcher.provider_controls import CLAUDE, OPENAI
+from flake_searcher.scan_history import Record
+
+
+class SavedTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.folder = Path(stack.enter_context(TemporaryDirectory()))
+        stack.enter_context(patch("flake_searcher.native_archive.root", return_value=self.folder))
+        self.trial = fixture(stack, self.folder)
+        p = self.panel = self.trial.p
+        p.provider.setCurrentIndex(OPENAI)
+        p.api_key = "not-a-real-credential"
+        p.catalog_ready([dict(id="mock", tools=True, checked=True, vision=True)])
+        p.native_mode.trigger()
+        self.r = p.native
+
+    def begin(self):
+        r = self.r
+        r.claude = False
+        r.identity = r.current()
+        r.active = r.busy = r.vision = True
+        r.tools = NativeTools(r)
+        r.thread, r.turn = "test-thread", "test-turn"
+        return r.tools
+
+    def test_full_native_file_and_visible_history_survive_restart(self):
+        a = Archive(self.r.current())
+        a.session_id = str(uuid4())
+        a.source = self.folder / f"rollout-2026-01-02T12-01-00-{a.session_id}.jsonl"
+        a.source.write_bytes(b'{"event":"fake measurement"}\n')
+        for i in range(15):
+            a.commit("q"*2200+str(i), "a"*3250)
+        with ZipFile(a.file) as z:
+            self.assertEqual(z.namelist(), ["visible.json", "session.jsonl"])
+            self.assertNotIn(self.panel.api_key.encode(), z.read("visible.json"))
+        b = Archive(self.r.current())
+        b.read(a.file)
+        self.assertEqual(b.turns, a.turns)
+        self.assertEqual(b.restore(SimpleNamespace(home=self.folder)).read_bytes(), a.source.read_bytes())
+        with self.assertRaises(ValueError):
+            Archive((CLAUDE,"mock")).read(a.file)
+        with self.assertRaises(ValueError):
+            Archive((OPENAI,"other")).read(a.file)
+        self.r.archive = b
+        tools = self.begin()
+        self.r.resuming = True
+        with patch.object(self.r, "rpc") as rpc:
+            self.r.cwd = self.folder
+            self.r.start_thread()
+            self.assertEqual(rpc.call_args.args[1], "thread/resume")
+            self.assertEqual(rpc.call_args.kwargs["threadId"], a.session_id)
+        self.r.from_codex(dict(id=2,result=dict(model="mock",thread=dict(id="other"))))
+        self.assertFalse(self.r.active)
+        self.assertTrue(tools.call("request_run", {})["isError"])
+        self.panel.clear_chat()
+        self.assertIsNone(self.r.archive)
+        self.assertTrue(a.file.exists())
+
+    def test_bad_checkpoint_does_not_replace_previous(self):
+        a = Archive(self.r.current())
+        a.session_id = str(uuid4())
+        a.source = self.folder / "test.jsonl"
+        a.source.write_bytes(b"checkpoint")
+        a.commit("good", "reply")
+        with patch("flake_searcher.native_archive.os.replace",side_effect=OSError):
+            with self.assertRaises(OSError):
+                a.commit("failed", "discard")
+        a.read(a.file)
+        self.assertEqual(a.turns, [["good", "reply"]])
+        with self.assertRaises(ValueError):
+            a.restore(SimpleNamespace(home=self.folder))
+
+    def test_watch_is_read_only_coalesces_and_expires(self):
+        tools = self.begin()
+        p, r, scan = self.panel, self.r, self.trial.scan
+        scan.worker = Mock()
+        self.addCleanup(setattr, scan, "worker", None)
+        scan.scan_counts = dict(state="running", positions=3)
+        scan.latest_frame = (2, 3, np.zeros((20,20,3), dtype=np.uint8), 0, 0)
+        w = r.observer
+        w.arm(r.current(), scan.worker, "Review changes", True)
+        with patch.object(r, "ask") as ask, patch("flake_searcher.scan_observer.measure",return_value={}):
+            w.poll()
+            ask.assert_not_called()
+            r.busy = False
+            w.poll()
+            self.assertTrue(ask.call_args.kwargs["picture"])
+            self.assertTrue(ask.call_args.kwargs["observation"])
+            w.next = 0
+            w.poll()
+            ask.assert_called_once()
+            scan.scan_number += 1
+            w.poll()
+            self.assertFalse(w.timer.isActive())
+        r.observing = r.busy = True
+        tools.read_only = True
+        self.assertTrue(tools.call("stop_motion", {})["isError"])
+        self.assertTrue(tools.call("request_run", {})["isError"])
+        self.assertTrue(tools.call("desktop_view", {})["isError"])
+        self.assertTrue(tools.call("scan_history", dict(offset=0,show_folder=False))["isError"])
+
+    def test_voice_correction_waits_for_cancel_ack(self):
+        self.begin()
+        p, r = self.panel, self.r
+        r.proc = Mock()
+        self.addCleanup(setattr, r, "proc", None)
+        p.interrupt_voice = True
+        p.hands_free.blockSignals(True)
+        p.hands_free.setChecked(True)
+        p.hands_free.blockSignals(False)
+        with patch.object(r,"send_turn") as send, patch.object(p.voice,"listen"):
+            p.heard("Wait, what about the other sample?")
+            self.assertTrue(r.cancelling)
+            send.assert_not_called()
+            r.cancelled()
+            QTest.qWait(10)
+            send.assert_called_once()
+            self.assertEqual(r.question, "Wait, what about the other sample?")
+            self.assertIsNone(p.pending)
+
+    def test_history_is_consented_and_redacts_private_paths_and_models(self):
+        t = self.begin()
+        self.trial.scan.journal.session = [Record("2026-01-01T12:00:00", "smart", ["private-name"],
+                                                  str(self.folder), seconds=80, regions=4)]
+        with patch("flake_searcher.desktop_review.confirm",return_value=False) as confirm:
+            params = dict(offset=0,show_folder=True)
+            self.assertTrue(t.call("scan_history", params)["isError"])
+            confirm.return_value = True
+            result = t.call("scan_history", params)
+            self.assertFalse(result["isError"])
+            self.assertNotIn(str(self.folder), str(result))
+            self.assertNotIn("private-name", str(result))
+            self.assertEqual(json.loads(result["content"][0]["text"])["newest_first"][0]["regions"],4)
+            self.assertTrue(self.panel.log.folders)
+
+    def test_actual_simulated_jog_result_reaches_runtime(self):
+        t = self.begin()
+        r = self.r
+        self.assertFalse(t.call("move_stage",dict(direction="-X", steps=17))["isError"])
+        def approve(box):
+            next(b for b in box.buttons() if box.buttonRole(b)==QMessageBox.AcceptRole).click()
+        with patch.object(QMessageBox, "exec_", approve), patch.object(r, "write") as send:
+            r.from_codex(dict(method="item/tool/call",id=34,params=dict(threadId=r.thread,
+                turnId=r.turn,tool="request_run",arguments={})))
+            wait_until(lambda: send.called, 3)
+            report = json.loads(send.call_args.args[0]["result"]["contentItems"][0]["text"])
+            self.assertEqual(report["controller_result"]["acknowledged_delta_steps"],-17)
+            self.assertEqual(report["actual_motion"], "unverified")
+            self.assertEqual(self.trial.mc.get_x(),-17)
+
+    def test_js_calculation_requires_review_and_has_no_host_bindings(self):
+        from flake_searcher.lab_compute import calculate
+        source = "return [Math.sqrt(81),typeof require,typeof process,typeof Qt]"
+        self.assertEqual(calculate(source, lambda: True), [9,"undefined","undefined","undefined"])
+        tools = self.begin()
+        with patch("PyQt5.QtWidgets.QDialog.exec_", return_value=0), \
+                patch("flake_searcher.lab_compute.calculate") as calc:
+            self.assertTrue(tools.call("calculate", dict(source=source))["isError"])
+            calc.assert_not_called()
+
+    def test_navigation_blocks_connected_stage_and_consumes_reference(self):
+        from flake_searcher.desktop_review import DisplayReference
+        tools = self.begin()
+        ref = self.folder / "panel.png"
+        self.panel.grab().save(str(ref))
+        tools.display = DisplayReference(self.panel.screen(), ref.read_bytes())
+        with patch("flake_searcher.desktop_review.confirm") as approve:
+            self.assertTrue(tools.call("navigate_display",dict(x=40,y=40,action="click"))["isError"])
+            approve.assert_not_called()
+            self.assertIsNone(tools.display)
+
+    def test_approved_navigation_requires_fresh_pixels_and_only_fires_once(self):
+        from flake_searcher.desktop_review import DisplayReference
+        tools = self.begin()
+        ref = self.folder / "panel.png"
+        self.panel.grab().save(str(ref))
+        t = tools.display = DisplayReference(self.panel.screen(), ref.read_bytes())
+        fake = Mock()
+        target = t.destination(200, 100)
+        with patch.object(self.trial.mc, "is_connected", return_value=False), \
+                patch.object(t, "unchanged", return_value=True), \
+                patch("flake_searcher.desktop_review.QApplication") as app, \
+                patch("flake_searcher.desktop_review.confirm", return_value=True), \
+                patch("flake_searcher.desktop_review.QCursor") as cursor, \
+                patch.dict("sys.modules", {"pyautogui":fake}):
+            app.queryKeyboardModifiers.return_value = app.mouseButtons.return_value = False
+            cursor.pos.return_value = target
+            params = dict(x=200, y=100, action="click")
+            self.assertFalse(tools.call("navigate_display",params)["isError"])
+            self.assertTrue(tools.call("navigate_display",params)["isError"])
+            fake.click.assert_called_once()
+            tools.display = t
+            t.unchanged.side_effect = [True,False]
+            self.assertTrue(tools.call("navigate_display",params)["isError"])
+            fake.click.assert_called_once()
+
+    def test_real_starter_detector_returns_counts_only_to_agent(self):
+        from flake_searcher.agent import starter_path
+        self.begin()
+        r, w = self.r, self.trial.window
+        w.A_Eye_Tab.select_model(str(starter_path("bn-thin-5x")))
+        image = np.full((240, 360, 3), [201, 93, 171], np.uint8)
+        with patch.object(w.image_frame_manager, "get_screenshot", return_value=image), \
+                patch("flake_searcher.desktop_review.confirm", return_value=True), \
+                patch.object(r, "write") as send:
+            r.from_codex(dict(method="item/tool/call",id=39,params=dict(threadId=r.thread,
+                turnId=r.turn,tool="check_detector",arguments={})))
+            wait_until(lambda: send.called, 4)
+            items = send.call_args.args[0]["result"]["contentItems"]
+            self.assertEqual([i["type"] for i in items], ["inputText"])
+            self.assertEqual(json.loads(items[0]["text"])["local_detection"], self.panel.last_check[1])
+            self.assertEqual(self.trial.mc.get_x(), 0)
+
+    def test_training_advice_reuses_native_thread_and_blocks_changes(self):
+        tools = self.begin()
+        r = self.r
+        r.busy = False
+        r.proc = Mock()
+        self.addCleanup(setattr, r, "proc", None)
+        done = self.panel.training_answer = Mock()
+        with patch.object(r, "rpc") as rpc:
+            r.ask("A scientific question", observation=True)
+            self.assertEqual(rpc.call_args.kwargs["threadId"], "test-thread")
+            self.assertTrue(tools.call("move_stage",dict(direction="+X",steps=43))["isError"])
+            self.assertTrue(tools.call("stop_motion",{})["isError"])
+            r.done("Review counts.")
+            done.assert_called_once_with("Review counts.")
+            self.assertIsNone(self.panel.training_answer)

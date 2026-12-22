@@ -72,7 +72,7 @@ def coach(review, agent):
             else:
                 answer.setText(advice(data))
             return
-        if agent.turn:
+        if agent.turn or agent.native.busy or agent.native.realtime:
             answer.setText("Wait for the pending reply in Agent before asking another question.")
             return
         if not agent.can_talk() or agent.transport.job:
@@ -80,10 +80,17 @@ def coach(review, agent):
             return
         ask.setEnabled(False)
         field.clear()
-        agent.history.append({"user": "Training question. Give advice only, no action. " + question})
         agent.training_answer = done
         answer.setText("Waiting for your assistant…")
-        agent.ask()
+        if agent.native_mode.isChecked():
+            import json
+            agent.line("You", question)
+            agent.native.ask("Training review. Advice only. Summary of confirmed data " +
+                             json.dumps(data, ensure_ascii=False) + "\nQuestion " + question,
+                             observation=True)
+        else:
+            agent.history.append({"user": "Training question. Give advice only, no action. " + question})
+            agent.ask()
 
     def done(message):
         answer.setText(message[:900])
@@ -93,5 +100,8 @@ def coach(review, agent):
     dialog.exec_()
     if agent.training_answer is done:
         agent.training_answer = None
-        agent.cancel()
+        if agent.native_mode.isChecked():
+            agent.native.cancel_reply()
+        else:
+            agent.cancel()
     dialog.deleteLater()
