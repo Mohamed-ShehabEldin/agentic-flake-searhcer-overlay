@@ -91,8 +91,10 @@ class TrainingAiTab(QWidget):
         self.colour_method.setVisible(not manual and not self.neural)
         self.review_group.setVisible(not manual)
         self.continue_group.setVisible(not manual)
+        self.adapt_note.setText("Use Exclude for uncertain areas. The coloured overlay shows your labels."
+                                if self.neural else "Suggestions adapt after two confirmed photos. You approve each point.")
         self.review_note.setText(
-            "Mark each good flake, then one or more non-targets. Unmarked areas stay unlabeled."
+            "Click good flakes and non-targets in any order. Good flakes are protected from background selection."
             if self.neural else
             ("Start here for consistent lighting. Confirm flakes at one magnification, then compare methods.",
              "Try when brightness varies. Use photos with bare substrate around the edges.",

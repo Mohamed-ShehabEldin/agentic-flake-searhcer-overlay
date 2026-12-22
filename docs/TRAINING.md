@@ -70,8 +70,9 @@ Start **Train** with photos of one target at one objective.
 Check the folder name and photo count when naming your model. Byte-identical
 photos count once in the review. Keep the originals in place.
 The first points favour coherent contrast patches near the centre.
-Move the white point in either view before
-confirming. The outline is approximate.
+In colour reviews, move the white point in either view before confirming.
+The outline is approximate. In neural reviews, a dashed white ring is only a
+suggestion. Click to label a region and inspect the coloured overlay.
 
 After two confirmed flakes on different photos with enough contrast, the
 app looks across each pending photo as you open it. It compares the signed
@@ -82,7 +83,7 @@ colours veto matches. If there is no match, check the original suggestion
 or skip the photo. The target name does not tell the app what a material looks
 like. Contrast alone cannot verify thickness, shape, size or suitability.
 
-**Adapt suggestions** is on by default. Turn it off to see the original point.
+**Adapt suggestions** is on by default. Turn it off to hide neural suggestions or see the original colour suggestion.
 Moving a point manually takes priority. Confirming a correction or clearing a
 label changes future suggestions. Earlier decisions remain as you saved them.
 Reopening a review rebuilds the suggestions from its stored decisions.
@@ -91,37 +92,50 @@ No suggestions train, save or replace an active detector automatically.
 
 ## Guided neural network (.h5)
 
-1. In **Train**, choose **Neural network (.h5)**. Start a new review or
-   reopen a colour review. You can use the same labels for both methods.
-2. Click inside each good flake. Choose **+ Add another** after each except
-   the last. Choose **Confirm flake** on the last one. Each gets a green ring.
-3. Check the suggested white point. Click bare substrate or another known
-   non-target to move it. Use **+ Add non-target** after each except the last,
-   then **Confirm non-target** to advance. Gold rings show saved negatives.
-   If a suggestion falls on a good flake, move it or choose **Skip background**.
-   To add a missed flake during this step, click it and choose **Add flake instead**.
-   To correct a mistake, click a saved ring and choose **Remove mark**.
-   You can also select a gold ring and choose **Change to flake**.
-   **Mark non-target** can also record a misleading patch directly.
-4. Choose **Train and save .h5**. The network requires both classes. Include
-   several representative photos and distractors. One positive and one
-   negative are enough to start a trial but provide little evidence of
-   generalisation. Save separate photos for testing.
-5. The app reloads the new model to verify that its outputs survive saving.
-   Choose **Use in Find** to try it, then check known targets and blank
-   photos under the same conditions. The default destination is the
-   **Agentic Flake Searcher/models** folder in your home directory.
+Choose **Train → Neural network (.h5) → Choose photos…**. Use images of
+one target at one magnification and reserve separate photos for testing.
+Click inside each region. Each click or completed brush stroke saves to the
+review immediately. Use **Next** when you are ready for another photo.
 
-Unmarked flakes stay unlabeled. The overall background colour is a lighting
-reference. Only confirmed non-target patches teach the negative class.
-Overlapping pixels in older reviews are excluded from the negative class.
-Guided training uses the runtime installation. It takes pixels close in
-colour to each confirmed point within a 5 × 5 patch, balances positive and
-negative samples, and trains the original dense network with an input
-normalization layer. The six inputs remain the per-channel background mode
-and the pixel RGB divided by 255. Neighbouring pixels are correlated, so
-this process does not report pixel-level test accuracy. The guided method
-requires no SAM2 checkpoint or separate data collection.
+| Tool | What the colour means |
+| --- | --- |
+| **Good flake** | Green pixels teach the target. This replaces orange or blue at the selected pixels. |
+| **Non-target** | Orange pixels teach background or unwanted objects. Green and blue regions stay protected. |
+| **Exclude** | Blue removes orange and protects pixels from future background selections. Green stays green. |
+| **Erase** | Drag to clear any label. Erased pixels are unmarked and can be filled again. |
+
+**Already marked a good flake orange?** Choose **Good flake** and click
+inside it. If you only want to keep it out of training, choose **Exclude**.
+For precise corrections, choose **Brush** and paint just the part you want
+to change. To turn an existing green label into an exclusion, erase that part
+first and mark it blue. **Undo** and **Redo** cover up to 30 edits on the current
+photo. They reset when you change photos.
+
+**Connected area** selects neighbouring pixels similar to the one you click.
+Lower **Tolerance** and retry after Undo if the selection leaks across a boundary.
+Use **Small patch** for a colour sample of up to 5 × 5 pixels. Use the mouse wheel
+to zoom, right-drag to pan and adjust **Overlay** to compare with the original.
+The counts below the photo show labelled pixels at source resolution.
+
+**Preview remaining background** shows every unmarked pixel in orange.
+Choose **Cancel** if it covers a flake you missed. Only choose **Apply background**
+if all the remaining pixels really are non-targets. Otherwise mark representative
+substrate and distractors individually. Leaving areas unmarked is fine.
+
+**Train and save .h5** requires green and orange examples across the review.
+The trainer draws balanced colour samples from those regions. It caps large
+selections at 16,384 pixels per class per photo, with a shared budget of
+262,144 per class for large reviews. Blue and unmarked pixels supply no labelled
+examples. The full image still supplies the same lighting reference as in Find.
+The network learns colour relative to lighting. Region geometry helps you
+choose the examples and is not a shape input. Test on independent photos.
+
+The app verifies the saved model before offering **Use in Find**. The default
+destination is **Agentic Flake Searcher/models** in your home directory.
+Guided training works offline without SAM 2. Opening an older point review
+in neural mode makes a separate **Neural regions** copy alongside it and
+keeps the existing patches small. The original review and photos stay intact.
+Use v0.5.3 or later for region reviews. Colour reviews still use points.
 
 ## Example · Few-layer graphene
 

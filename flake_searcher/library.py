@@ -50,6 +50,8 @@ def display_name(path):
         with path.open("rb") as f:
             data = json.loads(f.read(2_000_000))
         name = str(data["target"])
+        if data.get("format") == "flake-regions-v2":
+            return name + " · Neural regions"
         known = re.fullmatch(r"(bn|gr)-(good_for_gate|monolayer|thin)-(\d+)x", name)
         if known:
             material, target, objective = known.groups()

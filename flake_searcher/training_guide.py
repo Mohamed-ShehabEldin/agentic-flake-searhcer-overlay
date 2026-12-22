@@ -5,9 +5,10 @@ from PyQt5.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 def summary(review):
     positives = sum(r["decision"] == "yes" for r in review.rows)
+    regions = getattr(review, "editor", None) is not None
     return dict(method="neural" if review.neural else review.method.currentText(),
                 photos=len(review.rows), confirmed=positives,
-                negatives=sum(len(r["rejected"]) for r in review.rows),
+                negatives=sum(bool(r["rejected"]) if regions else len(r["rejected"]) for r in review.rows),
                 pending=sum(r["decision"] == "pending" for r in review.rows),
                 saved=review.saved_model is not None,
                 comparison=getattr(review, "last_comparison", None))
@@ -41,7 +42,10 @@ def coach(review, agent):
     dialog.setWindowTitle("Training help")
     dialog.setMinimumWidth(430)
     form = QVBoxLayout(dialog)
-    form.addWidget(QLabel(f"{data['confirmed']} confirmed · {data['negatives']} negatives · {data['pending']} pending"))
+    counts = f"{data['confirmed']} confirmed · {data['negatives']} negatives · {data['pending']} pending"
+    if getattr(review, "editor", None) is not None:
+        counts = f"Photos with flakes {data['confirmed']} · Photos with non-targets {data['negatives']}"
+    form.addWidget(QLabel(counts))
     answer = QLabel(advice(data))
     answer.setTextFormat(Qt.PlainText)
     answer.setWordWrap(True)

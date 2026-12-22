@@ -56,6 +56,11 @@ environment setup usable without a Python editor.
   No automatic relabelling, overwriting, retraining or detector switching.
   Guided neural training needs both classes. SAM 2 is optional for expert
   sample collection. Preserve [the training workflow](docs/TRAINING.md).
+  For guided neural regions, keep the full-resolution labels in the review.
+  See region_editor.py and training/regions.py. Only green and orange pixels
+  can supply examples. Keep protected blue pixels and flakes out of negative
+  samples, including brush strokes and bulk fills. Preserve original v1
+  reviews on import. Representative points guide suggestions only.
 - Preserve private reviews, capture folders and model versions across upgrades.
   Never commit personal photos, local labels, trained experiments, checkpoints,
   API keys, auth sessions or hardware profiles. Keep benchmark output aggregate.

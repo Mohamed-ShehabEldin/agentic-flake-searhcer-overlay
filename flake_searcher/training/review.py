@@ -160,7 +160,8 @@ def make_review(source, target, previous=None, progress=None, *, files=None, sel
         records.append(record)
     if set(old) - seen:
         raise ValueError("Existing images are missing or have changed. Start a separate review.")
-    project = dict(format="flake-review-v1", source=str(source), target=target.strip(), images=records)
+    project = dict(format=(previous or {}).get("format", "flake-review-v1"),
+                   source=str(source), target=target.strip(), images=records)
     if selected_only:
         project["selected_only"] = True
     return project
@@ -208,9 +209,10 @@ def suggest_pending(project, model, progress):
 
 
 def save_review(path, project):
+    from .regions import FORMAT
     path = Path(path)
     check_destination(path.parent, project["source"])
-    if not path.name.endswith(".review.json") or project["format"] != "flake-review-v1":
+    if not path.name.endswith(".review.json") or project["format"] not in ("flake-review-v1", FORMAT):
         raise ValueError("Expected a .review.json file")
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as tmp:

@@ -1,4 +1,4 @@
-"""Train the original six-input classifier using reviewed positive and negative patches."""
+"""Train the six-input classifier with reviewed regions or legacy patches."""
 
 from pathlib import Path
 import tempfile
@@ -9,11 +9,41 @@ import numpy as np
 from ..detector import compute_background_color
 from ..local_detector import version_name
 from .review import PATCH_RADIUS, patches_overlap, positives, check_destination, read_record, short_name
+from .regions import FORMAT, GOOD, NEGATIVE, labels_for
+
+
+def region_examples(rows, project, progress):
+    # Bound memory even when a whole frame is marked as substrate. Every
+    # selected pixel is eligible, with separate budgets per photo and class.
+    rng = np.random.default_rng(42)
+    limit = max(1, min(16384, 262144 // max(1, len(rows))))
+    groups = ([], [])
+    for i, row in enumerate(rows):
+        progress(i, len(rows) + 1)
+        frame = read_record(project, row)
+        mask = labels_for(row, frame)
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        bg = compute_background_color(rgb)
+        for label, group in zip((NEGATIVE, GOOD), groups):
+            indices = np.flatnonzero(mask == label)
+            if not indices.size:
+                continue
+            if indices.size > limit:
+                indices = rng.choice(indices, size=limit, replace=False)
+            features = np.empty((len(indices), 6), np.float32)
+            features[:, :3] = bg
+            features[:, 3:] = rgb.reshape(-1, 3)[indices]
+            group.append(features / 255)
+    if not all(groups):
+        raise ValueError("Mark at least one good flake and one non-target before training.")
+    return tuple(np.concatenate(group) for group in groups)
 
 
 def training_examples(project, progress):
     samples = {0: [], 1: []}
     rows = [r for r in project["images"] if r["decision"] == "yes" or r["rejected"]]
+    if project["format"] == FORMAT:
+        return region_examples(rows, project, progress)
     for i, row in enumerate(rows):
         progress(i, len(rows) + 1)
         frame = read_record(project, row)
@@ -61,6 +91,8 @@ def train_review(project, directory, progress):
     rng = np.random.default_rng(42)
     # Balance both classes even if a review contains many more rejections.
     steps = max(100, 5 * ((max(len(negative), len(positive)) + 31) // 32))
+    if project["format"] == FORMAT:
+        steps = min(steps, 1200)
     labels = np.repeat([0, 1], 32)
     for i in range(steps):
         progress(i, steps + 1)

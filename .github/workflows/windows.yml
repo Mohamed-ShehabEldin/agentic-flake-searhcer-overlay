@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, main]
   pull_request:
   release:
     types: [published]
@@ -107,6 +107,12 @@ jobs:
           & $env:APP_PYTHON -I -m unittest discover -s "$env:GITHUB_WORKSPACE\tests" -p test_provider_controls.py -v -k native_default -k no_model
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $env:APP_PYTHON -I -m unittest discover -s "$env:GITHUB_WORKSPACE\tests" -p test_guided_training.py -v -k neural_multiple -k neural_legacy
+      - name: Edit neural regions, verify excluded pixels and reload a trained model
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          Set-Location $env:APP_ROOT
+          & $env:APP_PYTHON -I -m unittest discover -s "$env:GITHUB_WORKSPACE\tests" -p test_neural_regions.py -v
       - name: Install Codex and open the real browser sign-in flow
         if: matrix.build == 'preview' || matrix.build == 'published'
         run: |

@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (
 from .local_detector import LocalDetector, version_name
 from .library import library_root, display_name
 from .training.suggestions import examples, suggest_flake, suggest_background
+from .training.regions import FORMAT
 from .training.review import (
     NoTrainingPhotos, PHOTO_EXTENSIONS, review_photos,
     positives, patches_overlap,
@@ -197,6 +198,8 @@ def open_review(parent, create, name=None, *, select_files=False):
             project = run_job(parent, "Finding candidate flakes…",
                               lambda progress: make_review(source, target, progress=progress,
                                                            files=files, selected_only=selected_only))
+            if parent.neural:
+                project["format"] = FORMAT
             save_review(path, project)
         else:
             if not name:
@@ -206,8 +209,14 @@ def open_review(parent, create, name=None, *, select_files=False):
                 return
             path = Path(name)
             project = json.loads(path.read_text(encoding="utf-8"))
-            if project.get("format") != "flake-review-v1" or not project["images"]:
+            if project.get("format") not in ("flake-review-v1", FORMAT) or not project["images"]:
                 raise ValueError("Expected a .review.json file")
+            if project["format"] == FORMAT and not parent.neural:
+                raise ValueError("This review contains neural regions. Select Neural network (.h5) in Train and reopen it.")
+            copy_points = parent.neural and project["format"] != FORMAT
+            if copy_points:
+                path = path.with_name(f"{short_name(project['target'])}-regions-{version_name()}.review.json")
+                project = dict(project, format=FORMAT)
             if not Path(project["source"]).is_dir():
                 source = QFileDialog.getExistingDirectory(parent, "Locate the original photo folder")
                 if not source:
@@ -215,7 +224,11 @@ def open_review(parent, create, name=None, *, select_files=False):
                 project = run_job(parent, "Verifying photos…",
                                   lambda progress: make_review(source, project["target"], project, progress))
                 save_review(path, project)
+            elif copy_points:
+                save_review(path, project)
         review = ReviewDialog(path, project, parent, expert=parent.expert, neural=parent.neural)
+        if not create and copy_points:
+            review.info.setText("Saved a new neural review with your existing patches. Your point review is unchanged.")
         review.exec_()
         if review.agent is not None:
             from .training_guide import summary
@@ -233,6 +246,7 @@ class ReviewDialog(QDialog):
         super().__init__(parent)
         self.path, self.project = Path(path), project
         self.expert, self.neural = expert, neural
+        self.editor = None
         self.saved_model = self.selected_model = None
         check_destination(self.path.parent, project["source"])
         self.setWindowTitle("Review · " + display_name(path))
@@ -283,6 +297,18 @@ class ReviewDialog(QDialog):
         self.note.setObjectName("guidance")
         self.note.setWordWrap(True)
         root.addWidget(self.note)
+        if neural and project["format"] == FORMAT:
+            from .region_editor import RegionEditor
+            self.editor = RegionEditor(self)
+            root.addWidget(self.editor, 1)
+        else:
+            self.build_points(root)
+        self.build_footer(root, parent)
+        self.index = 0
+        self.load_first()
+
+    def build_points(self, root):
+        neural, expert = self.neural, self.expert
         views = QHBoxLayout()
         root.addLayout(views, 1)
         self.field, self.detail = ImageView(), ImageView()
@@ -326,6 +352,9 @@ class ReviewDialog(QDialog):
         actions.addStretch()
         self.status = QLabel()
         actions.addWidget(self.status)
+
+    def build_footer(self, root, parent):
+        neural, expert = self.neural, self.expert
         tools = QHBoxLayout()
         root.addLayout(tools)
         self.method = QComboBox()
@@ -355,9 +384,9 @@ class ReviewDialog(QDialog):
         self.info.setWordWrap(True)
         self.info.setTextFormat(Qt.PlainText)
         self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        if self.editor is not None:
+            self.info.setText("Edits save automatically. Use Undo before leaving this photo.")
         root.addWidget(self.info)
-        self.index = 0
-        self.load_first()
 
     def load_first(self):
         self.rows = self.project["images"]
@@ -366,6 +395,8 @@ class ReviewDialog(QDialog):
         self.load(next((i for i, r in enumerate(self.rows) if self.needs_review(r)), 0))
 
     def needs_review(self, row):
+        if self.editor is not None:
+            return row["decision"] == "pending" and "regions" not in row
         return row["decision"] == "pending" or (
             self.neural and row["decision"] == "yes" and not row["rejected"]
             and not row.get("background_skipped"))
@@ -378,6 +409,9 @@ class ReviewDialog(QDialog):
         index %= len(self.rows)
         record = self.rows[index]
         bgr = read_record(self.project, record)
+        if self.editor is not None:
+            self.editor.load(index, record, bgr)
+            return
         self.index, self.row, self.bgr = index, record, bgr
         self.files.setCurrentIndex(index)
         h, w = bgr.shape[:2]
@@ -388,6 +422,9 @@ class ReviewDialog(QDialog):
         self.refresh_suggestion()
 
     def refresh_suggestion(self):
+        if self.editor is not None:
+            self.editor.show_suggestion()
+            return
         if not self.manual:
             self.xy = self.row["xy"]
             self.suggested = False
@@ -678,7 +715,7 @@ class ReviewDialog(QDialog):
 
             root = self.path.parent if self.expert else library_root()
             try:
-                path = run_job(self, "Reading labelled patches and training the network…",
+                path = run_job(self, "Reading labelled pixels and training the network…",
                                lambda progress: train_review(self.project, root / "models", progress))
                 self.saved(path)
             except InterruptedError:
