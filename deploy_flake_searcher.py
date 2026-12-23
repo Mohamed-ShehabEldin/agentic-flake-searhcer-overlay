@@ -439,11 +439,12 @@ def verification_commands(python: Path, profile: str) -> list[list[str]]:
             "-c",
             (
                 "from flake_searcher.local_detector import LocalDetector; "
-                "from flake_searcher.paths import PROJECT_ROOT, MODELS_ROOT; "
-                "starters=list((PROJECT_ROOT/'models/starters').glob('*.flake.json')); "
+                "from flake_searcher.library import STARTER_KEYS, EXAMPLE_KEYS, EXAMPLES; "
+                "starters=list(STARTER_KEYS); assert len(EXAMPLE_KEYS)==64 and all(p.is_file() for p in EXAMPLE_KEYS); "
                 "assert len(starters)==8; [LocalDetector.load(p) for p in starters]; "
                 "from tensorflow import keras; "
-                "files=sorted(MODELS_ROOT.glob('*.h5')); assert len(files)==6; "
+                "import json; from flake_searcher.paths import ASSETS_ROOT; "
+                "files=[EXAMPLES/name for name in json.loads((ASSETS_ROOT/'manifest.json').read_text())['detector_models']]; assert len(files)==6; "
                 "[keras.models.load_model(str(p), compile=False) for p in files]"
             ),
         ],

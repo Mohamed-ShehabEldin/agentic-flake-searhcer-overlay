@@ -5,6 +5,10 @@ and double-click **Start Agentic Flake Searcher.cmd** inside **Agentic-Flake-Sea
 Keep the folder together. Miniconda includes Python. First setup needs
 internet. On Apple Silicon use **Start Agentic Flake Searcher.command**.
 
+The example library downloads once per user (about 875 MB). Starting with
+v0.5.6, **Find** lists all bundled detectors in `models/examples`. Opening a
+file elsewhere switches the dropdown to the folder you chose.
+
 ## Open the app again on Windows
 
 Double-click **Start Agentic Flake Searcher.cmd** or create a desktop

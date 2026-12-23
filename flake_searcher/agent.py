@@ -3,19 +3,10 @@ from dataclasses import dataclass
 import json
 import re
 
-from .paths import PROJECT_ROOT
+from .library import STARTERS, starter_path
 from .motion_draft import MOTION_ACTIONS, MOTION_FIELDS, validate_options
 from .stage_plans import CIRCLE, N_SHAPE, SQUARE, validate_points
 
-STARTERS = {
-    f"{material}-{target}-{objective}x": f"{label} {kind} · {objective}×"
-    for material, label, targets in [
-        ("bn", "hBN", [("thin", "thin"), ("good_for_gate", "gate")]),
-        ("gr", "Graphene", [("monolayer", "monolayer"), ("good_for_gate", "gate")]),
-    ]
-    for target, kind in targets
-    for objective in (5, 100)
-}
 JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
 CHECK_JOGS = {"check_" + direction: direction for direction in JOGS}
 TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", "trial_full": "full scan"}
@@ -176,12 +167,6 @@ class Reply:
     number: int = 0
     edits: tuple = ()
     explanation: str = ""
-
-
-def starter_path(key):
-    if key not in STARTERS:
-        raise ValueError("Unknown starter")
-    return PROJECT_ROOT / "models" / "starters" / (key + ".flake.json")
 
 
 def parse_reply(raw):

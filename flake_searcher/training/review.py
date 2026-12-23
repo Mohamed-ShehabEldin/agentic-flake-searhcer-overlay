@@ -272,7 +272,8 @@ def save_model(directory, project, model):
     check_destination(directory, project["source"])
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    name = f"{short_name(project['target'])}-{model.data['mode']}-{version_name()}.flake.json"
+    target = short_name(project["target"].replace("×", "x"))
+    name = f"{target}-Colour-{model.data['mode']}-{version_name()}.flake.json"
     path = directory / name
     with path.open('x', encoding="utf-8") as handle:
         json.dump(model.data, handle, indent=2)

@@ -68,7 +68,9 @@ environment setup usable without a Python editor.
 - Preserve private reviews, capture folders and model versions across upgrades.
   Never commit personal photos, local labels, trained experiments, checkpoints,
   API keys, auth sessions or hardware profiles. Keep benchmark output aggregate.
-  The approved public examples are 56 detectors in models/examples and
+  All 70 bundled detectors share models/examples. Keep their weights intact.
+  Open file precedes the folder dropdown in Find. Each slot follows its
+  successfully loaded model. The shared library includes
   112 metadata-stripped JPEGs distributed only as eight release assets.
   Keep the manifest pinned to their original release across app upgrades.
   Test downloads with temporary folders and synthetic ZIPs. Keep the shared

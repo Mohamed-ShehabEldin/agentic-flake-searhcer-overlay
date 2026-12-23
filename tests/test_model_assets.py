@@ -6,18 +6,18 @@ from flake_searcher.paths import ASSETS_ROOT, MODELS_ROOT
 
 
 EXPECTED_MODELS = {
-    "TIT_10x.h5",
-    "WSe2_EVE Microscope_10x_ALPHA.h5",
-    "WSe2_EVE Microscope_20x_ALPHA.h5",
-    "WSe2_EVE Microscope_50x - BETA_M1(90+).h5",
-    "WSe2_EVE Microscope_50x - BETA_M2(95+).h5",
-    "WSe2_EVE Microscope_50x_ALPHA.h5",
+    "TIT_10x-NN.h5",
+    "WSe2_EVE Microscope_10x_ALPHA-NN.h5",
+    "WSe2_EVE Microscope_20x_ALPHA-NN.h5",
+    "WSe2_EVE Microscope_50x - BETA_M1(90+)-NN.h5",
+    "WSe2_EVE Microscope_50x - BETA_M2(95+)-NN.h5",
+    "WSe2_EVE Microscope_50x_ALPHA-NN.h5",
 }
 
 
 class ModelAssetTests(unittest.TestCase):
     def test_expected_models_are_present(self):
-        self.assertEqual({path.name for path in MODELS_ROOT.glob("*.h5")}, EXPECTED_MODELS)
+        self.assertEqual({path.name for path in MODELS_ROOT.glob("*-NN.h5")}, EXPECTED_MODELS)
 
     def test_model_bytes_match_asset_manifest(self):
         manifest = json.loads((ASSETS_ROOT / "manifest.json").read_text(encoding="utf-8"))
@@ -34,7 +34,7 @@ class ModelAssetTests(unittest.TestCase):
         except ImportError:
             self.skipTest("TensorFlow is not installed in this test environment")
 
-        for path in sorted(MODELS_ROOT.glob("*.h5")):
+        for path in sorted(MODELS_ROOT.glob("*-NN.h5")):
             with self.subTest(model=path.name):
                 from flake_searcher.pipeline import AutoScanPipeline
                 pipe = AutoScanPipeline()
@@ -52,7 +52,7 @@ class ModelAssetTests(unittest.TestCase):
         from flake_searcher.pipeline import AutoScanPipeline
 
         pipe = AutoScanPipeline()
-        pipe.load_model_from_path(MODELS_ROOT / "TIT_10x.h5")
+        pipe.load_model_from_path(MODELS_ROOT / "TIT_10x-NN.h5")
         before = pipe._model, pipe.active_path
         with TemporaryDirectory() as folder:
             path = Path(folder) / "weights.h5"

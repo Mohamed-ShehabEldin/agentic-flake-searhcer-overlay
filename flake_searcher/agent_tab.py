@@ -1657,7 +1657,7 @@ class AgentTab(ProviderControls, QWidget):
         self.say("Here are the available local folders.")
         self.log.folder(self.host.autoscan_tab.scan_folder, "Scan results")
         find = self.host.A_Eye_Tab.pipeline
-        folders = {PROJECT_ROOT: "Project", PROJECT_ROOT / "models": "Bundled detectors",
+        folders = {PROJECT_ROOT: "Project", PROJECT_ROOT / "models/examples": "Bundled detectors",
                    library_root(): "Training reviews", library_root() / "models": "Trained detectors"}
         for path in (find.active_path, find.second_path):
             if path:

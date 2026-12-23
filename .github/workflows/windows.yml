@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, codex/flake-example-library, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, codex/flake-example-library, codex/simple-model-picker, main]
   pull_request:
   release:
     types: [published]
@@ -83,7 +83,7 @@ jobs:
           $flags = @('--verify')
           if ($env:TEST_TAG) { $flags += @('--release', $env:TEST_TAG) }
           & $env:CONDA_PYTHON_EXE deploy_flake_searcher.py @flags
-      - name: Verify example installation, switching and all 56 detectors
+      - name: Verify example installation, folder switching and all 70 detectors
         env:
           QT_QPA_PLATFORM: windows
         run: |

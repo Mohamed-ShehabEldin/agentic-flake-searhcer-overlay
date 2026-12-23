@@ -109,7 +109,7 @@ def train_review(project, directory, progress):
     progress(steps, steps + 1)
     name = short_name(project["target"].replace("×", "x"))
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{name}-{version_name()}.h5"
+    path = directory / f"{name}-NN-{version_name()}.h5"
     # Verify HDF5 round-trip before exposing a new version to Find.
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         candidate = Path(tmp) / "model.h5"

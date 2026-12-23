@@ -22,6 +22,7 @@ def measure(root, chat, n, settle):
     from PyQt5.QtWidgets import QApplication
     from PyQt5.QtCore import QEventLoop, QTimer
     from flake_searcher import autoscan_tab
+    from flake_searcher.agent import starter_path
     from flake_searcher.main_window import MainWindow
     from flake_searcher.motion_controller import MotionController
     from test_motion_controller import DynamicSerial
@@ -35,7 +36,7 @@ def measure(root, chat, n, settle):
     window.manual_tab.motion_controller = MotionController(
         "synthetic", serial_factory=lambda *a, **kw: stage, boot_wait_ms=0)
     for key in ("monolayer", "good_for_gate"):
-        path = root / "models/starters" / f"gr-{key}-5x.flake.json"
+        path = starter_path(f"gr-{key}-5x")
         window.A_Eye_Tab.select_model(str(path), second=key != "monolayer")
     assert window.A_Eye_Tab.pipeline.second_path
     window.A_Eye_Tab.ratio_spin.setValue(5)

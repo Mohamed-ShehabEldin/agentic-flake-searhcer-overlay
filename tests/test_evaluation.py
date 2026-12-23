@@ -207,7 +207,7 @@ class EvaluationTests(unittest.TestCase):
         for filename, expected_hash in control["models"].items():
             with self.subTest(model=filename):
                 actual = hashlib.sha256(
-                    (PROJECT_ROOT / "models" / "detector" / filename).read_bytes()
+                    (PROJECT_ROOT / "models" / "examples" / (Path(filename).stem + "-NN.h5")).read_bytes()
                 ).hexdigest()
                 self.assertEqual(actual, expected_hash)
 

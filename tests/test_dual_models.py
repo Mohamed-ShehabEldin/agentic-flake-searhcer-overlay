@@ -14,27 +14,25 @@ from PyQt5.QtWidgets import QApplication
 
 from flake_searcher.a_eye_tab import A_Eye_Tab, FolderInferenceWorker
 from flake_searcher.autoscan_tab import ScanWorker
-from flake_searcher.library import model_files
+from flake_searcher.library import STARTER_KEYS, model_files, starter_path
 from flake_searcher.local_detector import LocalDetector
-from flake_searcher.paths import PROJECT_ROOT
 from flake_searcher.pipeline import AutoScanPipeline
 
 
-STARTERS = PROJECT_ROOT / "models/starters"
-MONO = STARTERS / "gr-monolayer-5x.flake.json"
-GATE = STARTERS / "gr-good_for_gate-5x.flake.json"
-OTHER = STARTERS / "gr-good_for_gate-100x.flake.json"
+MONO = starter_path("gr-monolayer-5x")
+GATE = starter_path("gr-good_for_gate-5x")
+OTHER = starter_path("gr-good_for_gate-100x")
 
 
 class StarterTests(unittest.TestCase):
     def test_all_starters_load_and_reject_flat_substrate(self):
-        models = [p for p in model_files() if p.parent == STARTERS]
+        models = [p for p in model_files() if p in STARTER_KEYS]
         self.assertEqual(len(models), 8)
         samples = 0
         for path in models:
             with self.subTest(path=path.name):
                 model = LocalDetector.load(path)
-                self.assertEqual(model.data["target"] + ".flake.json", path.name)
+                self.assertEqual(model.data["target"], STARTER_KEYS[path])
                 self.assertEqual(model.data["examples"], len(model.data["include"]))
                 samples += model.data["examples"]
                 frame = np.full((213, 301, 3), (91, 108, 220), np.uint8)

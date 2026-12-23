@@ -163,7 +163,7 @@ def train(project, detector, candidates, directory, progress):
                 kept=len(groups[1]), rejected=len(groups[0]))
     directory.mkdir(parents=True, exist_ok=True)
     name = short_name(project["target"].replace("×", "x"))
-    path = directory / f"{name}-contours-cnn-{version_name()}.flake.json"
+    path = directory / f"{name}-Contours-CNN-{version_name()}.flake.json"
     raw = json.dumps(data, allow_nan=False, separators=(",", ":")).encode()
     if len(raw) > 2_000_000:
         raise ValueError("Candidate model exceeds the portable model size limit.")

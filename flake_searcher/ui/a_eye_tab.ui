@@ -12,7 +12,7 @@
     <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
     <property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarAsNeeded</enum></property>
     <property name="widgetResizable"><bool>true</bool></property>
-    <property name="maximumHeight"><number>335</number></property>
+    <property name="maximumHeight"><number>344</number></property>
     <widget class="QWidget" name="a_eye_settings_content">
      <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
      <property name="geometry"><rect><x>0</x><y>0</y><width>286</width><height>295</height></rect></property>
@@ -22,12 +22,17 @@
       <item><widget class="QGroupBox" name="model_group">
        <property name="title"><string>1. Choose a model</string></property>
        <layout class="QGridLayout" name="model_layout">
-        <item row="0" column="0" colspan="2"><widget class="QComboBox" name="collection"><property name="toolTip"><string>Browse models by method. Switching lists keeps your active detectors.</string></property></widget></item>
+        <property name="verticalSpacing"><number>4</number></property>
+        <item row="0" column="0" colspan="2"><layout class="QHBoxLayout" name="open_row">
+        <property name="spacing"><number>6</number></property>
+        <item><widget class="QPushButton" name="chose_model_btn"><property name="text"><string>Open file (.flake.json or .h5)…</string></property><property name="toolTip"><string>Open a trusted model. The list below will show its folder.</string></property></widget></item>
+        <item><widget class="QPushButton" name="examples_btn"><property name="text"><string>Examples…</string></property><property name="toolTip"><string>Open a model from the bundled examples.</string></property></widget></item>
+        </layout></item>
         <item row="1" column="0" colspan="2"><widget class="QComboBox" name="models"/></item>
-        <item row="2" column="0" colspan="2"><widget class="QLabel" name="fixed_model_note"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Models on this computer</string></property></widget></item>
-        <item row="3" column="0" colspan="2"><widget class="QPushButton" name="chose_model_btn"><property name="text"><string>Open file (.flake.json or .h5)…</string></property><property name="toolTip"><string>Open a Flake Searcher colour model or a trusted compatible Keras detector from any local folder.</string></property></widget></item>
-        <item row="4" column="0" colspan="2"><widget class="QLineEdit" name="chose_model_lineEdit"><property name="placeholderText"><string>No model selected</string></property><property name="readOnly"><bool>true</bool></property></widget></item>
-        <item row="5" column="0" colspan="2"><widget class="QComboBox" name="second_models"/></item>
+        <item row="2" column="0" colspan="2"><widget class="QLabel" name="fixed_model_note"><property name="wordWrap"><bool>true</bool></property><property name="textFormat"><enum>Qt::PlainText</enum></property></widget></item>
+        <item row="3" column="0" colspan="2"><widget class="QLineEdit" name="chose_model_lineEdit"><property name="placeholderText"><string>No model selected</string></property><property name="readOnly"><bool>true</bool></property></widget></item>
+        <item row="4" column="0" colspan="2"><widget class="QComboBox" name="second_models"/></item>
+        <item row="5" column="0" colspan="2"><widget class="QLabel" name="second_note"><property name="wordWrap"><bool>true</bool></property><property name="textFormat"><enum>Qt::PlainText</enum></property></widget></item>
        </layout>
       </widget></item>
       <item><widget class="QGroupBox" name="detector_settings_group">

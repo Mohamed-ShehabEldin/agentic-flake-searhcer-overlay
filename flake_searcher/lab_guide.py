@@ -3,7 +3,7 @@ import re
 from time import monotonic
 
 from .agent import Reply, STARTERS
-from .library import catalog, model_files, display_name, model_format
+from .library import STARTER_KEYS, catalog, model_files, display_name, model_format
 from .scan_memory import normalize, number_of
 
 MATERIALS = {"graphene": "Graphene", "hbn": "hBN", "boron nitride": "hBN",
@@ -57,8 +57,8 @@ class LabGuide:
             return Reply(f"Choose a model number from 1 to {len(self.inventory)}.", "load")
         name, path = self.inventory[index-1]
         self.inventory = ()
-        key = path.name.removesuffix(".flake.json")
-        if key in STARTERS and path.parent.name == "starters":
+        key = STARTER_KEYS.get(path)
+        if key in STARTERS:
             return Reply(f"{STARTERS[key]}. Load this starter?", key)
         self.selected = path
         return Reply(f"{name} · {model_format(path)}. Verify the source before loading this file.", "local_pick")
@@ -136,8 +136,8 @@ class LabGuide:
                 return Reply("Which objective? I found " + " or ".join(n+"×" for n in sizes) + ".")
         self.missing = ""
         for path in files:
-            starter = path.name.removesuffix(".flake.json")
-            if starter in STARTERS and path.parent.name == "starters":
+            starter = STARTER_KEYS.get(path)
+            if starter in STARTERS:
                 self.reset()
                 return Reply(f"{STARTERS[starter]} is available. Test it on a known flake and a blank field.", starter)
         self.reset()

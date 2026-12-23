@@ -9,8 +9,8 @@ import shutil
 
 from .pipeline import AutoScanPipeline
 from .local_detector import read_image
-from .library import catalog, model_files, model_folders, model_format, display_name, objective_from_name
-from .library import METHODS, example_method
+from .library import (EXAMPLES, EXAMPLE_KEYS, display_name, model_folders, picker_entries,
+                      objective_from_name, loaded_description)
 from .image_frame_manager import ImageFrameManager
 from .paths import ui_path
 from .ui_feedback import report, set_status
@@ -117,13 +117,11 @@ class A_Eye_Tab(QWidget):
         self.check_an_img_btn.clicked.connect(self.check_image)
         self.check_current_win_btn.clicked.connect(self.check_current_window)
         self.check_fldr_btn.clicked.connect(self.check_folder)
-        self.models.installEventFilter(self)
-        self.collection.installEventFilter(self)
-        self.collection.addItem("Starters & saved models")
-        for key, label in METHODS.items():
-            self.collection.addItem("Examples · " + label, key)
-        self.collection.currentIndexChanged.connect(self.refresh_models)
-        self.second_models.installEventFilter(self)
+        self.examples_btn.clicked.connect(lambda: self.load_model(folder=EXAMPLES))
+        for combo in (self.models, self.second_models):
+            combo.installEventFilter(self)
+            combo.setSizeAdjustPolicy(combo.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMaxVisibleItems(14)
         self.second_models.activated.connect(self.choose_second)
         self.models.activated.connect(self.choose_entry)
         self.refresh_models()
@@ -131,57 +129,69 @@ class A_Eye_Tab(QWidget):
 
     def set_expert(self, enabled):
         self.expert = enabled
-        self.a_eye_settings_scroll_area.setMinimumHeight(0 if enabled else 335)
+        self.a_eye_settings_scroll_area.setMinimumHeight(0 if enabled else 344)
         for control in (self.detector_settings_group, self.chose_model_lineEdit,
                         self.check_fldr_btn):
             control.setVisible(enabled)
         self.inspection_layout.addWidget(self.check_an_img_btn, 0, 0, 1, 1 if enabled else 2)
 
     def refresh_models(self):
-        active = self.pipeline.active_path
-        method = self.collection.currentData()
-        files = [p for p in model_files() if example_method(p) == method]
-        second = self.pipeline.second_path
-        for path in (active, second):
-            if path and path not in files:
-                files.insert(0, path)
-        self.second_models.setVisible(bool(active))
-        self.second_models.clear()
-        self.second_models.addItem("Remove model B" if second else "Add second model (optional)")
-        self.second_models.setToolTip(str(second) if second else "Search for either target in the same frame.")
+        active, second = self.pipeline.active_path, self.pipeline.second_path
+        folder = active.parent if active else EXAMPLES
+        outside = folder != EXAMPLES
+        self.examples_btn.setVisible(outside)
+        self.chose_model_btn.setText("Open model A…" if second else
+                                     "Open model…" if outside else "Open file (.flake.json or .h5)…")
         self.model_group.setTitle("1. Search with two models" if second else "1. Choose a model")
-        self.chose_model_btn.setText("Open file for A…" if second else "Open file (.flake.json or .h5)…")
-        self.models.clear()
-        self.models.addItem("Select a saved model…")
-        self.models.model().item(0).setEnabled(False)
-        objective = objective_from_name(display_name(active)) if active else None
-        for name, path in catalog(files):
-            compatible = not objective or objective_from_name(name) in (None, objective)
-            if path != active and (compatible or path == second):
-                self.second_models.addItem(("B · " if second else "") + name, str(path))
-                index = self.second_models.count() - 1
-                self.second_models.setItemData(index, str(path), Qt.ToolTipRole)
-                if path == second:
-                    self.second_models.setCurrentIndex(index)
-            if path == second or (second and not compatible and path != active):
-                continue
-            self.models.addItem(("A · " if second else "") + name, str(path))
-            self.models.setItemData(self.models.count()-1, str(path), Qt.ToolTipRole)
-            if path == active:
-                self.models.setCurrentIndex(self.models.count()-1)
+        self.second_models.setVisible(bool(active))
+        other_folder = second.parent if second else folder
+        # A and B each follow the last successful load in their own slot.
+        entries = picker_entries(folder)
+        other_entries = entries if other_folder == folder else picker_entries(other_folder)
+        for combo, selected, other, choices in (
+            (self.models, active, second, entries),
+            (self.second_models, second, active, other_entries),
+        ):
+            combo.clear()
+            if combo is self.models:
+                combo.addItem("Choose an example model…")
+                combo.model().item(0).setEnabled(False)
+            else:
+                combo.addItem("Remove model B" if second else "Add second model (optional)")
+            objective = objective_from_name(display_name(other)) if other else None
+            for label, path in choices:
+                if path == other:
+                    continue
+                if path != selected and objective and objective_from_name(label) not in (None, objective):
+                    continue
+                combo.addItem(label, str(path))
+                combo.setItemData(combo.count()-1, str(path), Qt.ToolTipRole)
+            if selected:
+                index = combo.findData(str(selected))
+                if index < 0:  # A loaded model survives moving or removing its file.
+                    combo.addItem(selected.name, str(selected))
+                    index = combo.count()-1
+                combo.setCurrentIndex(index)
+            combo.setToolTip(str(selected or folder))
+        if other_folder != EXAMPLES:
+            self.second_models.addItem("Choose B from examples…")
         self.second_models.addItem("Open second file (.flake.json or .h5)…")
-        folders = model_folders()
-        locations = "Local model folders\n" + "\n".join(str(folder) for folder in folders)
-        self.models.setToolTip(str(active) if active else locations)
-        self.fixed_model_note.setToolTip(str(active) if active else locations)
         if active:
-            origin = folders.get(active.parent, "Opened file")
-            note = f"{origin} · {model_format(active)}"
+            locations = model_folders()
+
+            def describe(path, model):
+                source = locations.get(path.parent, path.parent.name or str(path.parent))
+                return f"{loaded_description(model)} · {source}"
+
+            note = describe(active, self.pipeline._model)
             if second:
-                note = f"A {model_format(active)} · B {model_format(second)}"
+                note = f"A · {note}"
+                self.second_note.setText(f"B · {describe(second, self.pipeline.second_model)}")
+                self.second_note.setToolTip(str(second))
             self.fixed_model_note.setText(note)
-        else:
-            self.fixed_model_note.setText("Experimental examples" if method else "Models on this computer")
+        self.second_note.setVisible(bool(second))
+        self.fixed_model_note.setVisible(bool(active))
+        self.fixed_model_note.setToolTip("\n".join(str(p) for p in (active, second) if p))
         self.inspection_group.setEnabled(self.pipeline._model is not None)
 
     def choose_entry(self, index):
@@ -194,6 +204,8 @@ class A_Eye_Tab(QWidget):
             self.select_model(None, second=True)
         elif self.second_models.itemData(index):
             self.select_model(self.second_models.itemData(index), second=True)
+        elif index == self.second_models.count() - 2:
+            self.load_model(second=True, folder=EXAMPLES)
         else:
             self.load_model(second=True)
 
@@ -203,7 +215,7 @@ class A_Eye_Tab(QWidget):
     def _set_busy(self, busy):
         for button in (
             self.chose_model_btn,
-            self.collection,
+            self.examples_btn,
             self.models,
             self.second_models,
             self.check_an_img_btn,
@@ -213,7 +225,7 @@ class A_Eye_Tab(QWidget):
             button.setEnabled(not busy)
 
     def eventFilter(self, obj, event):
-        if obj in (self.models, self.second_models, self.collection) and event.type() == QEvent.Wheel:
+        if obj in (self.models, self.second_models) and event.type() == QEvent.Wheel:
             event.ignore()
             return True
         if obj is self.graphicsView.viewport():
@@ -244,10 +256,12 @@ class A_Eye_Tab(QWidget):
         dlg.setLayout(layout)
         dlg.show()
 
-    def load_model(self, *, second=False):
+    def load_model(self, *, second=False, folder=None):
+        current = (self.pipeline.second_path if second else None) or self.pipeline.active_path
+        start = folder or (current.parent if current else EXAMPLES)
         path, _ = QFileDialog.getOpenFileName(
-            self, "Open a trusted detector", self.chose_model_lineEdit.text(),
-            "Flake Searcher models (*.flake.json *.h5);;Colour models (*.flake.json);;Neural networks (*.h5)")
+            self, "Open a trusted detector", str(start),
+            "Flake Searcher models (*.flake.json *.h5);;Colour and CNN (*.flake.json);;Neural networks (*.h5)")
         if path:
             self.select_model(path, second=second)
         else:
@@ -271,7 +285,7 @@ class A_Eye_Tab(QWidget):
             if self.pipeline.second_path:
                 message = "Find either target. Green = A, magenta = B, yellow = both."
             else:
-                message = f"{display_name(self.pipeline.active_path)} ready. Test a known photo first."
+                message = "Model ready. Test a known photo first."
             self._set_status(message, "connected")
         except Exception as e:
             self._set_status(f"Selection unchanged. Model load failed — {e}", "error")
@@ -307,9 +321,9 @@ class A_Eye_Tab(QWidget):
             return
         start = ""
         active = self.pipeline.active_path
-        if active and example_method(active):
+        if active in EXAMPLE_KEYS:
             from .example_photos import photo_root
-            folder = photo_root().joinpath(*active.name.rsplit("-", 1)[0].split("-"))
+            folder = photo_root().joinpath(*EXAMPLE_KEYS[active].split("-"))
             if folder.is_dir():
                 start = str(folder)
         path, _ = QFileDialog.getOpenFileName(self, "Select image", start, "Images (*.png *.jpg *.tif *.bmp)")

@@ -6,16 +6,58 @@ import re
 
 from .paths import PROJECT_ROOT, MODELS_ROOT
 
-EXAMPLES = PROJECT_ROOT / "models/examples"
+EXAMPLES = MODELS_ROOT
 METHODS = {
-    "rgb": "RGB", "contrast": "Contrast", "contour": "Contours",
-    "cnn": "Contours + CNN", "pixel": "NN pixel", "patch": "NN patch", "region": "NN region",
+    "rgb": "Colour-RGB", "contrast": "Colour-contrast", "contour": "Colour-contours",
+    "cnn": "Contours-CNN", "pixel": "NN-pixel", "patch": "NN-patch", "region": "NN-region",
+}
+STARTERS = {
+    f"{material}-{target}-{objective}x": f"{label} {kind} · {objective}×"
+    for material, label, targets in [
+        ("bn", "hBN", [("thin", "thin"), ("good_for_gate", "gate")]),
+        ("gr", "Graphene", [("monolayer", "monolayer"), ("good_for_gate", "gate")]),
+    ]
+    for target, kind in targets
+    for objective in (5, 100)
 }
 
 
-def example_method(path):
-    if path.parent == EXAMPLES:
-        return path.name.split(".")[0].rsplit("-", 1)[-1]
+def example_path(key, method):
+    name = STARTERS[key].replace(" · ", "-").replace(" ", "-").replace("×", "x")
+    suffix = ".h5" if method.startswith("NN-") else ".flake.json"
+    return EXAMPLES / f"{name}-{method}{suffix}"
+
+
+def starter_path(key):
+    if key not in STARTERS:
+        raise ValueError("Unknown starter")
+    return example_path(key, "Colour-local" if key.endswith("-5x") else "Colour-radial")
+
+
+STARTER_KEYS = {starter_path(key): key for key in STARTERS}
+EXAMPLE_KEYS = {example_path(key, method): key for key in STARTERS for method in METHODS.values()}
+EXAMPLE_KEYS.update(STARTER_KEYS)
+
+
+def models_in(folder):
+    """List only direct neighbours. Never open a network just to populate a menu."""
+    try:
+        return sorted((p for p in folder.iterdir() if p.is_file()
+                       and p.name.lower().endswith((".flake.json", ".h5"))),
+                      key=lambda p: re.sub(r"\d+", lambda m: m[0].zfill(8), p.name.casefold()))
+    except OSError:
+        return []
+
+
+def picker_entries(folder):
+    """Keep user filenames recognizable, including renamed copies of a detector."""
+    files = models_in(folder)
+    if folder == EXAMPLES:
+        return list(catalog(files))
+    # For app-generated versions show the original target and distinguish repeats.
+    generated = [p for p in files if re.search(r"-\d{8}-\d{6}-[a-f0-9]{8}\.", p.name)]
+    names = {p: name for name, p in catalog(generated)}
+    return [(names.get(p, p.name), p) for p in files]
 
 
 def library_root():
@@ -30,23 +72,34 @@ def review_files():
 def model_folders():
     lab = PROJECT_ROOT / "evaluation-results/Lab"
     return {
-        PROJECT_ROOT / "models/starters": "Starter",
+        EXAMPLES: "Examples",
         (library_root() / "models").resolve(): "Personal library",
         lab / "models": "Lab models",
         lab / "reviews/models": "Lab reviews",
         PROJECT_ROOT / "models/pilot": "Pilot models",
-        MODELS_ROOT: "Project models",
-        EXAMPLES: "Experimental example",
+        PROJECT_ROOT / "models": "Project models",
     }
 
 
 def model_files():
-    return [p for root in model_folders() for p in sorted(root.glob("*"))
-            if p.is_file() and p.name.lower().endswith((".flake.json", ".h5"))]
+    return [p for root in model_folders() for p in models_in(root)]
 
 
 def model_format(path):
     return ".h5" if path.suffix.lower() == ".h5" else ".flake.json"
+
+
+def loaded_description(model):
+    """Describe the validated object even if its file was renamed or replaced."""
+    from .local_detector import LocalDetector
+
+    if not isinstance(model, LocalDetector):
+        return "Neural network (NN) · .h5"
+    if model.verifier is not None:
+        return "Contours + CNN · .flake.json"
+    method = {"rgb": "RGB", "contrast": "contrast", "contour": "contours",
+              "local": "local contrast", "radial-gr": "radial", "radial-bn": "radial"}
+    return f"Colour · {method[model.data['mode']]} · .flake.json"
 
 
 def objective_from_name(name):
@@ -55,22 +108,17 @@ def objective_from_name(name):
 
 
 def target_name(name):
-    known = re.fullmatch(r"(bn|gr)-(good_for_gate|monolayer|thin)-(\d+)x", name)
-    if not known:
-        return name
-    material, target, objective = known.groups()
-    material = {"bn": "hBN", "gr": "Graphene"}[material]
-    target = {"good_for_gate": "gate", "monolayer": "monolayer", "thin": "thin"}[target]
-    return f"{material} {target} · {objective}×"
+    return STARTERS.get(name, name)
 
 
 def display_name(path):
     path = Path(path)
-    method = example_method(path)
-    if method in METHODS:
-        return target_name(path.name.rsplit("-", 1)[0]) + " · " + METHODS[method]
+    if path in EXAMPLE_KEYS:
+        target = STARTERS[EXAMPLE_KEYS[path]]
+        method = path.name.removesuffix(model_format(path)).split("-", 3)[-1]
+        return target + " · " + method.replace("-", " ")
     if path.suffix.lower() == ".h5":
-        return path.stem.replace("_", " ")
+        return path.stem.replace("_", " ").replace("-NN", " · NN")
     try:
         with path.open("rb") as f:
             data = json.loads(f.read(2_000_000))

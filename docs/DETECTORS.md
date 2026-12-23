@@ -11,7 +11,7 @@ version and keep your existing detector until the new one passes fresh tests.
 
 | Choice | Training effort | Where it helps | What to check |
 |---|---|---|---|
-| Bundled colour starter, `.flake.json` | None. Pick target and objective | A first check on graphene or hBN. Local contrast at 5×, radial illumination estimate at 100× | Same optical setup? Different targets often overlap. [Starter evidence](../models/starters/README.md) |
+| Bundled colour starter, `.flake.json` | None. Pick target and objective | A first check on graphene or hBN. Local contrast at 5×, radial illumination estimate at 100× | Same optical setup? Different targets often overlap. [Starter evidence](../models/examples/COLOUR.md) |
 | RGB colour, `.flake.json` | Low. Confirm an interior point per flake | Stable illumination and consistent camera settings | White balance and brightness shifts |
 | Border contrast, `.flake.json` | Low. Reuse the same review | Lighting changes with bare chip around the border | Base, dirt or large flakes at the edges can corrupt the reference |
 | Calibrated contours, `.flake.json` | Low to moderate. Reuse the points. Optional size calibration in Expert | Reject very small or elongated regions by area and shape | Thin or irregular targets can be removed. Area in pixels changes with scale |
@@ -126,7 +126,7 @@ private. Omit `--neural` for colour methods only.
 
 ```sh
 python tools/compare_methods.py "my.review.json" --neural
-python tools/compare_methods.py "my.review.json" --time-model "models/starters/bn-good_for_gate-5x.flake.json"
+python tools/compare_methods.py "my.review.json" --time-model "models/examples/hBN-gate-5x-Colour-local.flake.json"
 ```
 
 Repeat `--time-model` for model B. To reproduce the exploratory table on a

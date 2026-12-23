@@ -22,8 +22,11 @@ def main():
     print("Checking the installed application in", PROJECT_ROOT, flush=True)
     from tensorflow import keras
 
-    starters = sorted((PROJECT_ROOT / "models/starters").glob("*.flake.json"))
-    networks = sorted(MODELS_ROOT.glob("*.h5"))
+    from flake_searcher.agent import STARTERS, starter_path
+    import json
+    starters = [starter_path(key) for key in STARTERS]
+    manifest = json.loads((PROJECT_ROOT / "assets/manifest.json").read_text(encoding="utf-8"))
+    networks = [MODELS_ROOT / name for name in manifest["detector_models"]]
     assert len(starters) == 8 and len(networks) == 6, "Missing bundled models"
     for path in starters:
         LocalDetector.load(path)
@@ -111,7 +114,7 @@ def main():
         find = window.A_Eye_Tab
         window.tab_widget.setCurrentWidget(find)
         for slot, target in enumerate(("gr-monolayer-5x", "gr-good_for_gate-5x")):
-            path = PROJECT_ROOT / "models/starters" / (target + ".flake.json")
+            path = starter_path(target)
             find.select_model(str(path), second=bool(slot))
             assert find.info.property("statusState") == "connected", find.info.text()
         app.processEvents()

@@ -6,7 +6,7 @@ from pathlib import Path
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_ROOT.parent
 UI_ROOT = PACKAGE_ROOT / "ui"
-MODELS_ROOT = PROJECT_ROOT / "models" / "detector"
+MODELS_ROOT = PROJECT_ROOT / "models" / "examples"
 ASSETS_ROOT = PROJECT_ROOT / "assets"
 CHECKPOINTS_ROOT = ASSETS_ROOT / "checkpoints"
 DEFAULT_SAM2_CHECKPOINT = CHECKPOINTS_ROOT / "sam2.1_hiera_small.pt"

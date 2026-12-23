@@ -12,7 +12,7 @@ from .agent import STARTERS, starter_path, local_motion
 from .agent_actions import ScanPlan, apply_action, state_key
 from .scan_alerts import MODES
 from .lab_guide import MATERIALS, KINDS
-from .library import display_name, library_root
+from .library import EXAMPLE_KEYS, STARTER_KEYS, display_name, library_root
 from .pipeline import AutoScanPipeline
 from .trial import advice
 from .field_dialogue import field_request
@@ -194,7 +194,7 @@ class QuickScan:
             return copy(active), " + ".join(labels) or "Loaded detector"
         material, kind = self.material, self.kind
         if active.active_path and not material:
-            key = Path(active.active_path).name.removesuffix(".flake.json")
+            key = EXAMPLE_KEYS.get(Path(active.active_path))
             if key in STARTERS:
                 material = "Graphene" if key.startswith("gr-") else "hBN"
                 kind = kind or key.split("-")[1].replace("good_for_gate", "gate")
@@ -283,7 +283,7 @@ class ScanConversation:
             before = settings(self.past[-1][0])
             data["previous_values"] = {k: v for k, v in before.items() if data.get(k) != v}
         if self.preview and self.preview.active_path:
-            key = Path(self.preview.active_path).name.removesuffix(".flake.json")
+            key = STARTER_KEYS.get(Path(self.preview.active_path))
             data["proposed_detector"] = STARTERS.get(key, "custom detector")
         return data
 

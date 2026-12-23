@@ -12,7 +12,7 @@ Supply every input and the output directory explicitly:
 
 ```text
 python tools/evaluate_detector.py \
-  --model "models/detector/WSe2_EVE Microscope_20x_ALPHA.h5" \
+  --model "models/examples/WSe2_EVE Microscope_20x_ALPHA-NN.h5" \
   --input "/absolute/path/to/reference-image.png" \
   --output-dir "/absolute/path/to/new-empty-results" \
   --ratio 5 --batch-size 23000 --radius 2 --repeats 10 \

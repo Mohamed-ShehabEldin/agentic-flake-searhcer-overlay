@@ -99,7 +99,7 @@ class AutoScanPipeline:
         report("[AutoScan] Training model …")
         versions = self.save_dir / "models"
         versions.mkdir(exist_ok=True)
-        new_path = versions / f"model-{version_name()}.h5"
+        new_path = versions / f"model-NN-{version_name()}.h5"
         train_model(
             data,
             epochs=epochs,

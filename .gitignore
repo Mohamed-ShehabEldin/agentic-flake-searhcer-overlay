@@ -60,7 +60,6 @@ evaluation-results/
 # Local review decisions and user-trained colour versions
 *.review.json
 *.flake.json
-!models/starters/*.flake.json
 !models/examples/*.flake.json
 
 /flakes/*

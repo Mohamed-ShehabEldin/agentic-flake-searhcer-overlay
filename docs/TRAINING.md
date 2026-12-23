@@ -18,23 +18,20 @@ can skip the Stage tab entirely when working with image files.
 - `.h5` is a compatible Keras neural network. Load trusted files only.
 - `.review.json` saves decisions for **Train**. It is not a detector.
 
-The dropdown reads local files only. It checks `Agentic Flake Searcher/models` in
-your home folder, plus these project folders when present
+The dropdown starts in `models/examples`. **Open file** above it loads a
+trusted detector from another folder and switches the list to that folder.
+Use **Examples…** to pick a bundled model again. Hover over a selection for
+the full path. Cancelling or failing to open a file leaves the previous
+selection in place. Each of the two detector slots tracks its own folder.
 
-- `models/starters`, `models/detector`, `models/examples` and `models/pilot`
-- `evaluation-results/Lab/models` and `evaluation-results/Lab/reviews/models`
-
-The first dropdown defaults to **Starters & saved models**. Select an
-**Examples** method to browse by target. Switching the list keeps A and B
-loaded until you choose a different detector. Use **Test photo** for a saved
-image or **Train → Example photos** to start a fresh review from a
-[shared photo group](../flakes/README.md).
-
-**Open file (.flake.json or .h5)** loads a trusted detector from another
-folder for this session. Copy the file to your personal models folder to
-keep it in the list. The selected model's source and extension appear below
-the dropdown. Hover over the selection for its exact path. The app sends
-no model to GitHub. Saving or refreshing never changes the active detector.
+The line below each model reports its type after validation. For example,
+`gra.h5` can be identified as a neural network even if its name gives no
+clue. Sampling details such as patch versus pixel cannot be recovered from
+the weights alone. A `.flake.json` can contain a colour detector or a
+two-stage contour detector with a CNN. Use **Test photo** for a saved image
+or **Train → Example photos** for a new review. Your trained models stay in
+your personal library by default. Saving a new model leaves your current
+model loaded until you choose to use the new one.
 
 A shared `.flake.json` must use a supported Flake Searcher format. A shared
 `.h5` must be a compatible Keras detector. The original models take six
@@ -44,8 +41,8 @@ sender before using a third-party model.
 
 ## Search for either of two targets
 
-1. In **Find**, select **Graphene monolayer · 5×**. This is model A.
-2. Choose **Add second model (optional) → Graphene gate · 5×** for model B.
+1. In **Find**, select **Graphene monolayer · 5× · Colour local**. This is model A.
+2. Choose **Add second model (optional) → Graphene gate · 5× · Colour local** for model B.
    The second list also lets you open a file. Use matching objectives. Known
    mismatches are blocked. Check the objective yourself for unlabelled files.
 3. Choose **Test photo**. Green indicates A alone, magenta B alone and
@@ -58,7 +55,7 @@ sender before using a third-party model.
 5. Choose **Remove model B** from the second list to return to one detector
    or change objectives. A scan already in progress keeps both original models.
 
-See the [starter model notes and checks](../models/starters/README.md) for
+See the [starter model notes and checks](../models/examples/COLOUR.md) for
 sample counts, calibration limits and possible overlap between targets.
 
 ## How the suggestions adapt
@@ -255,7 +252,7 @@ The deployment instructions are in [Installation](INSTALLATION.md).
 ## What a colour model learns
 
 This section covers the version 1 models created by **Train**. The bundled
-version 2 starters use [objective-specific contrast](../models/starters/README.md).
+version 2 starters use [objective-specific contrast](../models/examples/COLOUR.md).
 
 The portable model stores median RGB samples from small interior patches.
 RGB uses those colours directly. Contrast subtracts the frame border median
@@ -284,7 +281,7 @@ Use the full installation and select **Expert → Train → Manual samples + SAM
 This is a separate workflow. You do not need to complete the colour review first.
 
 1. Choose a save directory. The application creates `datapoints/` there and
-   writes a new `models/model-<version>.h5` on each successful run.
+   writes a new `models/model-NN-<version>.h5` on each successful run.
 2. **Collect valid** saves flake pixels you click as positive examples.
 3. **Collect invalid** uses the default `assets/checkpoints/sam2.1_hiera_small.pt`
    or a compatible checkpoint to draw a mask. Mark all targets, press Space

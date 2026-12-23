@@ -11,11 +11,10 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**New in v0.5.5** · Try [56 experimental detectors](models/examples/README.md)
-on [112 microscope photos](flakes/README.md). In **Find**, open **Starters & saved models**,
-choose **Examples** for a method, then select the target and magnification.
-**Test photo** opens the matching folder. To train your own version, use
-**Train → Example photos**. Check on independent samples before relying on any detector.
+**New in v0.5.6** · **Find** opens one list of [70 example models](models/examples/README.md).
+Choose from the dropdown or use **Open file** above it. Opening your own
+model switches the list to that folder. The line below shows the loaded
+detector type. Use **Examples…** to pick a bundled detector again.
 
 Open **Agent**, connect your provider and choose a model.
 **In-app agent** starts automatically. Keep that conversation open during
@@ -63,11 +62,16 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.5** for the example library. To go back,
+   the internet to see new releases. Choose **v0.5.6** for the simplified model list. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
    Next time, use **Start Agentic Flake Searcher.cmd**.
+
+Older copies of **Check Agentic Windows.cmd** look for the old model folders.
+Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.6\deploy`
+or extract the latest small launcher ZIP. The existing Start and Choose
+shortcuts still work.
 
 **How long will it take?** Each new version sets up its own Conda environment
 once, so the first launch can take as long as the original installation.
@@ -255,16 +259,16 @@ and action labels. The assistant cannot run arbitrary code or serial commands.
 
 ## Try a photo
 
-Skip **Stage** and use your own microscope photos. The private `flakes`
-collection is excluded from the download.
+Use your own photos or the [112 examples](flakes/README.md). You can
+leave the stage disconnected.
 
 1. In **Find**, choose a model matching your objective, such as
-   **Graphene monolayer · 5×** for a 5× photo.
-2. For two targets, choose **Add second model (optional) → Graphene gate · 5×**.
+   **Graphene monolayer · 5× · Colour local** for a 5× photo.
+2. For two targets, choose **Add second model (optional) → Graphene gate · 5× · Colour local**.
 3. Select **Test photo**. Try a known flake and a blank field. Green marks
    the first model, magenta the second and yellow their overlap.
 
-The [starter models](models/starters/README.md) flag candidates. Colour alone
+The [starter models](models/examples/COLOUR.md) flag candidates. Colour alone
 cannot confirm layer count or gate suitability.
 
 ## Where are my files?
@@ -276,8 +280,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.5/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.5/models/` | Eight colour starters, six existing neural networks and 56 new examples |
+| `app/v0.5.6/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.6/models/examples/` | All 70 bundled detectors |
 | `flakes/` | 112 shared example photos grouped by material, target and magnification |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
@@ -287,8 +291,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.5` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.5/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.6` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.6/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

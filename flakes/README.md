@@ -14,7 +14,7 @@ The Git checkout contains this index and the [checksums](manifest.json).
 | Graphene gate | [22 photos](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/download/v0.5.5/flakes-gr-good_for_gate-5x.zip) | [18 photos](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/download/v0.5.5/flakes-gr-good_for_gate-100x.zip) |
 | Graphene monolayer | [7 photos](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/download/v0.5.5/flakes-gr-monolayer-5x.zip) | [6 photos](https://github.com/Mohamed-ShehabEldin/agentic-flake-searhcer-overlay/releases/download/v0.5.5/flakes-gr-monolayer-100x.zip) |
 
-For detection use **Find → Examples** and **Test photo**. For a fresh
+In **Find**, pick a model from the dropdown and choose **Test photo**. For a fresh
 review use **Train → Example photos**. Only the listed images enter that
 review. Folder names describe intended targets. Confirm each label.
 
