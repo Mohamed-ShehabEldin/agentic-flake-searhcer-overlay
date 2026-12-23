@@ -90,6 +90,11 @@ class InstallTests(unittest.TestCase):
 
 
 class LibraryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Standalone Windows runs have no other test holding Qt alive through cleanup.
+        cls.app = QApplication.instance() or QApplication([])
+
     def test_complete_matrix_and_inference(self):
         data = json.loads(photos.MANIFEST.read_text())
         self.assertEqual(len(data["packs"]), 8)
@@ -115,7 +120,6 @@ class LibraryTests(unittest.TestCase):
 
     def test_browse_without_switching(self):
         from flake_searcher.a_eye_tab import A_Eye_Tab
-        app = QApplication.instance() or QApplication([])
         tab = A_Eye_Tab(None)
         self.addCleanup(tab.close)
         tab.collection.setCurrentIndex(1)
@@ -131,7 +135,6 @@ class LibraryTests(unittest.TestCase):
 
     def test_cancel_examples(self):
         from flake_searcher.training_tab import TrainingAiTab
-        app = QApplication.instance() or QApplication([])
         tab = TrainingAiTab()
         self.addCleanup(tab.close)
         with patch("flake_searcher.review_dialog.QInputDialog.getItem", return_value=("", False)) as picker:
@@ -140,7 +143,6 @@ class LibraryTests(unittest.TestCase):
 
     def test_example_selection_uses_only_manifest_files(self):
         from flake_searcher.review_dialog import choose_examples
-        app = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as tmp, patch.object(photos, "install", return_value=Path(tmp)) as download, \
                 patch("flake_searcher.review_dialog.QInputDialog.getItem", return_value=("Graphene gate · 5×", True)):
             paths, label = choose_examples(None)
