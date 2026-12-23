@@ -6,6 +6,17 @@ import re
 
 from .paths import PROJECT_ROOT, MODELS_ROOT
 
+EXAMPLES = PROJECT_ROOT / "models/examples"
+METHODS = {
+    "rgb": "RGB", "contrast": "Contrast", "contour": "Contours",
+    "cnn": "Contours + CNN", "pixel": "NN pixel", "patch": "NN patch", "region": "NN region",
+}
+
+
+def example_method(path):
+    if path.parent == EXAMPLES:
+        return path.name.split(".")[0].rsplit("-", 1)[-1]
+
 
 def library_root():
     return Path.home() / "Agentic Flake Searcher"
@@ -25,6 +36,7 @@ def model_folders():
         lab / "reviews/models": "Lab reviews",
         PROJECT_ROOT / "models/pilot": "Pilot models",
         MODELS_ROOT: "Project models",
+        EXAMPLES: "Experimental example",
     }
 
 
@@ -42,22 +54,29 @@ def objective_from_name(name):
     return match[1] if match else None
 
 
+def target_name(name):
+    known = re.fullmatch(r"(bn|gr)-(good_for_gate|monolayer|thin)-(\d+)x", name)
+    if not known:
+        return name
+    material, target, objective = known.groups()
+    material = {"bn": "hBN", "gr": "Graphene"}[material]
+    target = {"good_for_gate": "gate", "monolayer": "monolayer", "thin": "thin"}[target]
+    return f"{material} {target} · {objective}×"
+
+
 def display_name(path):
     path = Path(path)
+    method = example_method(path)
+    if method in METHODS:
+        return target_name(path.name.rsplit("-", 1)[0]) + " · " + METHODS[method]
     if path.suffix.lower() == ".h5":
         return path.stem.replace("_", " ")
     try:
         with path.open("rb") as f:
             data = json.loads(f.read(2_000_000))
-        name = str(data["target"])
+        name = target_name(str(data["target"]))
         if data.get("format") == "flake-regions-v2":
             return name + " · Neural regions"
-        known = re.fullmatch(r"(bn|gr)-(good_for_gate|monolayer|thin)-(\d+)x", name)
-        if known:
-            material, target, objective = known.groups()
-            material = {"bn": "hBN", "gr": "Graphene"}[material]
-            target = {"good_for_gate": "gate", "monolayer": "monolayer", "thin": "thin"}[target]
-            name = f"{material} {target} · {objective}×"
         if data.get("format") == "flake-contour-v1":
             name += " · Contours"
         if data.get("format") == "flake-cascade-v1":

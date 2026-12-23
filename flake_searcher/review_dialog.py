@@ -173,10 +173,32 @@ def choose_photos(parent, select_files):
     return [], False
 
 
-def open_review(parent, create, name=None, *, select_files=False):
+def choose_examples(parent):
+    from .example_photos import MANIFEST, install
+    from .library import target_name
+
+    packs = json.loads(MANIFEST.read_text(encoding="utf-8"))["packs"]
+    groups = {target_name(p["name"][7:-4]): p for p in packs}
+    target, ok = QInputDialog.getItem(
+        parent, "Example photos", "Choose one group. Missing photos download from GitHub.",
+        sorted(groups), 0, False)
+    if not ok:
+        return [], ""
+    pack = groups[target]
+    root = run_job(parent, "Checking example photos…",
+                   lambda progress: install(progress, only=pack["name"]))
+    return [root / item["path"] for item in pack["files"]], target
+
+
+def open_review(parent, create, name=None, *, select_files=False, use_examples=False):
     try:
         if create:
-            files, selected_only = choose_photos(parent, select_files)
+            default_target = ""
+            if use_examples:
+                files, default_target = choose_examples(parent)
+                selected_only = True
+            else:
+                files, selected_only = choose_photos(parent, select_files)
             if not files:
                 return
             source, count = files[0].parent, len(files)
@@ -184,7 +206,7 @@ def open_review(parent, create, name=None, *, select_files=False):
                 parent, "Name your model",
                 f"{count} photo{'s' if count != 1 else ''} in {source.name}\n"
                 "Material, layers and objective (e.g. Few-layer graphene 5×)",
-                text=getattr(parent, "requested_target", "") or source.name)
+                text=default_target or getattr(parent, "requested_target", "") or source.name)
             if not ok:
                 return
             folder = library_root()

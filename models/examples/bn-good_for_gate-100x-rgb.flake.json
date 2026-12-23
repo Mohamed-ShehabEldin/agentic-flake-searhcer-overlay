@@ -1,0 +1,39 @@
+{
+  "format": "flake-color-v1",
+  "target": "bn-good_for_gate-100x",
+  "mode": "rgb",
+  "examples": 4,
+  "include": [
+    [
+      163,
+      132,
+      130,
+      4
+    ],
+    [
+      134,
+      152,
+      154,
+      4
+    ],
+    [
+      169,
+      118,
+      122,
+      4
+    ],
+    [
+      135,
+      96,
+      106,
+      4
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "status": "experimental",
+  "label_source": "Provisional example labels",
+  "radius": "Capped using substrate colours across training photos"
+}

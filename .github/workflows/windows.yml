@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, codex/flake-example-library, main]
   pull_request:
   release:
     types: [published]
@@ -16,6 +16,8 @@ jobs:
     name: Windows x64 / ${{ matrix.build }}
     runs-on: windows-2022
     timeout-minutes: 35
+    env:
+      FLAKE_SKIP_EXAMPLES: ${{ github.event_name == 'release' && '0' || '1' }}
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +83,16 @@ jobs:
           $flags = @('--verify')
           if ($env:TEST_TAG) { $flags += @('--release', $env:TEST_TAG) }
           & $env:CONDA_PYTHON_EXE deploy_flake_searcher.py @flags
+      - name: Verify example installation, switching and all 56 detectors
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          Set-Location $env:APP_ROOT
+          & $env:APP_PYTHON -I -m unittest discover -s "$env:GITHUB_WORKSPACE\tests" -p test_example_library.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:GITHUB_EVENT_NAME -eq 'release') {
+            & $env:APP_PYTHON -I -c "from flake_searcher.example_photos import install; install(opener=lambda *a, **kw: exit(1))"
+          }
       - name: Open native Windows Qt and run two detectors
         env:
           QT_QPA_PLATFORM: windows

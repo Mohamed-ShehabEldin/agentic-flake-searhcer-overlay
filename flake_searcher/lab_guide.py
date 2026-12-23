@@ -77,7 +77,7 @@ class LabGuide:
                     "which models are available", "what models do i have"):
             self.reset()
             files = model_files()
-            self.inventory = tuple(catalog(files[:20]))
+            self.inventory = tuple(catalog(files))
             self.until = monotonic()+180
             labels = [f"{i}. {name} · {model_format(path)}"
                       for i, (name, path) in enumerate(self.inventory, 1)]

@@ -1,0 +1,38 @@
+{
+  "format": "flake-color-v1",
+  "target": "bn-good_for_gate-100x",
+  "mode": "contrast",
+  "examples": 4,
+  "include": [
+    [
+      -37,
+      24,
+      51,
+      23
+    ],
+    [
+      -76,
+      34,
+      81,
+      36
+    ],
+    [
+      -35,
+      11,
+      55,
+      25
+    ],
+    [
+      -50,
+      6,
+      66,
+      30
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "status": "experimental",
+  "label_source": "Provisional example labels"
+}

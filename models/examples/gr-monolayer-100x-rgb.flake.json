@@ -1,0 +1,51 @@
+{
+  "format": "flake-color-v1",
+  "target": "gr-monolayer-100x",
+  "mode": "rgb",
+  "examples": 6,
+  "include": [
+    [
+      255,
+      186,
+      132,
+      4
+    ],
+    [
+      230,
+      132,
+      97,
+      4
+    ],
+    [
+      224,
+      132,
+      111,
+      4
+    ],
+    [
+      242,
+      145,
+      78,
+      4
+    ],
+    [
+      235,
+      135,
+      70,
+      2
+    ],
+    [
+      225,
+      122,
+      55,
+      2
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "status": "experimental",
+  "label_source": "Provisional example labels",
+  "radius": "Capped using substrate colours across training photos"
+}

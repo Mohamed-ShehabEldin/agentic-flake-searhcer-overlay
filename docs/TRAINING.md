@@ -21,8 +21,14 @@ can skip the Stage tab entirely when working with image files.
 The dropdown reads local files only. It checks `Agentic Flake Searcher/models` in
 your home folder, plus these project folders when present
 
-- `models/starters`, `models/detector` and `models/pilot`
+- `models/starters`, `models/detector`, `models/examples` and `models/pilot`
 - `evaluation-results/Lab/models` and `evaluation-results/Lab/reviews/models`
+
+The first dropdown defaults to **Starters & saved models**. Select an
+**Examples** method to browse by target. Switching the list keeps A and B
+loaded until you choose a different detector. Use **Test photo** for a saved
+image or **Train → Example photos** to start a fresh review from a
+[shared photo group](../flakes/README.md).
 
 **Open file (.flake.json or .h5)** loads a trusted detector from another
 folder for this session. Copy the file to your personal models folder to

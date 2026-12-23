@@ -10,6 +10,7 @@ import shutil
 from .pipeline import AutoScanPipeline
 from .local_detector import read_image
 from .library import catalog, model_files, model_folders, model_format, display_name, objective_from_name
+from .library import METHODS, example_method
 from .image_frame_manager import ImageFrameManager
 from .paths import ui_path
 from .ui_feedback import report, set_status
@@ -117,6 +118,11 @@ class A_Eye_Tab(QWidget):
         self.check_current_win_btn.clicked.connect(self.check_current_window)
         self.check_fldr_btn.clicked.connect(self.check_folder)
         self.models.installEventFilter(self)
+        self.collection.installEventFilter(self)
+        self.collection.addItem("Starters & saved models")
+        for key, label in METHODS.items():
+            self.collection.addItem("Examples · " + label, key)
+        self.collection.currentIndexChanged.connect(self.refresh_models)
         self.second_models.installEventFilter(self)
         self.second_models.activated.connect(self.choose_second)
         self.models.activated.connect(self.choose_entry)
@@ -125,7 +131,7 @@ class A_Eye_Tab(QWidget):
 
     def set_expert(self, enabled):
         self.expert = enabled
-        self.a_eye_settings_scroll_area.setMinimumHeight(0 if enabled else 302)
+        self.a_eye_settings_scroll_area.setMinimumHeight(0 if enabled else 335)
         for control in (self.detector_settings_group, self.chose_model_lineEdit,
                         self.check_fldr_btn):
             control.setVisible(enabled)
@@ -133,7 +139,8 @@ class A_Eye_Tab(QWidget):
 
     def refresh_models(self):
         active = self.pipeline.active_path
-        files = model_files()
+        method = self.collection.currentData()
+        files = [p for p in model_files() if example_method(p) == method]
         second = self.pipeline.second_path
         for path in (active, second):
             if path and path not in files:
@@ -174,7 +181,7 @@ class A_Eye_Tab(QWidget):
                 note = f"A {model_format(active)} · B {model_format(second)}"
             self.fixed_model_note.setText(note)
         else:
-            self.fixed_model_note.setText("Models on this computer")
+            self.fixed_model_note.setText("Experimental examples" if method else "Models on this computer")
         self.inspection_group.setEnabled(self.pipeline._model is not None)
 
     def choose_entry(self, index):
@@ -196,6 +203,7 @@ class A_Eye_Tab(QWidget):
     def _set_busy(self, busy):
         for button in (
             self.chose_model_btn,
+            self.collection,
             self.models,
             self.second_models,
             self.check_an_img_btn,
@@ -205,7 +213,7 @@ class A_Eye_Tab(QWidget):
             button.setEnabled(not busy)
 
     def eventFilter(self, obj, event):
-        if obj in (self.models, self.second_models) and event.type() == QEvent.Wheel:
+        if obj in (self.models, self.second_models, self.collection) and event.type() == QEvent.Wheel:
             event.ignore()
             return True
         if obj is self.graphicsView.viewport():
@@ -297,7 +305,14 @@ class A_Eye_Tab(QWidget):
         if self.pipeline._model is None:
             self._set_status("Choose a model above before selecting a photo.", "warning")
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Select image", "", "Images (*.png *.jpg *.tif *.bmp)")
+        start = ""
+        active = self.pipeline.active_path
+        if active and example_method(active):
+            from .example_photos import photo_root
+            folder = photo_root().joinpath(*active.name.rsplit("-", 1)[0].split("-"))
+            if folder.is_dir():
+                start = str(folder)
+        path, _ = QFileDialog.getOpenFileName(self, "Select image", start, "Images (*.png *.jpg *.tif *.bmp)")
         if path:
             self._run_inference(path)
 

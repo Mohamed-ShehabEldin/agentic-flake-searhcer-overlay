@@ -606,6 +606,12 @@ def setup(
         ensure_checkpoint()
     run_checked(project_install_command(python))
     verify_installation(profile, conda_hint=conda)
+    if os.environ.get("FLAKE_SKIP_EXAMPLES") != "1":
+        print("Checking shared example photos (up to 875 MB on first installation).")
+        try:
+            run_checked([str(python), "-I", "-u", "-m", "flake_searcher.example_photos"])
+        except DeploymentError as exc:
+            print(f"Example photos incomplete. Retry from Train → Example photos. {exc}")
     write_state(profile, system, machine, conda, refreshed_prefix)
     print("\nSetup complete.")
     print_vscode_instructions(refreshed_prefix, system)

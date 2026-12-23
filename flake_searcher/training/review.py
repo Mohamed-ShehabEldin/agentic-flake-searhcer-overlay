@@ -14,6 +14,7 @@ import numpy as np
 
 from ..local_detector import LocalDetector, largest_region, read_image, reference_rgb, version_name
 from ..paths import PROJECT_ROOT
+from ..library import library_root
 
 
 def short_name(target):
@@ -22,7 +23,7 @@ def short_name(target):
 
 def check_destination(directory, source):
     directory = Path(directory).resolve()
-    protected = [Path(source).resolve(), PROJECT_ROOT / "flakes", PROJECT_ROOT / "datapoints",
+    protected = [Path(source).resolve(), library_root() / "flakes", PROJECT_ROOT / "flakes", PROJECT_ROOT / "datapoints",
                  PROJECT_ROOT / "deploy example_zmeter-deploy-main"]
     if any(directory.is_relative_to(path.resolve()) for path in protected):
         raise ValueError(f"Cannot save in {directory}. Choose a separate folder for your work, "

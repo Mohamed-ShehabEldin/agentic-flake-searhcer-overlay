@@ -1,0 +1,52 @@
+{
+  "format": "flake-contour-v1",
+  "target": "gr-monolayer-100x",
+  "mode": "contour",
+  "min_area_px": 1000,
+  "max_aspect": 10,
+  "examples": 6,
+  "include": [
+    [
+      0,
+      13,
+      9,
+      6
+    ],
+    [
+      14,
+      11,
+      8,
+      6
+    ],
+    [
+      13,
+      10,
+      10,
+      6
+    ],
+    [
+      11,
+      11,
+      5,
+      5
+    ],
+    [
+      13,
+      13,
+      7,
+      6
+    ],
+    [
+      14,
+      11,
+      4,
+      6
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "status": "experimental",
+  "label_source": "Provisional example labels"
+}

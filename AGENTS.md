@@ -68,6 +68,11 @@ environment setup usable without a Python editor.
 - Preserve private reviews, capture folders and model versions across upgrades.
   Never commit personal photos, local labels, trained experiments, checkpoints,
   API keys, auth sessions or hardware profiles. Keep benchmark output aggregate.
+  The approved public examples are 56 detectors in models/examples and
+  112 metadata-stripped JPEGs distributed only as eight release assets.
+  Keep the manifest pinned to their original release across app upgrades.
+  Test downloads with temporary folders and synthetic ZIPs. Keep the shared
+  flakes directory separate from app versions and preserve conflicting files.
   For third-party assets check provenance, compatibility and reuse terms.
   The public Flinder classifier is a separate experiment in
   `tools/compare_methods.py`. No external weights ship with this app.

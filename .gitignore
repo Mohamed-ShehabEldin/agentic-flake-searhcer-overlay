@@ -61,8 +61,11 @@ evaluation-results/
 *.review.json
 *.flake.json
 !models/starters/*.flake.json
+!models/examples/*.flake.json
 
-flakes/
+/flakes/*
+!/flakes/manifest.json
+!/flakes/README.md
 datapoints/
 .env
 .env.*

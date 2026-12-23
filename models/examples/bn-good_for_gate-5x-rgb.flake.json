@@ -1,0 +1,57 @@
+{
+  "format": "flake-color-v1",
+  "target": "bn-good_for_gate-5x",
+  "mode": "rgb",
+  "examples": 7,
+  "include": [
+    [
+      115,
+      172,
+      73,
+      4
+    ],
+    [
+      173,
+      202,
+      125,
+      4
+    ],
+    [
+      153,
+      213,
+      117,
+      4
+    ],
+    [
+      161,
+      184,
+      127,
+      4
+    ],
+    [
+      124,
+      174,
+      89,
+      4
+    ],
+    [
+      152,
+      212,
+      155,
+      4
+    ],
+    [
+      177,
+      154,
+      118,
+      4
+    ]
+  ],
+  "exclude": [],
+  "um_per_pixel": 0,
+  "min_width_um": 0,
+  "min_height_um": 0,
+  "status": "experimental",
+  "label_source": "Provisional example labels",
+  "radius": "Capped using substrate colours across training photos"
+}
