@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, main]
   pull_request:
   release:
     types: [published]
@@ -113,6 +113,12 @@ jobs:
         run: |
           Set-Location $env:APP_ROOT
           & $env:APP_PYTHON -I -m unittest discover -s "$env:GITHUB_WORKSPACE\tests" -p test_neural_regions.py -v
+      - name: Train and reload a contour and CNN detector
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          Set-Location $env:APP_ROOT
+          & $env:APP_PYTHON -I -m unittest discover -s "$env:GITHUB_WORKSPACE\tests" -p test_candidate_training.py -v
       - name: Install Codex and open the real browser sign-in flow
         if: matrix.build == 'preview' || matrix.build == 'published'
         run: |

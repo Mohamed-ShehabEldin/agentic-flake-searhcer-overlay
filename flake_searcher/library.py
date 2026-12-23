@@ -60,6 +60,8 @@ def display_name(path):
             name = f"{material} {target} · {objective}×"
         if data.get("format") == "flake-contour-v1":
             name += " · Contours"
+        if data.get("format") == "flake-cascade-v1":
+            name += " · Contours + CNN"
         if data.get("format") == "flake-color-v1":
             name += " · " + {"rgb": "RGB", "contrast": "Contrast"}[data["mode"]]
         return name

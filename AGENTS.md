@@ -61,6 +61,10 @@ environment setup usable without a Python editor.
   can supply examples. Keep protected blue pixels and flakes out of negative
   samples, including brush strokes and bulk fills. Preserve original v1
   reviews on import. Representative points guide suggestions only.
+  Exact pixel selections take priority during subsampling. In the separate
+  Contours + CNN workflow, candidate_dialog.py records explicit box choices.
+  Keep training and detection crops identical in candidate_cnn.py. Never
+  infer crop labels from a clicked point or silently accept unreviewed boxes.
 - Preserve private reviews, capture folders and model versions across upgrades.
   Never commit personal photos, local labels, trained experiments, checkpoints,
   API keys, auth sessions or hardware profiles. Keep benchmark output aggregate.

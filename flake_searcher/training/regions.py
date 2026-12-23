@@ -35,7 +35,13 @@ def labels_for(row, frame):
     if "regions" in row:
         if row.get("region_shape") != list(shape):
             raise ValueError("Region size differs from the original photo.")
-        return decode(row["regions"], shape)
+        mask = decode(row["regions"], shape)
+        for x, y, label in row.get("pins", []):
+            if (any(type(n) is not int for n in (x, y, label)) or
+                    not (0 <= x < shape[1] and 0 <= y < shape[0]) or
+                    label not in (GOOD, NEGATIVE, EXCLUDED) or mask[y, x] != label):
+                raise ValueError("Saved single pixels do not match the labelled photo.")
+        return mask
     # Bring old points into the editor at their original sampling footprint.
     mask = np.zeros(shape, np.uint8)
     for label, points in ((NEGATIVE, row["rejected"]), (GOOD, positives(row))):

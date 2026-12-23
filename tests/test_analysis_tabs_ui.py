@@ -45,7 +45,7 @@ class AnalysisTabsUiTests(unittest.TestCase):
         tab.set_expert(True)
         self.assertTrue(tab.training_method.isVisibleTo(tab))
         self.assertFalse(tab.workspace_group.isVisibleTo(tab))
-        tab.training_method.setCurrentIndex(2)
+        tab.training_method.setCurrentIndex(3)
         self.assertFalse(tab.review_group.isVisibleTo(tab))
         self.assertFalse(tab.continue_group.isVisibleTo(tab))
         self.assertTrue(tab.workspace_group.isVisibleTo(tab))

@@ -6,7 +6,8 @@ from PyQt5.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout
 def summary(review):
     positives = sum(r["decision"] == "yes" for r in review.rows)
     regions = getattr(review, "editor", None) is not None
-    return dict(method="neural" if review.neural else review.method.currentText(),
+    return dict(method="Contours + CNN" if getattr(review, "cascade", False) else
+                "neural" if review.neural else review.method.currentText(),
                 photos=len(review.rows), confirmed=positives,
                 negatives=sum(bool(r["rejected"]) if regions else len(r["rejected"]) for r in review.rows),
                 pending=sum(r["decision"] == "pending" for r in review.rows),
@@ -18,6 +19,9 @@ def advice(data):
     n, negatives = data["confirmed"], data["negatives"]
     if not n:
         return "Click inside a known target, away from the boundary. Confirm it or skip uncertain photos."
+    if data["method"] == "Contours + CNN" and not data["saved"]:
+        return ("Choose Review candidates. Keep the targets and reject false matches from several photos. "
+                "The classifier can only filter candidates that passed the colour and shape checks.")
     if data["method"] == "neural" and not negatives:
         return "Confirm bare substrate as a non-target. Add examples of similar flakes that you want to reject."
     if n < 2:

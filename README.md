@@ -11,10 +11,10 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**New in v0.5.3** · In **Train → Neural network (.h5)**, click inside each
-good flake to mark its region green. Mark background orange in any order.
-Use **Exclude** for uncertain areas, or paint over orange with **Good flake**
-to teach a missed target. Edits save automatically. [Edit neural regions](docs/TRAINING.md#guided-neural-network-h5).
+**New in v0.5.4** · [Neural training](docs/TRAINING.md#guided-neural-network-h5)
+adds **Single pixel** and **Reset photo**. Colour review shows how many pixels
+contribute to each dot. A third option, [Flinder-style · Contours + CNN](docs/TRAINING.md#contours-and-cnn),
+learns from pictures of the candidates you keep and reject.
 
 Open **Agent**, connect your provider and choose a model.
 **In-app agent** starts automatically. Keep that conversation open during
@@ -60,7 +60,7 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.3** for editable neural regions. To go back,
+   the internet to see new releases. Choose **v0.5.4** for the new training tools. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
@@ -273,8 +273,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.3/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.3/models/` | Eight colour starters and six neural networks |
+| `app/v0.5.4/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.4/models/` | Eight colour starters and six neural networks |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
 | `models/` | Personal detectors shared across Agentic versions |
@@ -283,8 +283,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.3` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.3/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.4` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.4/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

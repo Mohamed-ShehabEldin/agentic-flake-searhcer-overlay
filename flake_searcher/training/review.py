@@ -53,13 +53,17 @@ def propose(bgr):
     return [int((240+best[1]+.5)*w/640), int((140+best[2]+.5)*h/440)]
 
 
-def sample(bgr, xy):
+def sample_area(bgr, xy):
     x, y = xy
     h, w = bgr.shape[:2]
     if not (0 <= x < w and 0 <= y < h):
         raise ValueError("Sample lies outside the source image")
     radius = max(1, min(h, w)//600)
-    patch = bgr[max(0, y-radius):y+radius+1, max(0, x-radius):x+radius+1]
+    return bgr[max(0, y-radius):y+radius+1, max(0, x-radius):x+radius+1]
+
+
+def sample(bgr, xy):
+    patch = sample_area(bgr, xy)
     return np.median(patch, axis=(0, 1))[::-1].astype(int).tolist()
 
 

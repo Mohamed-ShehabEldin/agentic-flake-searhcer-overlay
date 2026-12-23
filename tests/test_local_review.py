@@ -173,7 +173,7 @@ class LocalReviewTests(unittest.TestCase):
             self.assertEqual(find.models.currentData(), str(saved[0].resolve()))
             self.assertIn("Personal library", find.fixed_model_note.text())
             window.expert.setChecked(True)
-            train.training_method.setCurrentIndex(2)
+            train.training_method.setCurrentIndex(3)
             self.assertTrue(train.workspace_group.isVisibleTo(train))
             self.assertTrue(find.detector_settings_group.isVisibleTo(find))
             self.assertEqual(find.pipeline.active_path, saved[0].resolve())

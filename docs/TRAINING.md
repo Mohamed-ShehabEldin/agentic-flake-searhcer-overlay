@@ -14,7 +14,7 @@ Open **Find** and choose a model by material, objective and version. Use
 **Test photo** on a known image before checking the microscope view. You
 can skip the Stage tab entirely when working with image files.
 
-- `.flake.json` is a portable Flake Searcher colour detector.
+- `.flake.json` stores a Flake Searcher colour, contour or Contours + CNN detector.
 - `.h5` is a compatible Keras neural network. Load trusted files only.
 - `.review.json` saves decisions for **Train**. It is not a detector.
 
@@ -30,7 +30,7 @@ keep it in the list. The selected model's source and extension appear below
 the dropdown. Hover over the selection for its exact path. The app sends
 no model to GitHub. Saving or refreshing never changes the active detector.
 
-A shared `.flake.json` must use the Flake Searcher colour format. A shared
+A shared `.flake.json` must use a supported Flake Searcher format. A shared
 `.h5` must be a compatible Keras detector. The original models take six
 values (background RGB and pixel RGB divided by 255) and return three class
 scores per point. Confirm the feature order and label meanings with the
@@ -90,6 +90,42 @@ Reopening a review rebuilds the suggestions from its stored decisions.
 Unconfirmed points and skipped targets never become positive examples.
 No suggestions train, save or replace an active detector automatically.
 
+## What the colour dot saves
+
+A white ring shows the proposed point. The outline is a visual estimate.
+Each confirmed green ring supplies **one RGB triplet**, the separate medians
+of red, green and blue in a square centred on the point. The radius is the
+shorter image dimension divided by 600, rounded down, with a minimum of one
+pixel. For a 5,440 × 3,648 photo this gives 13 × 13 pixels. At an image edge
+the square clips to the photo. The review shows the actual patch size.
+RGB matches the resulting colour within a tolerance. Border contrast and
+calibrated contours use the difference from the border colour. Use **+ Add
+another** for different shades and **Clear photo labels** to start over.
+
+## Contours and CNN
+
+1. Select **Train → Flinder-style · Contours + CNN**. Choose photos at one
+   magnification or open an existing colour review. Confirm points inside
+   representative flakes. Set aside independent test fields and blanks.
+2. Select **2. Review candidates…**. The app looks for matching colour
+   contrast and filters contours by size and shape across all review photos,
+   including those without a confirmed point. It uses a minimum area of
+   1,000 square pixels and a maximum aspect ratio of 10. Point rejections
+   from colour reviews are ignored here so distractors remain available.
+3. Check the object in each box. **Keep flake** and **Reject** teach the
+   classifier. **Skip** leaves a crop out. Boxes covering confirmed points
+   come first and still require your judgment. Choices save by photo and
+   box coordinates. Reopen in the same mode to resume. Clearing the photo's
+   labels clears its candidate decisions too.
+4. **Train and save CNN** requires at least one kept and one rejected crop.
+   Use many examples of both classes from several photos. The classifier
+   sees 64 × 64 colour images with nearby context. It can learn from shape
+   and texture. It only sees objects the contour stage found.
+5. Choose **Use in Find** and test on the reserved photos. Compare with
+   calibrated contours on the same fields. Both stages are saved in a single
+   versioned `.flake.json` file for v0.5.4 or later. This independent
+   implementation uses your local labels and requires no external weights.
+
 ## Guided neural network (.h5)
 
 Choose **Train → Neural network (.h5) → Choose photos…**. Use images of
@@ -109,7 +145,16 @@ inside it. If you only want to keep it out of training, choose **Exclude**.
 For precise corrections, choose **Brush** and paint just the part you want
 to change. To turn an existing green label into an exclusion, erase that part
 first and mark it blue. **Undo** and **Redo** cover up to 30 edits on the current
-photo. They reset when you change photos.
+photo. They reset when you change photos. **Reset photo** clears all labels
+on just this image. **Undo** can restore them before you leave the photo.
+
+**To pick exact pixels**, zoom in and choose **Good flake → Single pixel**.
+Each ring marks one original pixel. Its RGB values enter the sample pool
+individually, with priority over automatic samples from large regions.
+If you plan to fill the background, first use **Exclude → Freehand outline**
+around the entire flake, then click your green pixels inside the blue area.
+Only the green points teach the flake. A fully green flake already has
+protection, even if orange touches its edge. Add blue for uncertain edges.
 
 **Connected area** selects neighbouring pixels similar to the one you click.
 Lower **Tolerance** and retry after Undo if the selection leaks across a boundary.

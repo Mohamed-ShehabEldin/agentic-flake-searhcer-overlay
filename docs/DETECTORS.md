@@ -16,6 +16,7 @@ version and keep your existing detector until the new one passes fresh tests.
 | Border contrast, `.flake.json` | Low. Reuse the same review | Lighting changes with bare chip around the border | Base, dirt or large flakes at the edges can corrupt the reference |
 | Calibrated contours, `.flake.json` | Low to moderate. Reuse the points. Optional size calibration in Expert | Reject very small or elongated regions by area and shape | Thin or irregular targets can be removed. Area in pixels changes with scale |
 | Guided neural network, `.h5` | Moderate. Confirm flakes and non-targets, especially confusing distractors | Colour relationships that simple thresholds miss | Learns six colour features. It cannot see flake shape. Test on other fields |
+| [Flinder-style · Contours + CNN](TRAINING.md#contours-and-cnn), `.flake.json` | Higher. Mark colours, then keep and reject crops | Similar colours but different appearance or texture | Extra time per candidate. Cannot recover missed contours. Local accuracy and speed need independent validation |
 | Manual samples + SAM 2, `.h5` | High. Expert mode, full setup, checkpoint, collect valid and invalid samples | More control over sampling and labelling | SAM 2 helps prepare training data. Inference uses the six-input classifier. Speed depends on the saved network and grid |
 | Two detectors in Find | Load two trusted models at one objective | Search for either target in one pass | Extra computation and overlapping detections. Yellow means both fired at a sampled point |
 
@@ -87,7 +88,13 @@ equivalent trained weights at the time of this check.
 The `.h5` extension alone does not imply compatibility. Flinder stores
 weights separately from the architecture. Its hBN CNN takes a 100 × 100 RGB
 crop and returns two scores. Find expects a complete six-input, three-score
-network. Our calibrated contours are an independent implementation.
+network for `.h5` files. Our calibrated contours are an independent implementation.
+
+Since v0.5.4 the separate **Contours + CNN** option trains a local 64 × 64
+classifier on your own examples. Its weights and first-stage calibration
+travel together in one JSON file. The historical experiment below used
+different weights, architecture and preprocessing. Its results do not apply
+to this new detector.
 
 The experimental row uses **our** contour proposals, clipped boxes padded by
 100 pixels, nearest-neighbour RGB resizing, the original

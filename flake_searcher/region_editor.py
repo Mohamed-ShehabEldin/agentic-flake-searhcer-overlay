@@ -14,7 +14,7 @@ from .training.review import save_review
 from .training.suggestions import suggest_flake
 
 COLOURS = ("#ffffff", "#00ed99", "#ff9933", "#44baff")
-REGION, LASSO, BRUSH, POINT = range(4)
+REGION, LASSO, BRUSH, POINT, PIXEL = range(5)
 
 
 class Canvas(QWidget):
@@ -95,6 +95,12 @@ class Canvas(QWidget):
         painter.drawImage(bounds, layer)
         scale = bounds.width()/w
         painter.setRenderHint(QPainter.Antialiasing)
+        if alpha:
+            for x, y, label in self.editor.dialog.row.get("pins", []):
+                pt = bounds.topLeft() + QPointF(x+.5, y+.5)*scale
+                for colour, width in ((Qt.black, 4), (QColor(COLOURS[label]), 2)):
+                    painter.setPen(QPen(colour, width))
+                    painter.drawEllipse(pt, 6., 6.)
         if self.vertices:
             polygon = QPolygonF([bounds.topLeft() + QPointF(x+.5,y+.5)*scale for x,y in self.vertices])
             painter.setPen(QPen(Qt.black, 3))
@@ -200,10 +206,12 @@ class RegionEditor(QWidget):
         self.undo.setShortcut(QKeySequence.Undo)
         self.redo = self.button(row, "Redo", lambda: self.restore(1))
         self.redo.setShortcut(QKeySequence.Redo)
+        self.reset = self.button(row, "Reset photo", self.reset_photo)
+        self.reset.setToolTip("Clear this photo’s labels only. Undo restores them before you move on.")
         tools = QHBoxLayout()
         root.addLayout(tools)
         self.tool = QComboBox()
-        self.tool.addItems(["Connected area", "Freehand outline", "Brush", "Small patch"])
+        self.tool.addItems(["Connected area", "Freehand outline", "Brush", "Small patch", "Single pixel"])
         tools.addWidget(self.tool)
         self.tool.currentIndexChanged.connect(self.update_tools)
         self.tolerance = QSpinBox()
@@ -265,6 +273,8 @@ class RegionEditor(QWidget):
                   "Drag to paint." if self.brushing() else
                   "Drag around the edge. Release to close and fill the outline." if self.tool.currentIndex() == LASSO else
                   "Click for a small 5 × 5 sample." if self.tool.currentIndex() == POINT else
+                  "Each click labels one original pixel. Exclude the rest of the flake before a background fill."
+                  if self.tool.currentIndex() == PIXEL else
                   "Click inside a region. For faint edges, try Freehand outline.")
         hint = {GOOD: "Green teaches flakes and replaces orange.",
                 NEGATIVE: "Orange teaches background or distractors. Green and blue stay protected.",
@@ -314,9 +324,19 @@ class RegionEditor(QWidget):
         n_neg = sum(bool(r["rejected"]) for r in d.rows)
         d.counter.setText(f"{d.index+1} / {len(d.rows)}   ·   Flake photos {n_good}   ·   Non-target photos {n_neg}")
         d.train_button.setEnabled(bool(n_good and n_neg) and not self.canvas.preview)
+        self.reset.setEnabled(any(counts) and not self.canvas.preview)
         self.canvas.update()
 
     def grow(self, xy):
+        if self.tool.currentIndex() == PIXEL:
+            x, y = xy
+            label = self.label
+            previous = self.canvas.mask[y, x]
+            if label != GOOD and (previous == GOOD or previous == EXCLUDED and label == NEGATIVE):
+                return
+            self.canvas.mask[y, x] = label
+            self.commit([x, y, label])
+            return
         select_region(self.canvas.frame, self.canvas.mask, xy, self.label, self.tolerance.value(),
                       point=self.tool.currentIndex() == POINT)
         self.commit()
@@ -337,6 +357,7 @@ class RegionEditor(QWidget):
         self.dialog.train_button.setEnabled(False)
         self.undo.setEnabled(False)
         self.redo.setEnabled(False)
+        self.reset.setEnabled(False)
         for btn in self.labels.buttons():
             btn.setEnabled(False)
         self.canvas.update()
@@ -369,13 +390,23 @@ class RegionEditor(QWidget):
         self.show_suggestion()
         return True
 
-    def commit(self):
+    def reset_photo(self):
+        if not self.canvas.preview:
+            self.canvas.mask.fill(EMPTY)
+            self.commit()
+
+    def commit(self, pin=None):
         mask = self.canvas.mask
         data = encode(mask)
-        if data == self.current_mask:
+        old = self.dialog.row.get("pins", [])
+        pins = [p for p in old if mask[p[1], p[0]] == p[2]]
+        if pin and pin not in pins:
+            pins.append(pin)
+        if data == self.current_mask and pins == old:
             self.canvas.update()
             return
         new = region_record(self.dialog.row, self.canvas.frame, mask, data)
+        new["pins"] = pins
         if self.write(new):
             self.current_mask = new["regions"]
             self.history = (self.history[:self.current+1]+[new])[-31:]

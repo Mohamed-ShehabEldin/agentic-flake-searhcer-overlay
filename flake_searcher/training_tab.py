@@ -76,24 +76,27 @@ class TrainingAiTab(QWidget):
 
     def set_expert(self, enabled):
         self.expert = enabled
-        if enabled and self.training_method.count() == 2:
+        if enabled and self.training_method.count() == 3:
             self.training_method.addItem("Manual samples + SAM2 (.h5)")
-        elif not enabled and self.training_method.count() == 3:
-            if self.training_method.currentIndex() == 2:
+        elif not enabled and self.training_method.count() == 4:
+            if self.training_method.currentIndex() == 3:
                 self.training_method.setCurrentIndex(1)
-            self.training_method.removeItem(2)
+            self.training_method.removeItem(3)
         self.update_method()
 
     def update_method(self):
         self.neural = self.training_method.currentIndex() == 1
-        manual = self.expert and self.training_method.currentIndex() == 2
-        self.colour_label.setVisible(not manual and not self.neural)
-        self.colour_method.setVisible(not manual and not self.neural)
+        self.cascade = self.training_method.currentIndex() == 2
+        manual = self.expert and self.training_method.currentIndex() == 3
+        self.colour_label.setVisible(self.training_method.currentIndex() == 0)
+        self.colour_method.setVisible(self.training_method.currentIndex() == 0)
         self.review_group.setVisible(not manual)
         self.continue_group.setVisible(not manual)
         self.adapt_note.setText("Use Exclude for uncertain areas. The coloured overlay shows your labels."
                                 if self.neural else "Suggestions adapt after two confirmed photos. You approve each point.")
         self.review_note.setText(
+            "Mark flake colours at one magnification. Then keep or reject candidate images to train a .flake.json detector."
+            if self.cascade else
             "Click good flakes and non-targets in any order. Good flakes are protected from background selection."
             if self.neural else
             ("Start here for consistent lighting. Confirm flakes at one magnification, then compare methods.",

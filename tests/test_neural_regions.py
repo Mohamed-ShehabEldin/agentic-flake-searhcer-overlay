@@ -61,6 +61,46 @@ class NeuralRegions(unittest.TestCase):
         self.e.labels.button(label).click()
         QTest.mouseClick(self.v, Qt.LeftButton, pos=self.point(x, y))
 
+    def test_hand_picked_pixels_inside_exclusion_and_reset(self):
+        self.open()
+        self.click(20, 20, EXCLUDED)
+        self.e.tool.setCurrentText("Single pixel")
+        self.click(20, 20, GOOD)
+        self.click(21, 20, GOOD)
+        self.click(20, 20, NEGATIVE)
+        self.e.fill.click()
+        self.e.fill.click()
+        self.assertEqual(np.count_nonzero(self.v.mask == EXCLUDED), 398)
+        saved = json.loads(self.path.read_text())
+        self.assertEqual(saved["images"][0]["pins"], [[20,20,GOOD],[21,20,GOOD]])
+        neg, pos = training_examples(saved, lambda *_: None)
+        self.assertEqual(len(neg), 90*155-400)
+        np.testing.assert_allclose(pos[:,3:]*255, [[110,150,90]]*2)
+        self.e.reset.click()
+        self.assertFalse(self.v.mask.any())
+        cleared = json.loads(self.path.read_text())
+        self.assertFalse(cleared["images"][0]["pins"])
+        self.assertEqual(saved["images"][1], cleared["images"][1])
+        self.e.undo.click()
+        self.assertEqual(json.loads(self.path.read_text()), saved)
+        self.d.close()
+        self.open()
+        self.d.go(0)
+        self.assertEqual(self.v.mask[20,20], GOOD)
+        self.assertEqual(self.v.mask[20,22], EXCLUDED)
+
+    def test_single_pixel_survives_large_area_subsampling(self):
+        frame = np.zeros((200, 200, 3), np.uint8)
+        frame[45, 40] = (11, 99, 123)
+        mask = np.full(frame.shape[:2], GOOD, np.uint8)
+        mask[1,1] = NEGATIVE
+        row = self.project["images"][0]
+        row.update(decision="yes", regions=encode(mask), region_shape=list(mask.shape), pins=[[40,45,GOOD]])
+        with patch("flake_searcher.training.review_network.read_record", return_value=frame):
+            _, pos = training_examples(self.project, lambda *_: None)
+        self.assertEqual(len(pos), 16384)
+        np.testing.assert_allclose(pos[0,3:]*255, [123,99,11])
+
     def test_background_first_then_cut_out_two_flakes_and_one_uncertain_area(self):
         self.open()
         self.e.fill.click()

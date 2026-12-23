@@ -29,7 +29,14 @@ def region_examples(rows, project, progress):
             if not indices.size:
                 continue
             if indices.size > limit:
-                indices = rng.choice(indices, size=limit, replace=False)
+                pinned = np.unique([y*mask.shape[1]+x for x,y,k in row.get("pins", []) if k == label]).astype(np.intp)
+                if len(pinned) > limit:
+                    raise ValueError(f"{row['name']} has more than {limit} hand-picked pixels in one class. "
+                                     "Split the review or reduce the point count.")
+                if pinned.size:
+                    indices = np.setdiff1d(indices, pinned, assume_unique=True)
+                rest = rng.choice(indices, size=limit-len(pinned), replace=False)
+                indices = np.concatenate((pinned, rest))
             features = np.empty((len(indices), 6), np.float32)
             features[:, :3] = bg
             features[:, 3:] = rgb.reshape(-1, 3)[indices]

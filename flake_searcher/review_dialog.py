@@ -20,7 +20,7 @@ from .training.review import (
     NoTrainingPhotos, PHOTO_EXTENSIONS, review_photos,
     positives, patches_overlap,
     check_destination, compare, fit, make_review, outline, read_record,
-    sample, save_model, save_review, short_name, suggest_pending, verify_samples,
+    sample, sample_area, save_model, save_review, short_name, suggest_pending, verify_samples,
 )
 
 
@@ -246,6 +246,7 @@ class ReviewDialog(QDialog):
         super().__init__(parent)
         self.path, self.project = Path(path), project
         self.expert, self.neural = expert, neural
+        self.cascade = bool(getattr(parent, "cascade", False)) and not neural
         self.editor = None
         self.saved_model = self.selected_model = None
         check_destination(self.path.parent, project["source"])
@@ -270,6 +271,8 @@ class ReviewDialog(QDialog):
         title = QHBoxLayout()
         root.addLayout(title)
         heading = QLabel("Neural network · .h5" if neural else "Colour model · .flake.json")
+        if self.cascade:
+            heading.setText("Flinder-style · 1. Mark flake colours")
         heading.setObjectName("reviewTitle")
         title.addWidget(heading)
         self.agent = getattr(parent.window(), "agent", None) if parent else None
@@ -317,7 +320,7 @@ class ReviewDialog(QDialog):
             view.selected.connect(self.select)
         options = QHBoxLayout()
         root.addLayout(options)
-        self.marks = QCheckBox("Show markers and outline")
+        self.marks = QCheckBox("Show markers and outline" if neural else "Show points and preview outline")
         self.marks.setToolTip("White is the selected point. Green marks saved flakes and gold marks non-targets.")
         self.marks.setChecked(True)
         self.marks.toggled.connect(self.render)
@@ -329,7 +332,8 @@ class ReviewDialog(QDialog):
             self.remove_button.setToolTip("Click a saved green or gold ring first.")
             options.addWidget(self.remove_button)
         self.colors = QLabel()
-        self.colors.setVisible(expert)
+        self.colors.setVisible(expert or not neural)
+        self.colors.setWordWrap(True)
         options.addStretch()
         options.addWidget(self.colors)
         actions = QHBoxLayout()
@@ -342,6 +346,7 @@ class ReviewDialog(QDialog):
         actions.addWidget(self.add_more)
         if expert or neural:
             self.reject_button = button("Mark non-target", self.mark_other)
+            self.reject_button.setVisible(not self.cascade)
             actions.addWidget(self.reject_button)
         self.skip = button("Skip photo", self.skip_step)
         actions.addWidget(self.skip)
@@ -361,7 +366,9 @@ class ReviewDialog(QDialog):
         self.method.setAccessibleName("Colour detector method")
         self.method.addItems(["RGB colour", "Border contrast", "Calibrated contours"])
         self.method.setToolTip("Contours check colour relative to the substrate, then area and aspect ratio.")
-        if not neural:
+        if self.cascade:
+            self.method.setCurrentIndex(2)
+        elif not neural:
             if hasattr(parent, "colour_method"):
                 self.method.setCurrentIndex(parent.colour_method.currentIndex())
                 self.method.currentIndexChanged.connect(parent.colour_method.setCurrentIndex)
@@ -372,6 +379,8 @@ class ReviewDialog(QDialog):
         self.train_button = button("Train new version…" if expert else "Train and save", self.train)
         if neural:
             self.train_button.setText("Train and save .h5")
+        elif self.cascade:
+            self.train_button.setText("2. Review candidates…")
         self.train_button.setObjectName("train")
         tools.addWidget(self.train_button)
         self.use_button = button("Use in Find", self.use_saved)
@@ -386,6 +395,8 @@ class ReviewDialog(QDialog):
         self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         if self.editor is not None:
             self.info.setText("Edits save automatically. Use Undo before leaving this photo.")
+        elif self.cascade:
+            self.info.setText("Confirm good flake colours, then review matching contours from all photos in this review.")
         root.addWidget(self.info)
 
     def load_first(self):
@@ -464,6 +475,13 @@ class ReviewDialog(QDialog):
         self.detail.display(self.image, detail, xy, points, saved)
         rgb = sample(self.bgr, self.xy) if self.xy else "—"
         self.colors.setText(f"Patch RGB {rgb}    Border RGB {self.row['bg']}")
+        if not self.neural:
+            if self.xy:
+                ph, pw = sample_area(self.bgr, self.xy).shape[:2]
+                self.colors.setText(f"At dot · {pw} × {ph} median RGB {rgb}")
+            else:
+                self.colors.setText("One median colour per saved point")
+            self.colors.setToolTip(f"Border RGB {self.row['bg']}. The outline is a visual guide only.")
         yes = sum(len(positives(r)) for r in self.rows)
         negatives = sum(len(r["rejected"]) for r in self.rows)
         count = len(examples(self.project))
@@ -530,6 +548,8 @@ class ReviewDialog(QDialog):
                 hint = "Green marks a saved flake. Use Remove mark to undo this label."
             elif conflict or near_gold:
                 hint = "Keep green and gold patches separate. Choose a point farther from the other label."
+        if not self.neural:
+            hint += " Training samples the dot’s neighbourhood. The outline is a preview."
         self.note.setText(hint)
         self.status.setText(status)
         ready = yes > 0 and (not self.neural or negatives > 0)
@@ -543,7 +563,9 @@ class ReviewDialog(QDialog):
             if self.needs_review(self.rows[index]):
                 self.go(index)
                 return
-        if self.train_button.isEnabled():
+        if self.cascade and self.train_button.isEnabled():
+            self.info.setText("Choose Review candidates to label the matching images and train your CNN.")
+        elif self.train_button.isEnabled():
             self.info.setText("Review complete. Train and save when ready, then test a separate photo in Find.")
         elif self.neural:
             self.info.setText("Training needs both a confirmed flake and a confirmed non-target patch.")
@@ -604,7 +626,9 @@ class ReviewDialog(QDialog):
         return True
 
     def clear_labels(self):
-        self.commit(dict(self.row, decision="pending", additional=[], rejected=[], background_skipped=False))
+        cleared = dict(self.row, decision="pending", additional=[], rejected=[], background_skipped=False)
+        cleared.pop("candidate_labels", None)
+        self.commit(cleared)
 
     def remove_mark(self):
         if not self.manual or not self.xy:
@@ -710,6 +734,10 @@ class ReviewDialog(QDialog):
             QMessageBox.warning(self, "Could not compare models", str(exc))
 
     def train(self):
+        if self.cascade:
+            from .candidate_dialog import start
+            start(self)
+            return
         if self.neural:
             from .training.review_network import train_review
 

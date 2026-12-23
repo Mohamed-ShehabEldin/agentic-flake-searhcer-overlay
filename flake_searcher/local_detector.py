@@ -45,7 +45,7 @@ def largest_region(mask):
 
 class LocalDetector:
     def __init__(self, data):
-        modes = {"flake-contour-v1": ("contour",),
+        modes = {"flake-contour-v1": ("contour",), "flake-cascade-v1": ("contour",),
                  "flake-color-v1": ("rgb", "contrast"),
                  "flake-color-v2": ("local", "radial-gr", "radial-bn")}
         if not isinstance(data, dict) or data.get("format") not in modes:
@@ -75,6 +75,10 @@ class LocalDetector:
                 if type(value) not in (int, float) or not low <= value <= high:
                     raise ValueError("Invalid contour shape filter")
         self.data = data
+        self.verifier = None
+        if data["format"] == "flake-cascade-v1":
+            from .candidate_cnn import load_verifier
+            self.verifier = load_verifier(data.get("weights"))
 
     @classmethod
     def load(cls, path):
@@ -96,7 +100,7 @@ class LocalDetector:
                 cv2.copyTo(value, inside, mask)
         return mask
 
-    def contours(self, bgr, ratio, bg):
+    def contour_mask(self, bgr, bg):
         # Segment before sampling so coarse grids do not change the shape tests.
         data = self.data
         raw = self.classify(cv2.medianBlur(bgr, 3)[:, :, ::-1], bg)
@@ -116,6 +120,13 @@ class LocalDetector:
             if w*scale >= data["min_width_um"] and h*scale >= data["min_height_um"]:
                 cv2.drawContours(mask, [contour], -1, 1, cv2.FILLED)
         mask &= clean
+        return mask, raw
+
+    def contours(self, bgr, ratio, bg):
+        mask, raw = self.contour_mask(bgr, bg)
+        if self.verifier is not None:
+            from .candidate_cnn import screen
+            mask = screen(self.verifier, bgr, mask)
         grid = mask[ratio//2::ratio, ratio//2::ratio].copy()
         count = cv2.connectedComponents(grid)[0] - 1
         return grid, bg, int(raw[ratio//2::ratio, ratio//2::ratio].sum()), count

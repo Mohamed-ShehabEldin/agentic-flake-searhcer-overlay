@@ -24,6 +24,7 @@
         <property name="accessibleName"><string>Training method</string></property>
         <item><property name="text"><string>Colour model (.flake.json)</string></property></item>
         <item><property name="text"><string>Neural network (.h5)</string></property></item>
+        <item><property name="text"><string>Flinder-style · Contours + CNN</string></property></item>
        </widget></item>
        <item><widget class="QGroupBox" name="review_group">
         <property name="title"><string>Start a review</string></property>
