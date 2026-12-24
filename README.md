@@ -279,17 +279,19 @@ cannot confirm layer count or gate suitability.
 ## Match the microscope view to a photo
 
 1. In **Find**, choose a .flake.json detector. Place the overlay inside
-   the image, clear of toolbars and black margins. Open **View setup**.
-2. Choose **Set area in screen pixels**. Try **200 px²** on a known flake,
-   then test a blank field. Lower the minimum to keep smaller candidates
-   or raise it to reject more noise. **No minimum area** retains the other
-   filters and may slow down the CNN. Zoom is optional.
-3. For the bundled **5× Colour contours** or **5× Contours CNN** models,
-   try **Local contrast · nearby substrate**. It uses the matching 5×
-   Colour local model to find candidates in the current window. No separate
-   photo is needed. Both contour slots must support it when used together.
+   the image, clear of toolbars and black margins. Open **View setup**
+   or the button showing the current view settings.
+2. Bundled **5× Colour contours** and **5× Contours CNN** start with
+   **Local contrast · nearby substrate** and **No minimum area**. This uses
+   the matching Colour local calibration on the current window. When using
+   two JSON models, both must support this default. Other combinations
+   start with the original model settings.
+3. Check a known flake and a blank field. To reject small specks, choose
+   **Set area in screen pixels** and try **200 px²**. **No minimum area**
+   retains the other filters and may slow down the CNN. Zoom is optional.
 4. Choose **OK → Check microscope view**. Double-click the result to inspect it.
-   **View setup → Reset → OK** restores the original detector settings.
+   **Reset → OK** restores the live defaults. For the original contour
+   behaviour choose **Model default** and **Estimate from view edges**.
 
 **Estimate from view edges** uses the outer 15% of the current crop. A
 smaller crop can have brighter edges than a full frame. To use a fixed

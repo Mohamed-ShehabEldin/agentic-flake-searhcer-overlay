@@ -85,6 +85,7 @@ class ViewTests(unittest.TestCase):
         self.assertFalse(tab.view_btn.isHidden())
         tab.photo_bg = (200, 120, 90)
         def choose(dialog):
+            dialog.area_mode.setCurrentIndex(0)
             dialog.scale_option.setChecked(True)
             dialog.zoom.setValue(25)
             dialog.reference.setCurrentIndex(1)
@@ -98,10 +99,44 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(tab.pipeline.view, active)
         dialog = ViewDialog(tab, active, tab.photo_bg, True)
         dialog.reset_view()
-        self.assertEqual(dialog.settings(), ViewSettings())
+        default = ViewSettings(min_area_px=0, local=True)
+        self.assertEqual(dialog.settings(), default)
         tab.select_model(path)
-        self.assertEqual(tab.pipeline.view, ViewSettings())
+        self.assertEqual(tab.pipeline.view, default)
         self.assertIsNone(tab.photo_bg)
+
+    def test_live_defaults_follow_the_detector_pair(self):
+        tab = A_Eye_Tab(None)
+        self.addCleanup(tab.close)
+        default = ViewSettings(min_area_px=0, local=True)
+        for suffix in ("Contours-CNN", "Colour-contours"):
+            tab.select_model(EXAMPLES / f"Graphene-monolayer-5x-{suffix}.flake.json")
+            self.assertEqual(tab.pipeline.view, default)
+            dialog = ViewDialog(tab, tab.pipeline.view, None, True)
+            self.assertEqual(dialog.settings(), default)
+            self.assertEqual(dialog.area_mode.currentText(), "No minimum area")
+            tab.select_model(EXAMPLES / "Graphene-gate-5x-Colour-contours.flake.json", second=True)
+            self.assertEqual(tab.pipeline.view, default)
+            tab.select_model(EXAMPLES / "Graphene-gate-5x-Colour-RGB.flake.json", second=True)
+            self.assertEqual(tab.pipeline.view, ViewSettings())
+            tab.select_model(None, second=True)
+            self.assertEqual(tab.pipeline.view, default)
+        for suffix in ("5x-Colour-local", "5x-Colour-RGB", "100x-Contours-CNN"):
+            tab.select_model(EXAMPLES / f"Graphene-monolayer-{suffix}.flake.json")
+            self.assertEqual(tab.pipeline.view, ViewSettings())
+
+    def test_widespread_neural_matches_are_flagged_without_changing_results(self):
+        tab = A_Eye_Tab(None)
+        self.addCleanup(tab.close)
+        mask = np.ones((8, 10), np.uint8)
+        stats = dict(h=100, w=150, rows=8, cols=10, raw=80, filtered=80, bg=[1,2,3], elapsed=.1)
+        with patch.object(tab, "_set_status") as status:
+            tab._show_result(mask, self.small, stats)
+            self.assertEqual(status.call_args.args[1], "warning")
+            self.assertIn("100.0%", status.call_args.args[0])
+            self.assertTrue(mask.all())
+            tab._show_result(mask, self.small, dict(stats, filtered=10))
+            self.assertEqual(status.call_args.args[1], "connected")
 
     def test_reject_invalid_view(self):
         for percent in (0, -5, 9999, float("nan")):

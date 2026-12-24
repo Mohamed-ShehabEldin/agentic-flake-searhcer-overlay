@@ -30,6 +30,7 @@ class ViewDialog(QDialog):
             layout.addWidget(label)
 
         models = parent.view_models()
+        self.defaults = parent.default_view()
         self.calibrated = any(m.data["min_width_um"] or m.data["min_height_um"] for m in models)
         limits = [m.data.get("min_area_px", 1000) for m in models]
         note("Minimum flake area in this view")
@@ -104,12 +105,12 @@ class ViewDialog(QDialog):
         self.zoom.setVisible(allow_scale and self.scale_option.isChecked())
 
     def reset_view(self):
-        self.area_mode.setCurrentIndex(0)
+        self.area_mode.setCurrentIndex(2 if self.defaults.min_area_px == 0 else 0)
         self.area.setValue(200)
         self.scale_option.setChecked(False)
         self.zoom.setValue(100)
         if self.reference is not None:
-            self.reference.setCurrentIndex(0)
+            self.reference.setCurrentIndex(self.reference.findData("local") if self.defaults.local else 0)
 
     def settings(self):
         ref = self.reference.currentData() if self.reference else None
@@ -315,6 +316,14 @@ class A_Eye_Tab(QWidget):
         border = [m for m in self.view_models() if m.data["mode"] in ("contrast", "contour")]
         return bool(border) and all(m.local_proposals is not None for m in border)
 
+    def default_view(self):
+        # Both JSON detectors share one area setting. Don't disable the size
+        # filter on a different detector just because its partner supports local.
+        models = self.view_models()
+        if models and all(m.local_proposals is not None for m in models):
+            return ViewSettings(min_area_px=0, local=True)
+        return ViewSettings()
+
     def view_modes(self):
         return {model.data["mode"] for model in self.view_models()}
 
@@ -411,17 +420,17 @@ class A_Eye_Tab(QWidget):
             self._set_status("Wait for the current check to finish before switching.", "warning")
             return
         try:
+            follow_defaults = not second or self.pipeline.view == self.default_view()
             if second and path is None:
                 self.pipeline.clear_second()
             else:
                 self.pipeline.load_model_from_path(path, second=second)
             if not second:
-                self.pipeline.view = ViewSettings()
                 self.photo_bg = None
                 self.chose_model_lineEdit.setText(str(path))
                 self.chose_model_lineEdit.setToolTip(str(path))
-            elif not self.view_modes():
-                self.pipeline.view = ViewSettings()
+            if follow_defaults or not self.view_modes():
+                self.pipeline.view = self.default_view()
             elif not self.view_modes() & {"contrast", "contour"} or (
                     self.pipeline.view.local and not self.supports_local()):
                 view = self.pipeline.view
@@ -549,8 +558,18 @@ class A_Eye_Tab(QWidget):
                 info_text = "Matching points are marked in green."
         if not stats["filtered"]:
             info_text += hint
+        # A dense positive grid may be substrate. Keep the model's output
+        # intact, but give the operator a visible check before starting a scan.
+        level = "connected"
+        if 'regions' not in stats and stats['filtered']:
+            fraction = stats['filtered'] / (stats['rows'] * stats['cols'])
+            if fraction > .5:
+                info_text = (f"NN matched {fraction:.1%} of grid points. "
+                             "Check a blank field before scanning." +
+                             (f" {info_text}" if self.expert else ""))
+                level = "warning"
         self._set_busy(False)
-        self._set_status(info_text, "connected")
+        self._set_status(info_text, level)
         report(f"[A-Eye] {info_text}")
 
     def _on_inference_error(self, message):

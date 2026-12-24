@@ -168,7 +168,9 @@ colour, morphology, shape, calibrated dimensions and CNN checks. Check the
 capture again after changes to the displayed scale. 200 px² is a starting
 point, with no universal physical size.
 
-The optional local mode pairs each bundled 5× contour or cascade detector
+Find starts with local contrast and no minimum area when every selected JSON
+model is a bundled 5× contour or cascade with a matching local calibration.
+File tests keep their original settings. Local mode pairs each such detector
 with the same target’s Colour local calibration. It smooths the image, estimates
 the local background using a median on a reduced grid, then compares each
 pixel with the local colour differences learned by that calibration. The
@@ -176,3 +178,23 @@ original contour filters and CNN weights still run. This changes which crops
 reach the CNN. Large flakes covering most of the neighbourhood and chip edges
 can distort the local estimate. Inspect known targets and blanks before use.
 The paired calibration is unavailable for personal models and 100× models.
+
+### What counts as background?
+
+- **Colour local** smooths the view with a 5 × 5 average, reduces the sampled
+  field to 95 × 65 cells and takes the median of each channel over a 13 × 13
+  neighbourhood on that grid. It interpolates these estimates back to the
+  sampling positions and subtracts them from the smoothed RGB values. The
+  reference varies across the field. A large uniform flake may itself dominate
+  the neighbourhood. The bundled 100× starters use a radial estimate instead.
+- **Border contrast and contour training** subtract one RGB reference per
+  photo from the median colour around each click. The reference is the
+  per-channel median of sampled pixels in the outer 15% along each edge.
+  **RGB training** stores absolute colours but still uses the reference for
+  the low-contrast check and tolerance. Live view choices never rewrite a review.
+- **Guided NN** uses the most common value in each channel across the whole
+  photo and the sampled pixel's RGB. Non-target marks supply negative examples.
+  They do not set the reference. Even **NN patch** classifies one point at
+  a time. The patch determines which training pixels are collected.
+  If a single NN matches over half the sample grid, Find shows the coverage
+  and suggests a blank-field check. This warning leaves detections unchanged.
