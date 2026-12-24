@@ -1,5 +1,6 @@
 """Offline colour prototypes for reviewed flake interiors. No executable model data."""
 
+from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
@@ -7,6 +8,29 @@ import time
 
 import cv2
 import numpy as np
+
+
+@dataclass(frozen=True)
+class ViewSettings:
+    """Displayed pixels per 100 original pixels, plus optional full-field RGB."""
+    percent: int = 100
+    background: tuple[int, int, int] | None = None
+
+    def __post_init__(self):
+        if type(self.percent) is not int or not 5 <= self.percent <= 800:
+            raise ValueError("Display zoom must be between 5% and 800%.")
+        if self.background is not None and (
+                not isinstance(self.background, tuple) or len(self.background) != 3 or
+                any(type(v) is not int or not 0 <= v <= 255 for v in self.background)):
+            raise ValueError("Invalid reference colour.")
+
+    @property
+    def scale(self):
+        return self.percent / 100
+
+    @property
+    def label(self):
+        return f"{self.percent}%" + (" · photo background" if self.background else "")
 
 
 def read_image(path):
@@ -100,7 +124,7 @@ class LocalDetector:
                 cv2.copyTo(value, inside, mask)
         return mask
 
-    def contour_mask(self, bgr, bg):
+    def contour_mask(self, bgr, bg, view=ViewSettings()):
         # Segment before sampling so coarse grids do not change the shape tests.
         data = self.data
         raw = self.classify(cv2.medianBlur(bgr, 3)[:, :, ::-1], bg)
@@ -109,9 +133,10 @@ class LocalDetector:
         clean = cv2.morphologyEx(clean, cv2.MORPH_CLOSE, kernel, iterations=2)
         mask = np.zeros_like(raw)
         contours, _ = cv2.findContours(clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        scale = data["um_per_pixel"]
+        scale = data["um_per_pixel"] / view.scale
+        minimum = data["min_area_px"] * view.scale**2
         for contour in contours:
-            if cv2.contourArea(contour) < data["min_area_px"]:
+            if cv2.contourArea(contour) < minimum:
                 continue
             _, (a, b), _ = cv2.minAreaRect(contour)
             if min(a, b) <= 0 or max(a, b) > data["max_aspect"] * min(a, b):
@@ -122,8 +147,8 @@ class LocalDetector:
         mask &= clean
         return mask, raw
 
-    def contours(self, bgr, ratio, bg):
-        mask, raw = self.contour_mask(bgr, bg)
+    def contours(self, bgr, ratio, bg, view=ViewSettings()):
+        mask, raw = self.contour_mask(bgr, bg, view)
         if self.verifier is not None:
             from .candidate_cnn import screen
             mask = screen(self.verifier, bgr, mask)
@@ -131,12 +156,13 @@ class LocalDetector:
         count = cv2.connectedComponents(grid)[0] - 1
         return grid, bg, int(raw[ratio//2::ratio, ratio//2::ratio].sum()), count
 
-    def regions(self, bgr, ratio):
+    def regions(self, bgr, ratio, view=ViewSettings()):
         if ratio < 1 or ratio > min(bgr.shape[:2]):
             raise ValueError("Grid ratio must fit the image")
-        bg = reference_rgb(bgr)
+        bg = (list(view.background) if view.background and self.data["mode"] in ("contrast", "contour")
+              else reference_rgb(bgr))
         if self.data["mode"] == "contour":
-            return self.contours(bgr, ratio, bg)
+            return self.contours(bgr, ratio, bg, view)
         if self.data["format"] == "flake-color-v2":
             from .starter_features import contrast_grid
             grid = contrast_grid(bgr, ratio, self.data["mode"])
@@ -145,18 +171,18 @@ class LocalDetector:
         raw = self.classify(grid, bg)
         count, labels, stats, _ = cv2.connectedComponentsWithStats(raw, connectivity=8)
         eligible = np.zeros(count, np.uint8)
-        scale = self.data["um_per_pixel"] * ratio
+        scale = self.data["um_per_pixel"] * ratio / view.scale
         # Keep about the same minimum footprint as 40 samples at a 5 px stride.
-        minimum = max(2, math.ceil(1000 / ratio**2))
+        minimum = max(2, math.ceil(1000 * view.percent**2 / (100 * ratio)**2))
         eligible[1:] = ((stats[1:, 4] >= minimum)
                         & (stats[1:, 2] * scale >= self.data["min_width_um"])
                         & (stats[1:, 3] * scale >= self.data["min_height_um"]))
         return eligible[labels], bg, int(raw.sum()), int(eligible.sum())
 
-    def test(self, image, ratio, radius):
+    def test(self, image, ratio, radius, view=ViewSettings()):
         started = time.perf_counter()
         bgr = read_image(image)[0] if isinstance(image, (str, Path)) else image
-        mask, bg, raw, count = self.regions(bgr, ratio)
+        mask, bg, raw, count = self.regions(bgr, ratio, view)
         display = bgr.copy()
         markers = np.zeros(bgr.shape[:2], np.uint8)
         markers[ratio//2::ratio, ratio//2::ratio] = mask

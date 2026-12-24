@@ -7,10 +7,10 @@ import cv2
 import numpy as np
 
 from .detector import test_grid_batched
-from .local_detector import LocalDetector, read_image
+from .local_detector import LocalDetector, ViewSettings, read_image, reference_rgb
 
 
-def detect_pair(image, models, ratio, batch_size, radius):
+def detect_pair(image, models, ratio, batch_size, radius, view=ViewSettings()):
     started = perf_counter()
     frame = read_image(image)[0] if isinstance(image, (str, Path)) else image
     h, w = frame.shape[:2]
@@ -19,7 +19,7 @@ def detect_pair(image, models, ratio, batch_size, radius):
 
     def mask_for(model):
         if isinstance(model, LocalDetector):
-            return model.regions(frame, ratio)[0]
+            return model.regions(frame, ratio, view)[0]
         mask, _, _stats = test_grid_batched(frame, model, ratio=ratio,
                                             batch_size=batch_size, radius=0)
         # Legacy sampling spreads floor(size / stride) cells across the frame.
@@ -49,4 +49,6 @@ def detect_pair(image, models, ratio, batch_size, radius):
     stats = dict(h=h, w=w, rows=union.shape[0], cols=union.shape[1],
                  filtered=int(union.sum()), per_model=counts, matches=matches,
                  overlap=int((a & b).sum()), elapsed=perf_counter()-started)
+    if isinstance(image, (str, Path)):
+        stats["bg"] = reference_rgb(frame)
     return union, display, stats

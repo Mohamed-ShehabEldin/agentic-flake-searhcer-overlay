@@ -1,19 +1,72 @@
 from PyQt5.QtWidgets import QWidget, QFileDialog, QDialog, QLabel, QScrollArea, QVBoxLayout
 from PyQt5.QtCore import QThread, pyqtSignal, QEvent, Qt
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import QGraphicsScene
+from PyQt5.QtWidgets import QGraphicsScene, QComboBox, QDialogButtonBox, QSpinBox, QPushButton
+from copy import copy
+from pathlib import Path
 from PyQt5 import uic
 import cv2
 import os
 import shutil
 
 from .pipeline import AutoScanPipeline
-from .local_detector import read_image
+from .local_detector import LocalDetector, ViewSettings, read_image
 from .library import (EXAMPLES, EXAMPLE_KEYS, display_name, model_folders, picker_entries,
                       objective_from_name, loaded_description)
 from .image_frame_manager import ImageFrameManager
 from .paths import ui_path
 from .ui_feedback import report, set_status
+
+
+class ViewDialog(QDialog):
+    def __init__(self, parent, view, photo_bg, uses_border):
+        super().__init__(parent)
+        self.setWindowTitle("Microscope view setup")
+        layout = QVBoxLayout(self)
+
+        def note(text):
+            label = QLabel(text)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+
+        note("Enter the image viewer’s zoom. Use 100% when one camera pixel "
+             "fills one screen pixel. The objective (such as 5×) is separate.")
+        self.zoom = QSpinBox()
+        self.zoom.setRange(5, 800)
+        self.zoom.setSuffix("%")
+        self.zoom.setAccessibleName("Display zoom")
+        self.zoom.setValue(view.percent)
+        layout.addWidget(self.zoom)
+        self.reference = None
+        if uses_border:
+            note("Background for border contrast and contours")
+            self.reference = QComboBox()
+            self.reference.setAccessibleName("Background reference")
+            self.reference.addItem("Estimate from each view", None)
+            if view.background:
+                self.reference.addItem(f"Keep current RGB {view.background}", view.background)
+                self.reference.setCurrentIndex(1)
+            if photo_bg and photo_bg != view.background:
+                self.reference.addItem(f"Last test photo RGB {photo_bg}", photo_bg)
+            layout.addWidget(self.reference)
+            note("For a tight crop, first use Test photo on the whole image. "
+                 "Only reuse its background under the same lighting and exposure.")
+        note("Applies to .flake.json models in view checks and new scans with these models. "
+             "Photos and .h5 networks stay unchanged. Check a known flake and a blank field.")
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.Reset)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        buttons.button(QDialogButtonBox.Reset).clicked.connect(self.reset_view)
+        layout.addWidget(buttons)
+        self.resize(380, self.sizeHint().height())
+
+    def reset_view(self):
+        self.zoom.setValue(100)
+        if self.reference is not None:
+            self.reference.setCurrentIndex(0)
+
+    def settings(self):
+        return ViewSettings(self.zoom.value(), self.reference.currentData() if self.reference else None)
 
 
 class InferenceWorker(QThread):
@@ -22,7 +75,7 @@ class InferenceWorker(QThread):
 
     def __init__(self, pipeline, image, ratio, batch_size, radius):
         super().__init__()
-        self.pipeline   = pipeline
+        self.pipeline   = copy(pipeline)
         self.image      = image   # file path or BGR numpy array
         self.ratio      = ratio
         self.batch_size = batch_size
@@ -32,6 +85,7 @@ class InferenceWorker(QThread):
         try:
             cls_mat, img_disp, stats = self.pipeline.test(
                 self.image,
+                live=not isinstance(self.image, (str, Path)),
                 ratio=self.ratio,
                 batch_size=self.batch_size,
                 radius=self.radius,
@@ -104,6 +158,7 @@ class A_Eye_Tab(QWidget):
 
         self.image_frame_manager = image_frame_manager
         self.pipeline = AutoScanPipeline()
+        self.photo_bg = None
         self.worker = None
         self._last_pixmap = None
 
@@ -116,6 +171,9 @@ class A_Eye_Tab(QWidget):
         self.chose_model_btn.clicked.connect(self.load_model)
         self.check_an_img_btn.clicked.connect(self.check_image)
         self.check_current_win_btn.clicked.connect(self.check_current_window)
+        self.view_btn = QPushButton("View setup…")
+        self.view_btn.clicked.connect(self.setup_view)
+        self.inspection_layout.addWidget(self.view_btn, 2, 0, 1, 2)
         self.check_fldr_btn.clicked.connect(self.check_folder)
         self.examples_btn.clicked.connect(lambda: self.load_model(folder=EXAMPLES))
         for combo in (self.models, self.second_models):
@@ -193,6 +251,33 @@ class A_Eye_Tab(QWidget):
         self.fixed_model_note.setVisible(bool(active))
         self.fixed_model_note.setToolTip("\n".join(str(p) for p in (active, second) if p))
         self.inspection_group.setEnabled(self.pipeline._model is not None)
+        self.view_btn.setVisible(bool(self.view_modes()))
+        self.update_view_button()
+
+    def update_view_button(self):
+        view = self.pipeline.view
+        suffix = " · fixed RGB" if view.background else ""
+        self.view_btn.setText(f"View setup · {view.percent}%{suffix}…")
+        self.view_btn.setToolTip("Display zoom for live checks and new scans. " +
+                                (f"Fixed background RGB {view.background}" if view.background else
+                                 "The detector estimates its own background."))
+
+    def view_modes(self):
+        return {model.data["mode"] for model in (self.pipeline._model, self.pipeline.second_model)
+                if isinstance(model, LocalDetector)}
+
+    def setup_view(self):
+        uses_border = bool(self.view_modes() & {"contrast", "contour"})
+        dialog = ViewDialog(self, self.pipeline.view, self.photo_bg, uses_border)
+        try:
+            if dialog.exec_() == QDialog.Accepted and dialog.settings() != self.pipeline.view:
+                self.pipeline.view = dialog.settings()
+                self._last_pixmap = None
+                self.graphicsView.setScene(None)
+                self.update_view_button()
+                self._set_status("Check the microscope view again. Running scans keep their settings.")
+        finally:
+            dialog.deleteLater()
 
     def choose_entry(self, index):
         path = self.models.itemData(index)
@@ -220,6 +305,7 @@ class A_Eye_Tab(QWidget):
             self.second_models,
             self.check_an_img_btn,
             self.check_current_win_btn,
+            self.view_btn,
             self.check_fldr_btn,
         ):
             button.setEnabled(not busy)
@@ -278,8 +364,14 @@ class A_Eye_Tab(QWidget):
             else:
                 self.pipeline.load_model_from_path(path, second=second)
             if not second:
+                self.pipeline.view = ViewSettings()
+                self.photo_bg = None
                 self.chose_model_lineEdit.setText(str(path))
                 self.chose_model_lineEdit.setToolTip(str(path))
+            elif not self.view_modes():
+                self.pipeline.view = ViewSettings()
+            elif not self.view_modes() & {"contrast", "contour"}:
+                self.pipeline.view = ViewSettings(self.pipeline.view.percent)
             self._last_pixmap = None
             self.graphicsView.setScene(None)
             if self.pipeline.second_path:
@@ -358,6 +450,10 @@ class A_Eye_Tab(QWidget):
             report(f"[A-Eye] Screenshot failed: {e}")
 
     def _show_result(self, _cls_mat, img_disp, stats):
+        photo = isinstance(getattr(self.worker, "image", None), (str, Path))
+        if photo and "bg" in stats and self.view_modes() & {"contrast", "contour"}:
+            self.photo_bg = tuple(stats["bg"])
+        hint = (" Check View setup and lighting." if not photo and self.view_modes() else "")
         h, w = img_disp.shape[:2]
         rgb = cv2.cvtColor(img_disp, cv2.COLOR_BGR2RGB)
         qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888)
@@ -376,7 +472,7 @@ class A_Eye_Tab(QWidget):
             message = (f"A · {a-shared} green   B · {b-shared} magenta\n"
                        f"Both · {shared} yellow   Total · {stats['filtered']} points")
             self._set_busy(False)
-            self._set_status(message if a or b else "Neither model found a match.", "connected")
+            self._set_status(message if a or b else "Neither model found a match." + hint, "connected")
             return
 
         regions = f"{stats['regions']} regions  |  " if 'regions' in stats else ""
@@ -396,6 +492,8 @@ class A_Eye_Tab(QWidget):
                 info_text = f"{stats['regions']} candidate regions in green. White marks the largest."
             else:
                 info_text = "Matching points are marked in green."
+        if not stats["filtered"]:
+            info_text += hint
         self._set_busy(False)
         self._set_status(info_text, "connected")
         report(f"[A-Eye] {info_text}")

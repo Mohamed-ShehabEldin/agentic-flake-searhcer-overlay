@@ -206,6 +206,7 @@ class ScanWorker(QThread):
                         try:
                             mask, display, stats = self.pipeline.test(
                                 bgr,
+                                live=True,
                                 ratio=self.ratio,
                                 batch_size=self.batch_size,
                                 radius=self.radius,
@@ -480,16 +481,18 @@ class AutoScan(QWidget):
     def show_detector(self):
         pipeline = self.worker.pipeline if self.worker else self.a_eye_tab.pipeline
         path = pipeline.active_path
+        view = getattr(pipeline, "view", None)
+        suffix = f"\nView · {view.label}" if view and (view.percent != 100 or view.background) else ""
         if pipeline.second_path:
-            self.smart_detector.setText(f"Save all frames · {display_name(path)} + {display_name(pipeline.second_path)}")
+            self.smart_detector.setText(f"Save all frames · {display_name(path)} + {display_name(pipeline.second_path)}" + suffix)
             self.detector_label.setText(
                 f"A · {display_name(path)}\nB · {display_name(pipeline.second_path)}\n"
-                "Either model counts as a match.")
+                "Either model counts as a match." + suffix)
             self.detector_label.setToolTip(f"{path}\n{pipeline.second_path}")
             return
-        self.smart_detector.setText("Save all frames · " + (display_name(path) if path else "No flake detector loaded"))
+        self.smart_detector.setText("Save all frames · " + (display_name(path) if path else "No flake detector loaded") + suffix)
         self.detector_label.setText(
-            f"Model · {display_name(path)}" if path else
+            f"Model · {display_name(path)}" + suffix if path else
             "No model selected. All frames will be saved. Select a model in Find to filter.")
         self.detector_label.setToolTip(str(path or ""))
 

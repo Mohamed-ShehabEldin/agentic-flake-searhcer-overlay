@@ -14,6 +14,8 @@ from .ui_feedback import report
 
 class AutoScanPipeline:
     def __init__(self, save_dir: str | None = None):
+        from .local_detector import ViewSettings
+        self.view = ViewSettings()
         self._model = None
         self.active_path = None
         self.clear_second()
@@ -178,21 +180,23 @@ class AutoScanPipeline:
             self._model, self.active_path = model, model_path
         report(f"[AutoScan] Model loaded ← {model_path}")
 
-    def test(self, image_path, ratio=14, batch_size=4096, radius=5, thickness=-1):
+    def test(self, image_path, ratio=14, batch_size=4096, radius=5, thickness=-1, *, live=False):
         """Run the loaded detector on a path or a BGR NumPy image."""
         if self._model is None:
             raise RuntimeError("Load a model first with load_model() or load_model_from_path().")
 
         from .detector import test_grid_batched
-        from .local_detector import LocalDetector
+        from .local_detector import LocalDetector, ViewSettings
 
+        # Folder tests also pass decoded arrays. Only capture callers opt in.
+        view = self.view if live and not isinstance(image_path, (str, Path)) else ViewSettings()
         if self.second_model is not None:
             from .dual_detector import detect_pair
 
-            return detect_pair(image_path, (self._model, self.second_model), ratio, batch_size, radius)
+            return detect_pair(image_path, (self._model, self.second_model), ratio, batch_size, radius, view)
 
         if isinstance(self._model, LocalDetector):
-            return self._model.test(image_path, ratio, radius)
+            return self._model.test(image_path, ratio, radius, view)
 
         # Decode via pathlib for non-ASCII Windows paths. The historical
         # detector accepts an array, so its grid and weights stay unchanged.

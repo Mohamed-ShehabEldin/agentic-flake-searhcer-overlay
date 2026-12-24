@@ -1536,7 +1536,7 @@ class AgentTab(ProviderControls, QWidget):
     def detector_key(self):
         find = self.host.A_Eye_Tab
         return (id(find.pipeline._model), id(find.pipeline.second_model), find._get_params(),
-                self.chat_generation)
+                find.pipeline.view, self.chat_generation)
 
     def view_key(self):
         return (state_key(self.host), self.travel.view_key(), self.detector_key())

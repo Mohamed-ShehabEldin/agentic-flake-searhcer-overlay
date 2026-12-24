@@ -135,3 +135,26 @@ positive-only review, use `--neural --proxy-background` and optionally
 weights are accepted, verified by SHA-256. The script constructs the inference
 layers locally. It never downloads code or imports an external model definition.
 See [evaluation limits](EVALUATION.md) for the historical neural class handling.
+
+## Screen captures
+
+**Test photo** decodes the source image. **Check microscope view** sees the
+displayed pixels inside the overlay. **View setup** uses the displayed width
+of the entire image divided by its original width. A 5,440-pixel photo shown
+1,360 pixels wide is at 25%, even when the overlay covers only part of it.
+For a live preview with a different stream resolution, check the effective
+scale against a saved full field at the same objective. Use 100% for models
+trained from screenshots at the current display size.
+
+A 1,000 px² area threshold becomes 62.5 screen px² at 25%. Calibrated length
+filters also use the new scale. The grid still samples screen pixels. Zoom
+cannot recover lost detail, undo viewer colour changes, or restore the context
+outside a crop. Edge clipping, resampling, shape filters and CNN scores can
+all change the result. Raw colour hits need to form eligible regions before
+they reach the CNN.
+
+For border-based models a tight crop can shift the estimated substrate RGB.
+**Last test photo RGB** pins the median border colour from the whole tested
+photo until reset or primary model selection. Later tests do not silently
+replace a pinned reference. RGB and local/radial models use only the scale
+adjustment. Scans that use a different temporary preset keep its own defaults.

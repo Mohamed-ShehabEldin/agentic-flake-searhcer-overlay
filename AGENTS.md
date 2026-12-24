@@ -279,3 +279,11 @@ Enforce read-only turns for observations and training in the tool dispatcher.
 Handle delayed results identically across the two runtime protocols. Keep Stop local.
 Use the simulated controller for routine testing. Desktop navigation requires a
 disconnected stage, fresh reviewed target and one local approval per event.
+
+## Display scale
+
+Keep ViewSettings immutable and session-local. Only screen capture workers
+(including Agent rechecks) and scan workers opt into live adjustments. Folder
+checks pass decoded arrays too. Keep file checks and chip navigation independent.
+Test zoom, reference colour, fixed physical dimensions and dual-model overlap
+with tests/test_view_settings.py. A crop alone does not indicate zoom.
