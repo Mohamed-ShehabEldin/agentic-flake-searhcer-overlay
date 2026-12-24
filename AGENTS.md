@@ -287,3 +287,6 @@ Keep ViewSettings immutable and session-local. Only screen capture workers
 checks pass decoded arrays too. Keep file checks and chip navigation independent.
 Test zoom, reference colour, fixed physical dimensions and dual-model overlap
 with tests/test_view_settings.py. A crop alone does not indicate zoom.
+An explicit minimum area uses captured px². Local contrast is opt-in for
+matched bundled 5× contours and cascades only. Keep local and border colour
+prototypes separate. Preserve CNN verification and the full-frame file path.

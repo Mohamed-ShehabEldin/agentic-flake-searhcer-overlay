@@ -11,9 +11,10 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**New in v0.5.7** · If a saved photo works but the live view misses flakes,
-open **Find → View setup**. Match the zoom shown in the image viewer. For a
-tight crop, you can reuse the whole photo’s background. [See the steps](#match-the-microscope-view-to-a-photo).
+**New in v0.5.8** · **Find → View setup** lets you choose a minimum flake
+area in screen pixels without entering zoom. Bundled 5× contour and CNN
+models can also use nearby substrate directly from the current view.
+[See the steps](#match-the-microscope-view-to-a-photo).
 
 **Find** opens one list of [70 example models](models/examples/README.md).
 Choose from the dropdown or use **Open file** above it. Opening your own
@@ -66,14 +67,14 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.7** for live view setup. To go back,
+   the internet to see new releases. Choose **v0.5.8** for live view setup. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
    Next time, use **Start Agentic Flake Searcher.cmd**.
 
 Older copies of **Check Agentic Windows.cmd** look for the old model folders.
-Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.7\deploy`
+Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.8\deploy`
 or extract the latest small launcher ZIP. The existing Start and Choose
 shortcuts still work.
 
@@ -277,18 +278,24 @@ cannot confirm layer count or gate suitability.
 
 ## Match the microscope view to a photo
 
-1. With your detector selected, use **Test photo** on a known full frame.
-2. Place the overlay inside the viewer image, clear of toolbars and black margins.
-   Open **View setup** below **Check microscope view**. For a viewer at 25%,
-   enter **25%**. At actual pixel size use **100%**. The microscope objective
-   (5× or 100×) stays the same. Resizing the overlay alone just changes the crop.
-3. For **Border contrast**, **Calibrated contours** and **Contours + CNN**,
-   start with **Estimate from each view**. If a tight crop gives a different
-   background, choose **Last test photo RGB** when the lighting and exposure
-   match. A fixed reference can create false matches if the illumination changes.
-4. Press **OK**, then **Check microscope view**. Compare the same flake and
-   a blank field. Double-click the preview to inspect the markings. Recheck
-   after changing zoom. **View setup → Reset → OK** restores defaults.
+1. In **Find**, choose a .flake.json detector. Place the overlay inside
+   the image, clear of toolbars and black margins. Open **View setup**.
+2. Choose **Set area in screen pixels**. Try **200 px²** on a known flake,
+   then test a blank field. Lower the minimum to keep smaller candidates
+   or raise it to reject more noise. **No minimum area** retains the other
+   filters and may slow down the CNN. Zoom is optional.
+3. For the bundled **5× Colour contours** or **5× Contours CNN** models,
+   try **Local contrast · nearby substrate**. It uses the matching 5×
+   Colour local model to find candidates in the current window. No separate
+   photo is needed. Both contour slots must support it when used together.
+4. Choose **OK → Check microscope view**. Double-click the result to inspect it.
+   **View setup → Reset → OK** restores the original detector settings.
+
+**Estimate from view edges** uses the outer 15% of the current crop. A
+smaller crop can have brighter edges than a full frame. To use a fixed
+reference instead, run **Test photo** and choose **Last test photo RGB**
+under the same lighting and exposure. Viewer zoom remains available for
+scaling the model default and calibrated dimensions.
 
 These settings apply to the current .flake.json detectors for microscope checks
 and new scans using the loaded models. A new primary selection or restart clears
@@ -304,8 +311,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.7/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.7/models/examples/` | All 70 bundled detectors |
+| `app/v0.5.8/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.8/models/examples/` | All 70 bundled detectors |
 | `flakes/` | 112 shared example photos grouped by material, target and magnification |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
@@ -315,8 +322,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.7` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.7/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.8` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.8/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

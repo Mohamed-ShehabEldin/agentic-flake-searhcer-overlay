@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import QWidget, QFileDialog, QDialog, QLabel, QScrollArea, QVBoxLayout
 from PyQt5.QtCore import QThread, pyqtSignal, QEvent, Qt
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import QGraphicsScene, QComboBox, QDialogButtonBox, QSpinBox, QPushButton
+from PyQt5.QtWidgets import QGraphicsScene, QComboBox, QDialogButtonBox, QSpinBox, QPushButton, QCheckBox
 from copy import copy
 from pathlib import Path
 from PyQt5 import uic
@@ -29,30 +29,60 @@ class ViewDialog(QDialog):
             label.setWordWrap(True)
             layout.addWidget(label)
 
-        note("Enter the image viewer’s zoom. Use 100% when one camera pixel "
-             "fills one screen pixel. The objective (such as 5×) is separate.")
+        models = parent.view_models()
+        self.calibrated = any(m.data["min_width_um"] or m.data["min_height_um"] for m in models)
+        limits = [m.data.get("min_area_px", 1000) for m in models]
+        note("Minimum flake area in this view")
+        self.area_mode = QComboBox()
+        self.area_mode.setAccessibleName("Minimum flake area")
+        self.area_mode.addItem("Model default" + (f" ({limits[0]:,} px²)" if len(set(limits)) == 1 else " per model"))
+        self.area_mode.addItem("Set area in screen pixels")
+        self.area_mode.addItem("No minimum area")
+        self.area_mode.setCurrentIndex(0 if view.min_area_px is None else 1 if view.min_area_px else 2)
+        layout.addWidget(self.area_mode)
+        self.area = QSpinBox()
+        self.area.setRange(1, 1_000_000_000)
+        self.area.setSuffix(" px²")
+        self.area.setAccessibleName("Minimum area in square screen pixels")
+        self.area.setValue(view.min_area_px or 200)
+        layout.addWidget(self.area)
+        note("Lower values keep smaller candidates and can add noise. "
+             "Shape, width, height and CNN checks still apply.")
+        self.scale_option = QCheckBox("Use viewer zoom for calibrated sizes" if self.calibrated
+                                     else "Scale the model minimum by viewer zoom")
+        self.scale_option.setChecked(view.percent != 100)
+        layout.addWidget(self.scale_option)
         self.zoom = QSpinBox()
         self.zoom.setRange(5, 800)
         self.zoom.setSuffix("%")
         self.zoom.setAccessibleName("Display zoom")
         self.zoom.setValue(view.percent)
         layout.addWidget(self.zoom)
+        self.scale_option.toggled.connect(self.toggle_zoom)
+        self.area_mode.currentIndexChanged.connect(self.show_area)
+        self.show_area()
         self.reference = None
         if uses_border:
-            note("Background for border contrast and contours")
+            note("Background")
             self.reference = QComboBox()
             self.reference.setAccessibleName("Background reference")
-            self.reference.addItem("Estimate from each view", None)
+            self.reference.addItem("Estimate from view edges", None)
             if view.background:
                 self.reference.addItem(f"Keep current RGB {view.background}", view.background)
                 self.reference.setCurrentIndex(1)
             if photo_bg and photo_bg != view.background:
                 self.reference.addItem(f"Last test photo RGB {photo_bg}", photo_bg)
+            if parent.supports_local():
+                self.reference.addItem("Local contrast · nearby substrate", "local")
+                if view.local:
+                    self.reference.setCurrentIndex(self.reference.count()-1)
             layout.addWidget(self.reference)
-            note("For a tight crop, first use Test photo on the whole image. "
-                 "Only reuse its background under the same lighting and exposure.")
-        note("Applies to .flake.json models in view checks and new scans with these models. "
-             "Photos and .h5 networks stay unchanged. Check a known flake and a blank field.")
+            if parent.supports_local():
+                note("Local contrast uses the matching 5× Colour local model on this view "
+                     "before the usual contour and optional CNN checks.")
+            note("For fixed RGB, test a full photo under the same lighting first.")
+        note("Only live .flake.json checks and new scans use these settings. "
+             "Check a known flake and a blank field.")
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.Reset)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -60,13 +90,31 @@ class ViewDialog(QDialog):
         layout.addWidget(buttons)
         self.resize(380, self.sizeHint().height())
 
+    def toggle_zoom(self, enabled):
+        self.zoom.setVisible(enabled)
+        if not enabled:
+            self.zoom.setValue(100)
+
+    def show_area(self):
+        self.area.setVisible(self.area_mode.currentIndex() == 1)
+        allow_scale = self.calibrated or self.area_mode.currentIndex() == 0
+        self.scale_option.setVisible(allow_scale)
+        if not allow_scale:
+            self.scale_option.setChecked(False)
+        self.zoom.setVisible(allow_scale and self.scale_option.isChecked())
+
     def reset_view(self):
+        self.area_mode.setCurrentIndex(0)
+        self.area.setValue(200)
+        self.scale_option.setChecked(False)
         self.zoom.setValue(100)
         if self.reference is not None:
             self.reference.setCurrentIndex(0)
 
     def settings(self):
-        return ViewSettings(self.zoom.value(), self.reference.currentData() if self.reference else None)
+        ref = self.reference.currentData() if self.reference else None
+        area = (None, self.area.value(), 0)[self.area_mode.currentIndex()]
+        return ViewSettings(self.zoom.value(), None if ref == "local" else ref, area, ref == "local")
 
 
 class InferenceWorker(QThread):
@@ -256,15 +304,19 @@ class A_Eye_Tab(QWidget):
 
     def update_view_button(self):
         view = self.pipeline.view
-        suffix = " · fixed RGB" if view.background else ""
-        self.view_btn.setText(f"View setup · {view.percent}%{suffix}…")
-        self.view_btn.setToolTip("Display zoom for live checks and new scans. " +
-                                (f"Fixed background RGB {view.background}" if view.background else
-                                 "The detector estimates its own background."))
+        self.view_btn.setText("View setup…" if view == ViewSettings() else f"View · {view.label}…")
+        self.view_btn.setToolTip("Minimum area and background for live checks and new scans. " +
+                                 (f"Fixed RGB {view.background}" if view.background else view.label))
+
+    def view_models(self):
+        return [m for m in (self.pipeline._model, self.pipeline.second_model) if isinstance(m, LocalDetector)]
+
+    def supports_local(self):
+        border = [m for m in self.view_models() if m.data["mode"] in ("contrast", "contour")]
+        return bool(border) and all(m.local_proposals is not None for m in border)
 
     def view_modes(self):
-        return {model.data["mode"] for model in (self.pipeline._model, self.pipeline.second_model)
-                if isinstance(model, LocalDetector)}
+        return {model.data["mode"] for model in self.view_models()}
 
     def setup_view(self):
         uses_border = bool(self.view_modes() & {"contrast", "contour"})
@@ -370,8 +422,10 @@ class A_Eye_Tab(QWidget):
                 self.chose_model_lineEdit.setToolTip(str(path))
             elif not self.view_modes():
                 self.pipeline.view = ViewSettings()
-            elif not self.view_modes() & {"contrast", "contour"}:
-                self.pipeline.view = ViewSettings(self.pipeline.view.percent)
+            elif not self.view_modes() & {"contrast", "contour"} or (
+                    self.pipeline.view.local and not self.supports_local()):
+                view = self.pipeline.view
+                self.pipeline.view = ViewSettings(view.percent, min_area_px=view.min_area_px)
             self._last_pixmap = None
             self.graphicsView.setScene(None)
             if self.pipeline.second_path:
@@ -475,21 +529,22 @@ class A_Eye_Tab(QWidget):
             self._set_status(message if a or b else "Neither model found a match." + hint, "connected")
             return
 
-        regions = f"{stats['regions']} regions  |  " if 'regions' in stats else ""
+        unit = "region" if stats.get("regions") == 1 else "regions"
+        regions = f"{stats['regions']} {unit}  |  " if 'regions' in stats else ""
         if stats.get("largest_bbox"):
             _, _, width, height = stats["largest_bbox"]
             regions += f"Largest (white box) ~{width} × {height} px  |  "
         info_text = (
             f"{regions}points: {stats['filtered']}  (raw: {stats['raw']})  |  "
             f"{stats['h']}x{stats['w']}px  |  "
-            f"bg: {stats['bg']}  |  "
+            f"bg: {'local' if not photo and self.pipeline.view.local else stats['bg']}  |  "
             f"{stats['elapsed']:.1f}s"
         )
         if not self.expert:
             if not stats['filtered']:
                 info_text = "No matching regions found."
             elif 'regions' in stats:
-                info_text = f"{stats['regions']} candidate regions in green. White marks the largest."
+                info_text = f"{stats['regions']} candidate {unit} in green. White marks the largest."
             else:
                 info_text = "Matching points are marked in green."
         if not stats["filtered"]:

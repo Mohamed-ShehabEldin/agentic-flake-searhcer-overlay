@@ -192,7 +192,8 @@ class QuickScan:
         if not self.material and not self.kind and not self.objective and active._model is not None:
             labels = [display_name(path) for path in (active.active_path, active.second_path) if path]
             name = " + ".join(labels) or "Loaded detector"
-            if active.view.percent != 100 or active.view.background:
+            from .local_detector import ViewSettings
+            if active.view != ViewSettings():
                 name += f" · View {active.view.label}"
             return copy(active), name
         material, kind = self.material, self.kind

@@ -13,6 +13,7 @@ from .scan_history import ScanLog
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
+from .local_detector import ViewSettings
 from .ui_feedback import report, set_status
 
 CONTINUOUS_STEPS = 100
@@ -482,7 +483,7 @@ class AutoScan(QWidget):
         pipeline = self.worker.pipeline if self.worker else self.a_eye_tab.pipeline
         path = pipeline.active_path
         view = getattr(pipeline, "view", None)
-        suffix = f"\nView · {view.label}" if view and (view.percent != 100 or view.background) else ""
+        suffix = f"\nView · {view.label}" if view and view != ViewSettings() else ""
         if pipeline.second_path:
             self.smart_detector.setText(f"Save all frames · {display_name(path)} + {display_name(pipeline.second_path)}" + suffix)
             self.detector_label.setText(

@@ -12,13 +12,20 @@ import numpy as np
 
 @dataclass(frozen=True)
 class ViewSettings:
-    """Displayed pixels per 100 original pixels, plus optional full-field RGB."""
+    """Session-only overrides for captured frames. Area is in screen pixels."""
     percent: int = 100
     background: tuple[int, int, int] | None = None
+    min_area_px: int | None = None
+    local: bool = False
 
     def __post_init__(self):
         if type(self.percent) is not int or not 5 <= self.percent <= 800:
             raise ValueError("Display zoom must be between 5% and 800%.")
+        if self.min_area_px is not None and (
+                type(self.min_area_px) is not int or not 0 <= self.min_area_px <= 1_000_000_000):
+            raise ValueError("Invalid minimum screen area.")
+        if type(self.local) is not bool or (self.local and self.background is not None):
+            raise ValueError("Choose either local contrast or a fixed reference.")
         if self.background is not None and (
                 not isinstance(self.background, tuple) or len(self.background) != 3 or
                 any(type(v) is not int or not 0 <= v <= 255 for v in self.background)):
@@ -30,7 +37,16 @@ class ViewSettings:
 
     @property
     def label(self):
-        return f"{self.percent}%" + (" · photo background" if self.background else "")
+        area = "Model area" if self.min_area_px is None else (
+            f"{self.min_area_px:,} px²" if self.min_area_px else "Area off")
+        if self.percent != 100:
+            area += f" · {self.percent}%"
+        return area + (" · fixed RGB" if self.background else " · local" if self.local else "")
+
+    def minimum(self, model_area):
+        if self.min_area_px is not None:
+            return self.min_area_px
+        return model_area * self.percent**2 / 10000
 
 
 def read_image(path):
@@ -99,6 +115,7 @@ class LocalDetector:
                 if type(value) not in (int, float) or not low <= value <= high:
                     raise ValueError("Invalid contour shape filter")
         self.data = data
+        self.local_proposals = None
         self.verifier = None
         if data["format"] == "flake-cascade-v1":
             from .candidate_cnn import load_verifier
@@ -110,7 +127,22 @@ class LocalDetector:
             raw = handle.read(2_000_001)
         if len(raw) > 2_000_000:
             raise ValueError("Local model is too large")
-        return cls(json.loads(raw))
+        detector = cls(json.loads(raw))
+        # Only pair a bundled contour model with the matching local calibration.
+        # A custom file with a similar name may have entirely different labels.
+        if detector.data["mode"] == "contour":
+            from .library import EXAMPLE_KEYS, starter_path
+            key = EXAMPLE_KEYS.get(Path(path).resolve())
+            if key and key.endswith("-5x") and detector.data["target"] == key:
+                try:
+                    with starter_path(key).open("rb") as source:
+                        local = cls(json.loads(source.read(2_000_001)))
+                    if local.data["mode"] == "local" and local.data["target"] == key:
+                        detector.local_proposals = local
+                except (OSError, ValueError, TypeError, KeyError):
+                    # An unavailable optional calibration must not disable the original.
+                    pass
+        return detector
 
     def classify(self, rgb, bg):
         features = rgb.astype(np.int16, copy=False)
@@ -127,14 +159,20 @@ class LocalDetector:
     def contour_mask(self, bgr, bg, view=ViewSettings()):
         # Segment before sampling so coarse grids do not change the shape tests.
         data = self.data
-        raw = self.classify(cv2.medianBlur(bgr, 3)[:, :, ::-1], bg)
+        if view.local:
+            if self.local_proposals is None:
+                raise ValueError("Local contrast needs a matching local calibration.")
+            from .starter_features import contrast_grid
+            raw = self.local_proposals.classify(contrast_grid(bgr, 1, "local"), None)
+        else:
+            raw = self.classify(cv2.medianBlur(bgr, 3)[:, :, ::-1], bg)
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         clean = cv2.morphologyEx(raw, cv2.MORPH_OPEN, kernel)
         clean = cv2.morphologyEx(clean, cv2.MORPH_CLOSE, kernel, iterations=2)
         mask = np.zeros_like(raw)
         contours, _ = cv2.findContours(clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         scale = data["um_per_pixel"] / view.scale
-        minimum = data["min_area_px"] * view.scale**2
+        minimum = view.minimum(data["min_area_px"])
         for contour in contours:
             if cv2.contourArea(contour) < minimum:
                 continue
@@ -173,7 +211,8 @@ class LocalDetector:
         eligible = np.zeros(count, np.uint8)
         scale = self.data["um_per_pixel"] * ratio / view.scale
         # Keep about the same minimum footprint as 40 samples at a 5 px stride.
-        minimum = max(2, math.ceil(1000 * view.percent**2 / (100 * ratio)**2))
+        minimum = max(2 if view.min_area_px is None else 1,
+                      math.ceil(view.minimum(1000) / ratio**2))
         eligible[1:] = ((stats[1:, 4] >= minimum)
                         & (stats[1:, 2] * scale >= self.data["min_width_um"])
                         & (stats[1:, 3] * scale >= self.data["min_height_um"]))

@@ -85,6 +85,7 @@ class ViewTests(unittest.TestCase):
         self.assertFalse(tab.view_btn.isHidden())
         tab.photo_bg = (200, 120, 90)
         def choose(dialog):
+            dialog.scale_option.setChecked(True)
             dialog.zoom.setValue(25)
             dialog.reference.setCurrentIndex(1)
             return QDialog.Accepted
@@ -108,6 +109,56 @@ class ViewTests(unittest.TestCase):
                 ViewSettings(percent)
         with self.assertRaises(ValueError):
             ViewSettings(25, (900, 1, 2))
+        for value in (-1, 2.5, True, 1_000_000_001):
+            with self.assertRaises(ValueError):
+                ViewSettings(min_area_px=value)
+        with self.assertRaises(ValueError):
+            ViewSettings(background=(200, 120, 90), local=True)
+
+    def test_direct_area_and_no_minimum_preserve_other_checks(self):
+        p = self.pipeline
+        # The calibrated width check is still active, even with the area disabled.
+        for area in (200, 0):
+            p.view = ViewSettings(min_area_px=area)
+            self.assertFalse(p.test(self.small, ratio=1, live=True)[0].any())
+        for mode in ("contour", "contrast"):
+            p._model = LocalDetector(dict(p._model.data, mode=mode, min_width_um=0, min_height_um=0,
+                format="flake-contour-v1" if mode == "contour" else "flake-color-v1"))
+            for area, expected in ((None, False), (500, False), (200, True), (0, True)):
+                p.view = ViewSettings(min_area_px=area)
+                self.assertEqual(p.test(self.small, ratio=1, live=True)[0].any(), expected)
+                self.assertFalse(p.test(self.small, ratio=1)[0].any())
+                self.assertFalse(p.test(self.small[:20], ratio=1, live=True)[0].any())
+
+    def test_local_view_without_photo_and_second_slot_compatibility(self):
+        tab = A_Eye_Tab(None)
+        self.addCleanup(tab.close)
+        tab.select_model(EXAMPLES / "Graphene-monolayer-5x-Colour-contours.flake.json")
+        self.assertIsNone(tab.photo_bg)
+        self.assertTrue(tab.supports_local())
+        def configure(dialog):
+            dialog.scale_option.setChecked(True)
+            dialog.zoom.setValue(30)
+            dialog.area_mode.setCurrentIndex(1)
+            self.assertTrue(dialog.zoom.isHidden())
+            dialog.area.setValue(175)
+            dialog.reference.setCurrentIndex(dialog.reference.findData("local"))
+            return QDialog.Accepted
+        with patch.object(ViewDialog, "exec_", configure):
+            tab.view_btn.click()
+        self.assertEqual(tab.pipeline.view, ViewSettings(min_area_px=175, local=True))
+        tab.select_model(EXAMPLES / "Graphene-gate-5x-Colour-contours.flake.json", second=True)
+        self.assertTrue(tab.pipeline.view.local)
+        self.assertFalse(tab.pipeline.test(self.frame[:50], ratio=1, live=True)[0].any())
+        tab.select_model(EXAMPLES / "Graphene-gate-5x-Colour-contrast.flake.json", second=True)
+        self.assertFalse(tab.supports_local())
+        self.assertEqual(tab.pipeline.view, ViewSettings(min_area_px=175))
+        dialog = ViewDialog(tab, tab.pipeline.view, None, True)
+        self.assertEqual(dialog.reference.findData("local"), -1)
+        dialog.area_mode.setCurrentIndex(2)
+        self.assertEqual(dialog.settings().min_area_px, 0)
+        dialog.reset_view()
+        self.assertEqual(dialog.settings(), ViewSettings())
 
     def test_bundled_cnn_on_public_example_when_installed(self):
         import hashlib
@@ -139,3 +190,14 @@ class ViewTests(unittest.TestCase):
                 self.assertFalse(detector.regions(image, 1)[0][region].any())
                 mask = detector.regions(image, 1, ViewSettings(percent, reference))[0]
                 self.assertTrue(mask[region].any())
+        # Use only the current field. The same flake must reach the CNN without
+        # entering a zoom percentage, even when the surrounding field changes.
+        view = ViewSettings(min_area_px=200, local=True)
+        for scale in (.3, .35, .4, .5):
+            resized = cv2.resize(full, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            x0, y0 = round(cx*scale)-695, round(cy*scale)-390
+            field = resized[y0:y0+842, x0:x0+1466]
+            mask = detector.regions(field, 1, view)[0]
+            self.assertTrue(mask[380:400, 685:705].any(), scale)
+        blank = np.full_like(field, (100, 128, 208))
+        self.assertFalse(detector.regions(blank, 1, view)[0].any())
