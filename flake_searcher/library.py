@@ -66,17 +66,6 @@ def models_in(folder):
         return []
 
 
-def picker_entries(folder):
-    """Keep user filenames recognizable, including renamed copies of a detector."""
-    files = models_in(folder)
-    if folder == EXAMPLES:
-        return list(catalog(files))
-    # For app-generated versions show the original target and distinguish repeats.
-    generated = [p for p in files if re.search(r"-\d{8}-\d{6}-[a-f0-9]{8}\.", p.name)]
-    names = {p: name for name, p in catalog(generated)}
-    return [(names.get(p, p.name), p) for p in files]
-
-
 def library_root():
     return Path.home() / "Agentic Flake Searcher"
 
@@ -118,7 +107,8 @@ def loaded_description(model):
     if model.verifier is not None:
         return "Contours + CNN · .flake.json"
     method = {"rgb": "RGB", "contrast": "contrast", "contour": "contours",
-              "local": "local contrast", "radial-gr": "radial", "radial-bn": "radial"}
+              "local": "local contrast", "radial-gr": "centre-to-edge lighting correction",
+              "radial-bn": "centre-to-edge lighting correction"}
     return f"Colour · {method[model.data['mode']]} · .flake.json"
 
 

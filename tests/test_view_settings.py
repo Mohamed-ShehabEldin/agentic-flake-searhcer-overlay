@@ -185,16 +185,28 @@ class ViewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ViewSettings(background=(200, 120, 90), local=True)
 
-    def test_first_pass_and_automatic_training(self):
-        from flake_searcher.library import STARTER_KEYS
+    def test_model_filenames_and_automatic_training(self):
+        from flake_searcher.library import EXAMPLES, models_in
         from flake_searcher.training_tab import TrainingAiTab
         tab = A_Eye_Tab(None)
         self.addCleanup(tab.close)
         train = TrainingAiTab()
         self.addCleanup(train.close)
         self.assertEqual(train.colour_method.currentData(), "auto")
-        self.assertEqual({Path(tab.models.itemData(i)) for i in range(1, 9)}, set(STARTER_KEYS))
         self.assertIsNone(tab.pipeline.active_path)
+        files = models_in(EXAMPLES)
+        self.assertEqual([tab.models.itemText(i) for i in range(1, tab.models.count())],
+                         [p.name for p in files])
+        radial = EXAMPLES / "Graphene-monolayer-100x-Colour-radial.flake.json"
+        tab.models.activated.emit(tab.models.findText(radial.name))
+        self.assertEqual(tab.pipeline.active_path, radial)
+        self.assertIn("lighting correction", tab.fixed_model_note.text())
+        for combo in (tab.models, tab.second_models):
+            for i in range(combo.count()):
+                if combo.itemData(i):
+                    self.assertEqual(combo.itemText(i), Path(combo.itemData(i)).name)
+        self.assertGreater(tab.second_models.findText("hBN-thin-100x-Colour-radial.flake.json"), 0)
+        self.assertEqual(tab.second_models.findText("hBN-thin-5x-Colour-local.flake.json"), -1)
 
     def test_auto_trains_and_reloads_without_a_border_reference(self):
         from flake_searcher.training.review import make_review, fit, save_model

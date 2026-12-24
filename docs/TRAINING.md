@@ -10,9 +10,12 @@ account or API key. Training stays local. Agent chat has separate [sharing contr
 
 ## Find flakes with an existing model
 
-For a new chip, open **Find** and choose a **First pass** entry for the
-target and objective. These are the existing 5× local and 100× radial
-examples. **Check microscope view** works without a reference photo.
+For a new chip, open **Find** and choose a file matching the target and
+objective. Both lists show the actual filenames, including extensions.
+In the examples, `Colour-local` estimates the substrate near each point
+at 5×. `Colour-radial` estimates how the background changes from the centre
+to the edges at 100×. Both use saved colour samples.
+**Check microscope view** works without a reference photo.
 Keep toolbars and margins outside the frame. Use **Save all frames** on
 an unfamiliar setup so you can review misses. You can skip the Stage tab
 entirely when working with image files.
@@ -44,8 +47,8 @@ sender before using a third-party model.
 
 ## Search for either of two targets
 
-1. In **Find**, select **Graphene monolayer · 5× · Colour local**. This is model A.
-2. Choose **Add second model (optional) → Graphene gate · 5× · Colour local** for model B.
+1. In **Find**, select `Graphene-monolayer-5x-Colour-local.flake.json`. This is model A.
+2. Choose **Add second model (optional)** and select `Graphene-gate-5x-Colour-local.flake.json` for model B.
    The second list also lets you open a file. Use matching objectives. Known
    mismatches are blocked. Check the objective yourself for unlabelled files.
 3. Choose **Test photo**. Green indicates A alone, magenta B alone and

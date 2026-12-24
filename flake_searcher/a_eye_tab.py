@@ -11,7 +11,7 @@ import shutil
 
 from .pipeline import AutoScanPipeline
 from .local_detector import LocalDetector, ViewSettings, read_image
-from .library import (EXAMPLES, EXAMPLE_KEYS, STARTER_KEYS, display_name, model_folders, picker_entries,
+from .library import (EXAMPLES, EXAMPLE_KEYS, model_folders, models_in,
                       objective_from_name, loaded_description)
 from .image_frame_manager import ImageFrameManager
 from .paths import ui_path
@@ -262,28 +262,26 @@ class A_Eye_Tab(QWidget):
         self.second_models.setVisible(bool(active))
         other_folder = second.parent if second else folder
         # A and B each follow the last successful load in their own slot.
-        entries = picker_entries(folder)
-        other_entries = entries if other_folder == folder else picker_entries(other_folder)
+        entries = models_in(folder)
+        other_entries = entries if other_folder == folder else models_in(other_folder)
         for combo, selected, other, choices in (
             (self.models, active, second, entries),
             (self.second_models, second, active, other_entries),
         ):
             combo.clear()
             if combo is self.models:
-                combo.addItem("Choose a target and objective…" if folder == EXAMPLES else "Choose a model…")
+                combo.addItem("Choose a model…")
                 combo.model().item(0).setEnabled(False)
             else:
                 combo.addItem("Remove model B" if second else "Add second model (optional)")
-            objective = objective_from_name(display_name(other)) if other else None
-            for label, path in sorted(choices, key=lambda entry: entry[1] not in STARTER_KEYS):
+            other_model = self.pipeline.second_model if combo is self.models else self.pipeline._model
+            objective = self.pipeline._objective(other_model, other) if other else None
+            for path in choices:
                 if path == other:
                     continue
-                if path != selected and objective and objective_from_name(label) not in (None, objective):
+                if path != selected and objective and objective_from_name(path.name) not in (None, objective):
                     continue
-                if path in STARTER_KEYS:
-                    label = label.replace("Colour local", "Local").replace("Colour radial", "Radial")
-                    label = "First pass · " + label
-                combo.addItem(label, str(path))
+                combo.addItem(path.name, str(path))
                 combo.setItemData(combo.count()-1, str(path), Qt.ToolTipRole)
             if selected:
                 index = combo.findData(str(selected))
@@ -295,6 +293,11 @@ class A_Eye_Tab(QWidget):
         if other_folder != EXAMPLES:
             self.second_models.addItem("Choose B from examples…")
         self.second_models.addItem("Open second file (.flake.json or .h5)…")
+        # Let long filenames expand the popup without widening the overlay.
+        for combo in (self.models, self.second_models):
+            view = combo.view()
+            width = view.sizeHintForColumn(0) + view.verticalScrollBar().sizeHint().width() + 8
+            view.setMinimumWidth(min(width, combo.screen().availableGeometry().width() - 24))
         if active:
             locations = model_folders()
 
@@ -447,8 +450,7 @@ class A_Eye_Tab(QWidget):
             if self.pipeline.second_path:
                 message = "Find either target. Green = A, magenta = B, yellow = both."
             else:
-                message = ("Ready. Check the microscope view." if self.pipeline.active_path in STARTER_KEYS
-                           else "Model ready. Test a known photo first.")
+                message = "Model ready. Test a photo or check the microscope view."
             self._set_status(message, "connected")
         except Exception as e:
             self._set_status(f"Selection unchanged. Model load failed — {e}", "error")

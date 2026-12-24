@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, codex/flake-example-library, codex/simple-model-picker, codex/microscope-view-scale, codex/live-area-control, codex/local-view-defaults, codex/agent-microscope-tools, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, codex/flake-example-library, codex/simple-model-picker, codex/microscope-view-scale, codex/live-area-control, codex/local-view-defaults, codex/agent-microscope-tools, codex/model-filenames, main]
   pull_request:
   release:
     types: [published]

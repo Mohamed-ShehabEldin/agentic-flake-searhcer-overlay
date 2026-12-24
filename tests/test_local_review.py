@@ -168,7 +168,7 @@ class LocalReviewTests(unittest.TestCase):
             self.assertEqual(find.pipeline.active_path, saved[0].resolve())
             self.assertIs(window.tab_widget.currentWidget(), find)
             self.assertTrue(find.inspection_group.isEnabled())
-            self.assertIn("Few-layer graphene", find.models.currentText())
+            self.assertEqual(find.models.currentText(), saved[0].name)
             self.assertIn(".flake.json", find.fixed_model_note.text())
             self.assertEqual(find.models.currentData(), str(saved[0].resolve()))
             self.assertIn("Personal library", find.fixed_model_note.text())

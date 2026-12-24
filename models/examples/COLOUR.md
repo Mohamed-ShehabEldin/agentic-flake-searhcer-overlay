@@ -5,8 +5,8 @@ eight portable `.flake.json` files are ready to use with this version of the
 app. They contain colour samples and settings. They require no account,
 checkpoint, or training photos.
 
-**Try graphene at 5×** by choosing **Graphene monolayer · 5× · Colour local** and then
-**Add second model (optional) → Graphene gate · 5× · Colour local**. Use **Test photo** on
+**Try graphene at 5×** by choosing `Graphene-monolayer-5x-Colour-local.flake.json` and then
+**Add second model (optional)** and select `Graphene-gate-5x-Colour-local.flake.json`. Use **Test photo** on
 known examples and blank substrate. Green marks A alone, magenta marks B
 alone and yellow marks grid points shared by both. During validation use
 **Scan → Save all frames** so that you can check missed flakes.
