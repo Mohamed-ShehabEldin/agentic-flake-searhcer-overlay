@@ -11,11 +11,12 @@ import shutil
 
 from .pipeline import AutoScanPipeline
 from .local_detector import LocalDetector, ViewSettings, read_image
-from .library import (EXAMPLES, EXAMPLE_KEYS, display_name, model_folders, picker_entries,
+from .library import (EXAMPLES, EXAMPLE_KEYS, STARTER_KEYS, display_name, model_folders, picker_entries,
                       objective_from_name, loaded_description)
 from .image_frame_manager import ImageFrameManager
 from .paths import ui_path
 from .ui_feedback import report, set_status
+from .starter_features import REFERENCES
 
 
 class ViewDialog(QDialog):
@@ -63,8 +64,12 @@ class ViewDialog(QDialog):
         self.area_mode.currentIndexChanged.connect(self.show_area)
         self.show_area()
         self.reference = None
+        locked = [REFERENCES[m.data["mode"]] for m in models if m.data["mode"] in REFERENCES]
+        if locked:
+            note("Trained background · " + " / ".join(locked) +
+                 ". Recomputed in each image using the saved method.")
         if uses_border:
-            note("Background")
+            note("Background for border models" if locked else "Background")
             self.reference = QComboBox()
             self.reference.setAccessibleName("Background reference")
             self.reference.addItem("Estimate from view edges", None)
@@ -261,16 +266,19 @@ class A_Eye_Tab(QWidget):
         ):
             combo.clear()
             if combo is self.models:
-                combo.addItem("Choose an example model…")
+                combo.addItem("Choose a target and objective…" if folder == EXAMPLES else "Choose a model…")
                 combo.model().item(0).setEnabled(False)
             else:
                 combo.addItem("Remove model B" if second else "Add second model (optional)")
             objective = objective_from_name(display_name(other)) if other else None
-            for label, path in choices:
+            for label, path in sorted(choices, key=lambda entry: entry[1] not in STARTER_KEYS):
                 if path == other:
                     continue
                 if path != selected and objective and objective_from_name(label) not in (None, objective):
                     continue
+                if path in STARTER_KEYS:
+                    label = label.replace("Colour local", "Local").replace("Colour radial", "Radial")
+                    label = "First pass · " + label
                 combo.addItem(label, str(path))
                 combo.setItemData(combo.count()-1, str(path), Qt.ToolTipRole)
             if selected:
@@ -320,8 +328,8 @@ class A_Eye_Tab(QWidget):
         # Both JSON detectors share one area setting. Don't disable the size
         # filter on a different detector just because its partner supports local.
         models = self.view_models()
-        if models and all(m.local_proposals is not None for m in models):
-            return ViewSettings(min_area_px=0, local=True)
+        if models and all(m.local_proposals is not None or m.data["mode"] in REFERENCES for m in models):
+            return ViewSettings(min_area_px=0, local=self.supports_local())
         return ViewSettings()
 
     def view_modes(self):
@@ -440,7 +448,8 @@ class A_Eye_Tab(QWidget):
             if self.pipeline.second_path:
                 message = "Find either target. Green = A, magenta = B, yellow = both."
             else:
-                message = "Model ready. Test a known photo first."
+                message = ("Ready. Check the microscope view." if self.pipeline.active_path in STARTER_KEYS
+                           else "Model ready. Test a known photo first.")
             self._set_status(message, "connected")
         except Exception as e:
             self._set_status(f"Selection unchanged. Model load failed — {e}", "error")

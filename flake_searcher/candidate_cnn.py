@@ -100,15 +100,15 @@ class Candidate:
         return ",".join(map(str, self.box))
 
 
-def propose(project, progress):
+def propose(project, progress, mode="auto"):
     # Colour rejections would remove hard negatives before the CNN sees them.
     seeds = [dict(row, rejected=[]) for row in project["images"]]
-    detector = fit(dict(project, images=seeds), "contour")
+    detector = fit(dict(project, images=seeds), mode, progress=progress)
     candidates = []
     for index, row in enumerate(seeds):
         progress(index, len(seeds)+1)
         frame = read_record(project, row)
-        mask, _ = detector.contour_mask(frame, reference_rgb(frame))
+        mask, _ = detector.contour_mask(frame, reference_rgb(frame) if mode == "contour" else None)
         labels, boxes = components(mask)
         marked = {int(labels[y, x]) for x, y in (p["xy"] for p in positives(row))}
         candidates.extend(Candidate(index, box, k in marked) for k, box in enumerate(boxes, 1))
@@ -163,7 +163,8 @@ def train(project, detector, candidates, directory, progress):
                 kept=len(groups[1]), rejected=len(groups[0]))
     directory.mkdir(parents=True, exist_ok=True)
     name = short_name(project["target"].replace("×", "x"))
-    path = directory / f"{name}-Contours-CNN-{version_name()}.flake.json"
+    ref = "" if data["mode"] == "contour" else "-" + data["mode"].removesuffix("-contour")
+    path = directory / f"{name}-Contours-CNN{ref}-{version_name()}.flake.json"
     raw = json.dumps(data, allow_nan=False, separators=(",", ":")).encode()
     if len(raw) > 2_000_000:
         raise ValueError("Candidate model exceeds the portable model size limit.")

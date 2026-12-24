@@ -15,6 +15,11 @@ import numpy as np
 from ..local_detector import LocalDetector, largest_region, read_image, reference_rgb, version_name
 from ..paths import PROJECT_ROOT
 from ..library import library_root
+from ..starter_features import REFERENCES, substrate
+
+
+COLOUR_METHODS = {"rgb": "RGB colour", "contrast": "Border contrast",
+                  "contour": "Calibrated contours", "auto": "Auto · substrate + contours"}
 
 
 def short_name(target):
@@ -240,27 +245,84 @@ def patches_overlap(a, b):
     return max(abs(a[0]-b[0]), abs(a[1]-b[1])) <= 2 * PATCH_RADIUS
 
 
-def fit(project, mode="contrast", um_per_pixel=0, min_width_um=0, min_height_um=0,
-        min_area_px=1000, max_aspect=10):
+def point_features(frame, points):
+    """Measure the same signed, smoothed RGB differences used by inference."""
+    grid = cv2.blur(frame, (5, 5))
+    result = {tuple(xy): {} for xy in points}
+    for method in REFERENCES:
+        bg = substrate(grid, method)
+        for (x, y), values in result.items():
+            if not (0 <= x < grid.shape[1] and 0 <= y < grid.shape[0]):
+                raise ValueError("A marked point is outside the photo.")
+            values[method] = (grid[y, x].astype(int) - bg[y, x])[::-1].tolist()
+    return result
+
+
+def measured_points(project, progress=None, cache=None):
+    # Cache measurements only, never the choice of estimator or class labels.
+    cache = {} if cache is None else cache
+    samples = []
+    for i, row in enumerate(project["images"]):
+        if progress:
+            progress(i, len(project["images"]))
+        targets = positives(row)
+        points = targets + row["rejected"]
+        if not points:
+            continue
+        values = cache.setdefault(row["sha256"], {})
+        missing = [p["xy"] for p in points if tuple(p["xy"]) not in values]
+        if missing:
+            values.update(point_features(read_record(project, row), missing))
+        for j, point in enumerate(points):
+            samples.append((row, j < len(targets), values[tuple(point["xy"])]))
+    return samples
+
+
+def choose_reference(samples):
+    # Prefer nearby substrate. If a broad flake absorbs its own local
+    # reference, use one consistent field estimator for the entire model.
+    # Prefer a four-level signal. A three-level difference is usable only
+    # with a narrower tolerance, so even a one-level fluctuation stays out.
+    for threshold in (4, 3):
+        for method in REFERENCES:
+            if all(max(map(abs, values[method])) >= threshold for _, good, values in samples if good):
+                return method
+    raise ValueError("No shared substrate estimate separates every marked flake. "
+                     "Check faint points or split photos by objective and lighting.")
+
+
+def fit(project, mode="auto", um_per_pixel=0, min_width_um=0, min_height_um=0,
+        min_area_px=1000, max_aspect=10, *, progress=None, cache=None):
     include, exclude = [], []
     hashes = set()
-    for row in project["images"]:
-        bg = np.array(row["bg"], dtype=int)
-        samples = [(point["rgb"], False) for point in row["rejected"]]
-        if row["decision"] == "yes":
-            samples.extend((p["rgb"], True) for p in positives(row))
+    if mode == "auto":
+        samples = measured_points(project, progress, cache)
+        mode = choose_reference(samples)
+        colours = [(row, good, v[mode], max(map(abs, v[mode]))) for row, good, v in samples]
+    elif mode in COLOUR_METHODS:
+        colours = []
+        for row in project["images"]:
+            for good, points in ((False, row["rejected"]), (True, positives(row))):
+                for point in points:
+                    rgb = point["rgb"]
+                    delta = [int(a)-int(b) for a, b in zip(rgb, row["bg"])]
+                    colours.append((row, good, list(rgb) if mode == "rgb" else delta, max(map(abs, delta))))
+    else:
+        raise ValueError("Unknown training method.")
+    for row, positive, value, magnitude in colours:
+        if positive:
             hashes.add(row["sha256"])
-        for rgb, positive in samples:
-            delta = np.array(rgb, dtype=int) - bg
-            magnitude = int(np.abs(delta).max())
-            if positive and magnitude < 4:
+            if mode not in REFERENCES and magnitude < 4:
                 raise ValueError(f"{row['name']} has very low contrast. Check the flake and background.")
-            tolerance = max(3, min(42, round(.45*magnitude))) if positive else 4
-            prototype = (delta.tolist() if mode in ("contrast", "contour") else list(rgb)) + [tolerance]
-            (include if positive else exclude).append(prototype)
+            tolerance = max(3, min(42, round(.45*magnitude)))
+            if mode in REFERENCES:
+                tolerance = min(tolerance, magnitude - 2)
+            include.append(value + [tolerance])
+        else:
+            exclude.append(value + [4])
     if not hashes:
         raise ValueError("Confirm at least one target to train a model.")
-    extra = dict(min_area_px=min_area_px, max_aspect=max_aspect) if mode == "contour" else {}
+    extra = dict(min_area_px=min_area_px, max_aspect=max_aspect) if mode == "contour" or mode in REFERENCES else {}
     fmt = "flake-contour-v1" if extra else "flake-color-v1"
     return LocalDetector(dict(format=fmt, target=project["target"], mode=mode, **extra,
                               examples=len(hashes), include=include, exclude=exclude,
@@ -287,14 +349,15 @@ def compare(project, progress=None):
     if len({r["sha256"] for r in accepted}) < 2:
         raise ValueError("Confirm flakes in at least two different photos first.")
     results = []
+    cache = {}
     for i, row in enumerate(accepted):
         if progress:
             progress(i, len(accepted))
         image = read_record(project, row)
         others = [r for r in project["images"] if r["sha256"] != row["sha256"]]
         result = {"name": row["name"], "sha256": row["sha256"]}
-        for mode in ("rgb", "contrast", "contour"):
-            model = fit(dict(project, images=others), mode)
+        for mode in COLOUR_METHODS:
+            model = fit(dict(project, images=others), mode, cache=cache)
             started = perf_counter()
             mask, _, _, count = model.regions(image, 5)
             region_ms = (perf_counter() - started)*1000
@@ -303,7 +366,7 @@ def compare(project, progress=None):
                       for x, y in (p["xy"] for p in positives(row))]
             point = points[0]
             first = largest is not None and bool(largest[point])
-            result[mode] = dict(regions=count, region_ms=region_ms, hit=bool(mask[point]), largest_hit=first,
+            result[mode] = dict(reference=model.data["mode"], regions=count, region_ms=region_ms, hit=bool(mask[point]), largest_hit=first,
                                 hits=sum(bool(mask[pt]) for pt in points), targets=len(points),
                                 coverage=float(mask.mean()))
         results.append(result)

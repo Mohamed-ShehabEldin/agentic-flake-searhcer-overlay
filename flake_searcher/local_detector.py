@@ -8,6 +8,7 @@ import time
 
 import cv2
 import numpy as np
+from .starter_features import REFERENCES, substrate_contrast
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,8 @@ def largest_region(mask):
 
 class LocalDetector:
     def __init__(self, data):
-        modes = {"flake-contour-v1": ("contour",), "flake-cascade-v1": ("contour",),
+        contours = ("contour", *REFERENCES)
+        modes = {"flake-contour-v1": contours, "flake-cascade-v1": contours,
                  "flake-color-v1": ("rgb", "contrast"),
                  "flake-color-v2": ("local", "radial-gr", "radial-bn")}
         if not isinstance(data, dict) or data.get("format") not in modes:
@@ -109,7 +111,7 @@ class LocalDetector:
                 raise ValueError("Invalid dimensions")
         if (data["min_width_um"] or data["min_height_um"]) and not data["um_per_pixel"]:
             raise ValueError("Set micrometres per pixel before filtering by size.")
-        if data["mode"] == "contour":
+        if data["mode"] in contours:
             for key, low, high in (("min_area_px", 1, 1e9), ("max_aspect", 1, 1000)):
                 value = data.get(key)
                 if type(value) not in (int, float) or not low <= value <= high:
@@ -148,6 +150,8 @@ class LocalDetector:
         features = rgb.astype(np.int16, copy=False)
         if self.data["mode"] in ("contrast", "contour"):
             features = features - np.array(bg, dtype=np.int16)
+        # Reuse one contiguous RGB buffer for all colour comparisons.
+        features = np.ascontiguousarray(features)
         mask = np.zeros(features.shape[:2], np.uint8)
         for key, label in (("include", 1), ("exclude", 0)):
             value = np.full_like(mask, label)
@@ -159,7 +163,9 @@ class LocalDetector:
     def contour_mask(self, bgr, bg, view=ViewSettings()):
         # Segment before sampling so coarse grids do not change the shape tests.
         data = self.data
-        if view.local:
+        if data["mode"] in REFERENCES:
+            raw = self.classify(substrate_contrast(bgr, data["mode"]), None)
+        elif view.local:
             if self.local_proposals is None:
                 raise ValueError("Local contrast needs a matching local calibration.")
             from .starter_features import contrast_grid
@@ -197,6 +203,8 @@ class LocalDetector:
     def regions(self, bgr, ratio, view=ViewSettings()):
         if ratio < 1 or ratio > min(bgr.shape[:2]):
             raise ValueError("Grid ratio must fit the image")
+        if self.data["mode"] in REFERENCES:
+            return self.contours(bgr, ratio, REFERENCES[self.data["mode"]], view)
         bg = (list(view.background) if view.background and self.data["mode"] in ("contrast", "contour")
               else reference_rgb(bgr))
         if self.data["mode"] == "contour":

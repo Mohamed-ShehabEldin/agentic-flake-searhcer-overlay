@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from .paths import PROJECT_ROOT, MODELS_ROOT
+from .starter_features import REFERENCES
 
 EXAMPLES = MODELS_ROOT
 METHODS = {
@@ -95,6 +96,9 @@ def loaded_description(model):
 
     if not isinstance(model, LocalDetector):
         return "Neural network (NN) · .h5"
+    if model.data["mode"] in REFERENCES:
+        kind = "Contours + CNN" if model.verifier is not None else "Contours"
+        return f"{kind} · {REFERENCES[model.data['mode']]} · .flake.json"
     if model.verifier is not None:
         return "Contours + CNN · .flake.json"
     method = {"rgb": "RGB", "contrast": "contrast", "contour": "contours",
@@ -123,6 +127,9 @@ def display_name(path):
         with path.open("rb") as f:
             data = json.loads(f.read(2_000_000))
         name = target_name(str(data["target"]))
+        if data.get("mode") in REFERENCES:
+            kind = "Contours + CNN" if data.get("format") == "flake-cascade-v1" else "Contours"
+            return f"{name} · {kind} · {REFERENCES[data['mode']]}"
         if data.get("format") == "flake-regions-v2":
             return name + " · Neural regions"
         if data.get("format") == "flake-contour-v1":

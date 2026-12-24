@@ -150,6 +150,78 @@ class ViewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ViewSettings(background=(200, 120, 90), local=True)
 
+    def test_first_pass_and_automatic_training(self):
+        from flake_searcher.library import STARTER_KEYS
+        from flake_searcher.training_tab import TrainingAiTab
+        tab = A_Eye_Tab(None)
+        self.addCleanup(tab.close)
+        train = TrainingAiTab()
+        self.addCleanup(train.close)
+        self.assertEqual(train.colour_method.currentData(), "auto")
+        self.assertEqual({Path(tab.models.itemData(i)) for i in range(1, 9)}, set(STARTER_KEYS))
+        self.assertIsNone(tab.pipeline.active_path)
+
+    def test_auto_trains_and_reloads_without_a_border_reference(self):
+        from flake_searcher.training.review import make_review, fit, save_model
+        from flake_searcher.starter_features import contrast_grid, substrate_contrast
+        with TemporaryDirectory() as root:
+            directory = Path(root) / "photos"
+            directory.mkdir()
+            for large in (False, True):
+                frame = np.full((360, 560, 3), (75, 112, 201), np.uint8)
+                radius = 65 if large else 20
+                frame[180-radius:180+radius, 280-radius:280+radius] = (79, 99, 195)
+                file = directory / "photo.png"
+                file.write_bytes(cv2.imencode(".png", frame)[1].tobytes())
+                project = make_review(directory, "Unfamiliar sample 5×")
+                row = project["images"][0]
+                row.update(decision="yes", xy=[280,180], bg=[255,255,255], rgb=[0,0,0])
+                model = fit(project)
+                expected = "median-contour" if large else "local-contour"
+                self.assertEqual(model.data["mode"], expected)
+                self.assertEqual(model.data["include"][0][:3], [-6,-13,4])
+                if not large:
+                    np.testing.assert_array_equal(substrate_contrast(frame, expected),
+                                                  contrast_grid(frame, 1, "local"))
+                path = save_model(Path(root)/"detectors", project, model)
+                tab = A_Eye_Tab(None)
+                self.addCleanup(tab.close)
+                tab.select_model(path)
+                self.assertEqual(tab.pipeline.view.min_area_px, 0)
+                self.assertFalse(tab.pipeline.view.local)
+                self.assertIn("Field median" if large else "Local", tab.fixed_model_note.text())
+                changed = frame + 12
+                changed[:40] = 0
+                for live in (True, False):
+                    mask, _, _ = tab.pipeline.test(changed, ratio=1, live=live)
+                    self.assertTrue(mask[180,280])
+                    self.assertFalse(mask[90,100])
+                self.assertFalse(tab.pipeline.test(np.full_like(frame, 158), live=True)[0].any())
+                file.write_bytes(b"changed")
+                with self.assertRaises(ValueError):
+                    fit(project)
+
+    def test_auto_reference_is_shared_and_flat_labels_are_rejected(self):
+        from flake_searcher.training.review import choose_reference
+        samples = [(None, True, {"local-contour": [0,0,0], "mode-contour": [0,0,6],
+                                  "median-contour": [0,0,8]}),
+                   (None, True, {"local-contour": [0,1,7], "mode-contour": [0,1,0],
+                                 "median-contour": [1,2,7]})]
+        self.assertEqual(choose_reference(samples), "median-contour")
+        samples[0][2]["median-contour"] = [0,0,0]
+        with self.assertRaisesRegex(ValueError, "substrate"):
+            choose_reference(samples)
+        samples[1][2]["mode-contour"] = [-6,2,3]
+        self.assertEqual(choose_reference(samples), "mode-contour")
+
+    def test_mode_ignores_an_extreme_margin(self):
+        from flake_searcher.starter_features import substrate
+        image = np.tile(np.arange(100, 111, dtype=np.uint8), (80, 10))
+        image = np.repeat(image[:, :, None], 3, axis=2)
+        image[:24] = 0
+        estimate = substrate(image, "mode-contour")
+        self.assertTrue(np.all(estimate >= 100))
+
     def test_direct_area_and_no_minimum_preserve_other_checks(self):
         p = self.pipeline
         # The calibrated width check is still active, even with the area disabled.

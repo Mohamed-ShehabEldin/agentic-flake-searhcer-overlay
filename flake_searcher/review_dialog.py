@@ -17,9 +17,9 @@ from .library import library_root, display_name
 from .training.suggestions import examples, suggest_flake, suggest_background
 from .training.regions import FORMAT
 from .training.review import (
-    NoTrainingPhotos, PHOTO_EXTENSIONS, review_photos,
+    COLOUR_METHODS, NoTrainingPhotos, PHOTO_EXTENSIONS, review_photos,
     positives, patches_overlap,
-    check_destination, compare, fit, make_review, outline, read_record,
+    check_destination, compare, fit, make_review, outline, read_record, point_features,
     sample, sample_area, save_model, save_review, short_name, suggest_pending, verify_samples,
 )
 
@@ -271,6 +271,7 @@ class ReviewDialog(QDialog):
         self.cascade = bool(getattr(parent, "cascade", False)) and not neural
         self.editor = None
         self.saved_model = self.selected_model = None
+        self.measurements = {}
         check_destination(self.path.parent, project["source"])
         self.setWindowTitle("Review · " + display_name(path))
         self.resize(1040, 690)
@@ -386,16 +387,21 @@ class ReviewDialog(QDialog):
         root.addLayout(tools)
         self.method = QComboBox()
         self.method.setAccessibleName("Colour detector method")
-        self.method.addItems(["RGB colour", "Border contrast", "Calibrated contours"])
+        for mode, label in COLOUR_METHODS.items():
+            if not self.cascade or mode in ("auto", "contour"):
+                self.method.addItem(label, mode)
+        self.method.setCurrentIndex(self.method.findData("auto"))
         self.method.setToolTip("Contours check colour relative to the substrate, then area and aspect ratio.")
         if self.cascade:
-            self.method.setCurrentIndex(2)
+            tools.addWidget(self.method)
         elif not neural:
             if hasattr(parent, "colour_method"):
                 self.method.setCurrentIndex(parent.colour_method.currentIndex())
                 self.method.currentIndexChanged.connect(parent.colour_method.setCurrentIndex)
             tools.addWidget(self.method)
             tools.addWidget(button("Compare methods", self.compare_methods))
+        if not neural:
+            self.method.currentIndexChanged.connect(self.refresh_suggestion)
         if expert:
             tools.addWidget(button("Suggest for pending…", self.suggest))
         self.train_button = button("Train new version…" if expert else "Train and save", self.train)
@@ -464,7 +470,8 @@ class ReviewDialog(QDialog):
             if self.background:
                 self.xy = suggest_background(self.bgr, self.row)
             elif self.adapt.isChecked() and self.row["decision"] == "pending":
-                point = suggest_flake(self.project, self.row, self.bgr)
+                point = suggest_flake(self.project, self.row, self.bgr,
+                                      auto_cache=self.measurements if self.automatic else None)
                 if point is not None:
                     self.xy = point
                     self.suggested = True
@@ -482,10 +489,22 @@ class ReviewDialog(QDialog):
         self.manual = True
         self.render()
 
+    @property
+    def automatic(self):
+        return not self.neural and self.method.currentData() == "auto"
+
     def render(self):
         h, w = self.bgr.shape[:2]
         xy = self.xy if self.marks.isChecked() else None
-        points = outline(self.bgr, xy, self.row["bg"]) if xy and not self.background else []
+        preview_bg = self.row["bg"]
+        if self.automatic and self.xy:
+            samples = self.measurements.setdefault(self.row["sha256"], {})
+            if tuple(self.xy) not in samples:
+                samples.update(point_features(self.bgr, [self.xy]))
+            values = samples[tuple(self.xy)]
+            local = values["local-contour"]
+            preview_bg = [v-d for v,d in zip(sample(self.bgr, self.xy), local)]
+        points = outline(self.bgr, xy, preview_bg) if xy and not self.background else []
         saved = []
         if self.marks.isChecked():
             saved.extend((p["xy"], "#3bffc0") for p in positives(self.row))
@@ -497,7 +516,11 @@ class ReviewDialog(QDialog):
         self.detail.display(self.image, detail, xy, points, saved)
         rgb = sample(self.bgr, self.xy) if self.xy else "—"
         self.colors.setText(f"Patch RGB {rgb}    Border RGB {self.row['bg']}")
-        if not self.neural:
+        if self.automatic:
+            self.colors.setText(f"Local ΔRGB {local}   ·   Field median ΔRGB {values['median-contour']}"
+                                if self.xy else "Auto measures contrast at each saved point")
+            self.colors.setToolTip("Preview only. Training chooses one reference using all confirmed flakes.")
+        elif not self.neural:
             if self.xy:
                 ph, pw = sample_area(self.bgr, self.xy).shape[:2]
                 self.colors.setText(f"At dot · {pw} × {ph} median RGB {rgb}")
@@ -506,7 +529,7 @@ class ReviewDialog(QDialog):
             self.colors.setToolTip(f"Border RGB {self.row['bg']}. The outline is a visual guide only.")
         yes = sum(len(positives(r)) for r in self.rows)
         negatives = sum(len(r["rejected"]) for r in self.rows)
-        count = len(examples(self.project))
+        count = sum(bool(positives(r)) for r in self.rows) if self.automatic else len(examples(self.project))
         state = self.row["decision"]
         labels = {"yes": "Confirmed", "no": "Non-target saved", "unsure": "Skipped",
                   "pending": "Awaiting review"}
@@ -740,13 +763,13 @@ class ReviewDialog(QDialog):
                               lambda progress: compare(self.project, progress))
             lines = []
             self.last_comparison = {}
-            for mode in ("rgb", "contrast", "contour"):
+            for mode in COLOUR_METHODS:
                 hits = sum(row[mode]["hits"] for row in results)
                 total = sum(row[mode]["targets"] for row in results)
                 regions = sum(row[mode]["regions"] for row in results)
                 self.last_comparison[mode] = dict(hits=hits, targets=total, regions=regions)
                 ms = median(row[mode]["region_ms"] for row in results)
-                label = {"rgb": "RGB", "contrast": "Border contrast", "contour": "Contours"}[mode]
+                label = COLOUR_METHODS[mode]
                 lines.append(f"{label}  ·  {hits}/{total} points  ·  {regions} regions  ·  {ms:.1f} ms")
             self.info.setText("\n".join(lines) + "\nOne photo held out at a time. Median detection per photo "
                               "at 5 px spacing, excluding display. Extra regions need review.")
@@ -773,7 +796,7 @@ class ReviewDialog(QDialog):
             except Exception as exc:
                 QMessageBox.warning(self, "Could not train network", str(exc))
             return
-        choice = ("rgb", "contrast", "contour")[self.method.currentIndex()]
+        choice = self.method.currentData()
         if not self.expert:
             self.train_version(choice, 0, 0, 0)
             return
@@ -793,7 +816,7 @@ class ReviewDialog(QDialog):
             spin.setRange(0, 1e6)
             form.addRow(name, spin)
             sizes.append(spin)
-        if choice == "contour":
+        if choice in ("contour", "auto"):
             for label, default, maximum in (("Minimum area (px²)", 1000, 1e9),
                                             ("Maximum aspect ratio", 10, 1000)):
                 field = QDoubleSpinBox()
@@ -810,8 +833,11 @@ class ReviewDialog(QDialog):
 
     def train_version(self, mode, calibration, width, height, *shape):
         try:
-            run_job(self, "Verifying source photos…", lambda progress: verify_samples(self.project, progress))
-            model = fit(self.project, mode, calibration, width, height, *shape)
+            def train(progress):
+                if mode != "auto":
+                    verify_samples(self.project, progress)
+                return fit(self.project, mode, calibration, width, height, *shape, progress=progress)
+            model = run_job(self, "Checking photos and measuring flake colours…", train)
             root = self.path.parent if self.expert else library_root()
             path = save_model(root / "models", self.project, model)
             self.saved(path)

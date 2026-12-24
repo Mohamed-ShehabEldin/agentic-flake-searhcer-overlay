@@ -4,6 +4,7 @@ from PyQt5 import uic
 import shutil
 
 from .pipeline import AutoScanPipeline
+from .training.review import COLOUR_METHODS
 from .library import catalog, review_files, library_root
 from .paths import DEFAULT_SAM2_CHECKPOINT, ui_path
 from .ui_feedback import report, set_status
@@ -62,7 +63,9 @@ class TrainingAiTab(QWidget):
         self.reviews.installEventFilter(self)
         self.colour_label = QLabel("Colour method")
         self.colour_method = QComboBox()
-        self.colour_method.addItems(["RGB colour", "Border contrast", "Calibrated contours"])
+        for mode, label in COLOUR_METHODS.items():
+            self.colour_method.addItem(label, mode)
+        self.colour_method.setCurrentIndex(self.colour_method.findData("auto"))
         self.colour_method.setAccessibleName("Colour method")
         self.training_content_layout.insertWidget(2, self.colour_label)
         self.training_content_layout.insertWidget(3, self.colour_method)
@@ -96,13 +99,14 @@ class TrainingAiTab(QWidget):
         self.adapt_note.setText("Use Exclude for uncertain areas. The coloured overlay shows your labels."
                                 if self.neural else "Suggestions adapt after two confirmed photos. You approve each point.")
         self.review_note.setText(
-            "Mark flake colours at one magnification. Then keep or reject candidate images to train a .flake.json detector."
+            "Auto estimates the substrate from your photos. Mark flakes, then keep or reject candidate images."
             if self.cascade else
             "Click good flakes and non-targets in any order. Good flakes are protected from background selection."
             if self.neural else
-            ("Start here for consistent lighting. Confirm flakes at one magnification, then compare methods.",
+            ("Use absolute RGB with consistent lighting.",
              "Try when brightness varies. Use photos with bare substrate around the edges.",
-             "Match colour contrast, then filter regions by area and shape. Use one magnification."
+             "Use border contrast, then filter regions by area and shape.",
+             "Mark flakes at one magnification. Auto tries nearby substrate first, then the whole field for large flakes. No blank photo needed."
              )[self.colour_method.currentIndex()])
         for control in (self.workspace_group, self.samples_group, self.data_settings_group,
                         self.training_settings_group, self.train_btn, self.save_model_btn):

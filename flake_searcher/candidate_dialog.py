@@ -152,8 +152,9 @@ class CandidateReview(QDialog):
 
 def start(review):
     try:
+        mode = review.method.currentData()
         detector, items = run_job(review, "Finding candidate contours in the review…",
-                                  lambda progress: cnn.propose(review.project, progress))
+                                  lambda progress: cnn.propose(review.project, progress, mode))
         dialog = CandidateReview(review, detector, items)
         dialog.exec_()
         dialog.deleteLater()

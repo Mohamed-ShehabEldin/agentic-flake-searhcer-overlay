@@ -95,6 +95,7 @@ class CandidateTraining(unittest.TestCase):
         loaded = pipeline._model
         self.assertIsInstance(loaded, LocalDetector)
         self.assertEqual(loaded.data["format"], "flake-cascade-v1")
+        self.assertEqual(loaded.data["mode"], "median-contour")
         self.assertEqual(loaded.regions(self.frame, 1)[0].shape, self.frame.shape[:2])
         pipeline.test(self.frame.copy())
         with self.assertRaises(ValueError):

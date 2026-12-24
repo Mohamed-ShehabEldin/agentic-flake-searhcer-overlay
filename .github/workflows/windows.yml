@@ -2,7 +2,7 @@ name: Windows compatibility
 
 on:
   push:
-    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, codex/flake-example-library, codex/simple-model-picker, codex/microscope-view-scale, codex/live-area-control, main]
+    branches: [codex/windows-compatibility, codex/agent-redesign, codex/supervised-lab-agent, codex/native-agent-continuity, codex/native-lab-sessions, codex/training-photo-picker, codex/native-default-labels, codex/neural-region-labels, codex/pixel-and-candidate-review, codex/flake-example-library, codex/simple-model-picker, codex/microscope-view-scale, codex/live-area-control, codex/local-view-defaults, main]
   pull_request:
   release:
     types: [published]
@@ -93,7 +93,7 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'release') {
             & $env:APP_PYTHON -I -c "from flake_searcher.example_photos import install; install(opener=lambda *a, **kw: exit(1))"
           }
-      - name: Check live zoom and background calibration on the installed build
+      - name: Check substrate training and live view defaults on the installed build
         env:
           QT_QPA_PLATFORM: windows
         run: |

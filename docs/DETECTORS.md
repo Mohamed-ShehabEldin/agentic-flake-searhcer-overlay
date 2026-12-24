@@ -181,6 +181,19 @@ The paired calibration is unavailable for personal models and 100× models.
 
 ### What counts as background?
 
+- **Auto · substrate + contours** remeasures reviewed points, including
+  negatives, on the same 5 × 5 smoothed RGB signal used during detection.
+  It picks the first estimate that separates every confirmed target by
+  at least four levels in any channel. The order is local, whole-field
+  median, then approximate whole-field mode. The field estimators use
+  at most 560 × 380 cells. For mode, discard distant colours outside
+  three median absolute deviations per channel (minimum four levels)
+  before counting if a majority remains. Otherwise keep the field median.
+  If no method passes, Auto tries three levels with tighter tolerance.
+  If this also fails, training stops and explains why. A saved detector
+  always uses its trained estimator, independent of magnification labels.
+  This separation check cannot establish detection accuracy or determine
+  the true substrate colour when little bare chip is visible.
 - **Colour local** smooths the view with a 5 × 5 average, reduces the sampled
   field to 95 × 65 cells and takes the median of each channel over a 13 × 13
   neighbourhood on that grid. It interpolates these estimates back to the

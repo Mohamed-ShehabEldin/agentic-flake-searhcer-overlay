@@ -287,7 +287,8 @@ Keep ViewSettings immutable and session-local. Only screen capture workers
 checks pass decoded arrays too. Keep file checks and chip navigation independent.
 Test zoom, reference colour, fixed physical dimensions and dual-model overlap
 with tests/test_view_settings.py. A crop alone does not indicate zoom.
-An explicit minimum area uses captured px². Find defaults to local contrast
-and no area cutoff when every loaded JSON model has a matched bundled 5×
-contour or cascade calibration. Keep local and border colour
+An explicit minimum area uses captured px². Find defaults to no live area
+cutoff for Auto and matched bundled 5× contours or cascades. Only the
+matched examples use the paired local override. Auto saves an explicit
+reference mode and re-estimates it from every field. Keep local and border colour
 prototypes separate. Preserve CNN verification and the full-frame file path.

@@ -10,9 +10,12 @@ account or API key. Training stays local. Agent chat has separate [sharing contr
 
 ## Find flakes with an existing model
 
-Open **Find** and choose a model by material, objective and version. Use
-**Test photo** on a known image before checking the microscope view. You
-can skip the Stage tab entirely when working with image files.
+For a new chip, open **Find** and choose a **First pass** entry for the
+target and objective. These are the existing 5× local and 100× radial
+examples. **Check microscope view** works without a reference photo.
+Keep toolbars and margins outside the frame. Use **Save all frames** on
+an unfamiliar setup so you can review misses. You can skip the Stage tab
+entirely when working with image files.
 
 - `.flake.json` stores a Flake Searcher colour, contour or Contours + CNN detector.
 - `.h5` is a compatible Keras neural network. Load trusted files only.
@@ -93,10 +96,30 @@ Reopening a review rebuilds the suggestions from its stored decisions.
 Unconfirmed points and skipped targets never become positive examples.
 No suggestions train, save or replace an active detector automatically.
 
+## Automatic substrate estimation
+
+**Auto · substrate + contours** is the default for colour training and
+Contours + CNN. Use labelled photos you already have for one target at
+one objective. An older colour review works if its original files are
+available. The app verifies the photos and remeasures contrast at each
+confirmed point. It stores one reference method with the new model.
+Every file, folder, live check and new scan recomputes that reference
+from its own pixels. No RGB value is carried over from the training field.
+
+Auto compares each 5 × 5 smoothed point with nearby substrate. If a
+large flake occupies the neighbourhood, the difference can be too small.
+Auto then checks whole-field estimates. The selected method appears in Find.
+The outline in the review is a preview. **Compare methods** chooses the
+reference again using only the training photos in each fold.
+
+For older workflows, **Calibrated contours** keeps the border calculation.
+Existing models, the guided .h5 networks and the scan boundary detector keep
+their own methods. Auto models require v0.5.9 or later.
+
 ## What the colour dot saves
 
 A white ring shows the proposed point. The outline is a visual estimate.
-Each confirmed green ring supplies **one RGB triplet**, the separate medians
+For RGB and border methods each confirmed green ring supplies **one RGB triplet**, the separate medians
 of red, green and blue in a square centred on the point. The radius is the
 shorter image dimension divided by 600, rounded down, with a minimum of one
 pixel. For a 5,440 × 3,648 photo this gives 13 × 13 pixels. At an image edge

@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from .review import fit, positives
+from ..starter_features import substrate_contrast
 
 
 def examples(project):
@@ -17,25 +18,37 @@ def examples(project):
     return rows
 
 
-def suggest_flake(project, row, image):
+def suggest_flake(project, row, image, *, auto_cache=None):
     """Return an interior point, or None if there is insufficient evidence."""
     if row["decision"] != "pending" or min(image.shape[:2]) < 5:
         return None
-    confirmed = examples(project)
+    confirmed = (examples(project) if auto_cache is None else
+                 [r for r in project["images"] if positives(r)])
     if len({r["sha256"] for r in confirmed}) < 2:
         return None
     # Match signed contrast, so a modest change in lighting can move both
     # flake and substrate together. Explicitly rejected patches veto matches.
     rows = [dict(r, decision="no") for r in project["images"] if r["rejected"]]
     rows.extend(dict(r, rejected=[]) for r in confirmed)
-    detector = fit(dict(project, images=rows), mode="contrast")
+    if auto_cache is None:
+        detector = fit(dict(project, images=rows), mode="contrast")
+    else:
+        try:
+            detector = fit(project, "auto", cache=auto_cache)
+        except (OSError, ValueError):
+            # Never block correcting an unusable review. Training verifies
+            # the originals again and reports the specific problem.
+            return None
     mask, bg, _, _ = detector.regions(image, 5)
     if not mask.any():
         return None
     # Rank colours inside coherent regions. A large distractor near the
     # original point should not win over a much closer colour elsewhere.
     y, x = np.nonzero(mask)
-    pixels = image[5*y+2, 5*x+2, ::-1].astype(np.int16) - np.array(bg, np.int16)
+    if auto_cache is not None:
+        pixels = substrate_contrast(image, detector.data["mode"])[5*y+2, 5*x+2]
+    else:
+        pixels = image[5*y+2, 5*x+2, ::-1].astype(np.int16) - np.array(bg, np.int16)
     match = np.ones(len(y), dtype=np.float32)
     for r, g, b, tolerance in detector.data["include"]:
         error = np.abs(pixels - np.array([r, g, b], np.int16)).max(axis=1)
