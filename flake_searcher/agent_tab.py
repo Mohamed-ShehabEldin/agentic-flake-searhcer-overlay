@@ -166,6 +166,7 @@ class AgentTab(ProviderControls, QWidget):
             lab.error.connect(lambda message: self.investigation_answer(message, "App"))
         from .native_runtime import NativeSession
         self.native = NativeSession(self)
+        self.end_sharing = menu.addAction("Stop sharing microscope views", self.native.stop_sharing)
         self.watch_button.clicked.connect(self.native.observer.stop)
         self.watch_scan = menu.addAction("Watch this scan…", lambda: self.native.observer.configure())
         self.interrupt_voice = False
@@ -308,6 +309,7 @@ class AgentTab(ProviderControls, QWidget):
         self.timer.start(400)
 
     def hideEvent(self, event):
+        self.native.stop_sharing()
         self.native.observer.stop()
         self.cancel_followup()
         self.dismiss()
@@ -322,6 +324,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def refresh(self):
         self.listen_again()
+        self.native.update_status()
         scan = self.host.autoscan_tab
         active = self.travel.active is not None
         self.stop.setEnabled(active or scan.worker is not None)
@@ -408,9 +411,9 @@ class AgentTab(ProviderControls, QWidget):
             self.entry.setPlaceholderText("Ask anything…")
             for button in (self.talk, self.hands_free, self.speak):
                 button.show()
-            self.line("App", engine(provider) + " manages this conversation. Ask anything or use the "
-                      "instruments. Settings and requested readings go to your selected provider. "
-                      "Images, files and movement need local approval. Clear ends the session.")
+            self.line("App", engine(provider) + " is ready. Ask directly or use Shortcuts. "
+                      "Your agent can read settings and run Find on this PC for counts. "
+                      "Sharing images or files and moving the stage require approval.")
             self.reset_mic()
             return
         self.show_guide(provider, operator, active)
@@ -431,7 +434,10 @@ class AgentTab(ProviderControls, QWidget):
         self.investigate.setVisible(active or (self.expert and connected))
         self.investigate.setText("End investigation" if active else "Investigate · read only")
         self.quick.setText("Investigation · read only" if active else "Supervised agent" if operator else
-                           "In-app agent" if native else "Classic chat" if connected else "Actions")
+                           "Shortcuts" if native else "Classic chat" if connected else "Actions")
+        self.quick.setToolTip("Optional controls and settings. You can also ask the in-app agent directly."
+                              if native else "Controls and settings")
+        self.end_sharing.setVisible(native and self.native.share_area is not None)
         self.operator_mode.setVisible(operator or (self.expert and connected and not active))
         self.operator_mode.setText("End supervised session" if operator else "Supervised agent")
         self.native_mode.setVisible(connected and (self.expert or not native))
@@ -1454,7 +1460,7 @@ class AgentTab(ProviderControls, QWidget):
             self.next_listen = 0
         self.refresh()
 
-    def capture(self, share):
+    def capture(self, share, *, rgb=None):
         find = self.host.A_Eye_Tab
         if not share:
             if find.pipeline._model is None:
@@ -1462,7 +1468,7 @@ class AgentTab(ProviderControls, QWidget):
             previous = find.worker
             self.last_check = None
             self.capture_context = self.view_key()
-            find.check_current_window(done=self.inspected, failed=self.inspection_failed)
+            find.check_current_window(done=self.inspected, failed=self.inspection_failed, rgb=rgb)
             if find.worker is previous:
                 self.capture_context = None
                 return "Capture failed. Check screen permissions."
@@ -1580,12 +1586,21 @@ class AgentTab(ProviderControls, QWidget):
         n = candidate_count(mask, stats)
         summary = dict(spacing_px=worker.ratio, points=int(stats["filtered"]), regions=n,
                        scan=self.host.autoscan_tab.scan_number)
+        summary["frame_wh_px"] = [int(stats["w"]), int(stats["h"])]
+        if stats.get("largest_bbox"):
+            summary["largest_xywh_px"] = list(map(int, stats["largest_bbox"]))
+        if "per_model" in stats:
+            summary["matching_points_ab"] = list(map(int, stats["per_model"]))
+            summary["overlap_points"] = int(stats["overlap"])
         self.last_check = (self.view_key(), summary, worker.image)
         message = field_summary(n, summary["points"])
         if "per_model" in stats:
             message += " Green is A, magenta is B, yellow is both."
-        self.announce(message)
-        self.log.picture(image, "Local detector")
+        if self.native.busy:
+            self.line("App", message)
+        else:
+            self.announce(message)
+        self.log.picture(image, "Find result")
         epoch, self.inspection_epoch = self.inspection_epoch, None
         self.session.completed(epoch, "detector_result", **summary)
         if not self.pending and not self.transport.job:

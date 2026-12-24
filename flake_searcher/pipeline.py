@@ -15,7 +15,7 @@ from .ui_feedback import report
 class AutoScanPipeline:
     def __init__(self, save_dir: str | None = None):
         from .local_detector import ViewSettings
-        self.view = ViewSettings()
+        self.view = ViewSettings(min_area_px=0)
         self._model = None
         self.active_path = None
         self.clear_second()
@@ -185,7 +185,7 @@ class AutoScanPipeline:
         if self._model is None:
             raise RuntimeError("Load a model first with load_model() or load_model_from_path().")
 
-        from .detector import test_grid_batched
+        from .neural_view import neural_grid
         from .local_detector import LocalDetector, ViewSettings
 
         # Folder tests also pass decoded arrays. Only capture callers opt in.
@@ -205,13 +205,14 @@ class AutoScanPipeline:
 
             image_path = read_image(image_path)[0]
         report("[AutoScan] Running inference ...")
-        cls_mat, img_disp, stats = test_grid_batched(
+        cls_mat, img_disp, stats = neural_grid(
             image_path,
             self._model,
             ratio=ratio,
             batch_size=batch_size,
             radius=radius,
             thickness=thickness,
+            min_area_px=view.min_area_px,
         )
         report("[AutoScan] Finished inference.")
         return cls_mat, img_disp, stats

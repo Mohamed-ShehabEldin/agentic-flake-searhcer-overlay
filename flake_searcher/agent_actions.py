@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBo
 from .motion_draft import stage_settings, stage_values
 from .agent_port import ports, verified_controller
 from .agent import CHECK_JOGS, JOGS, STARTERS, starter_path
-from .library import STARTER_KEYS, catalog, display_name, model_files
+from .library import public_label, catalog, display_name, model_files
 
 LABELS = {
     "alerts_voice": "Enable voice and chat alerts", "alerts_chat": "Enable chat alerts",
@@ -49,8 +49,7 @@ def snapshot(window):
     models = []
     for path in (pipeline.active_path, pipeline.second_path):
         if path:
-            key = STARTER_KEYS.get(Path(path))
-            models.append(STARTERS.get(key, "custom detector"))
+            models.append(public_label(path))
     data = dict(stage="ready" if ready else "disconnected or position unknown",
                 models=models, scan=scan.scan_counts.copy())
     data["stage_jog_settings"] = stage_settings(window)

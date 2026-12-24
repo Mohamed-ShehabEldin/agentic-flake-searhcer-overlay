@@ -33,6 +33,8 @@ class ViewTests(unittest.TestCase):
     def test_area_dimensions_and_files(self):
         p = self.pipeline
         self.assertTrue(p.test(self.frame, ratio=1)[0][200, 300])
+        self.assertEqual(p.view.min_area_px, 0)
+        # The calibrated width and height still apply.
         self.assertFalse(p.test(self.small, ratio=1, live=True)[0].any())
         p.view = ViewSettings(25)
         mask, display, _ = p.test(self.small, ratio=1, live=True)
@@ -60,6 +62,39 @@ class ViewTests(unittest.TestCase):
         self.assertFalse(p.test(crop, ratio=1)[0].any())
         blank = np.full_like(crop, (90, 120, 200))
         self.assertFalse(p.test(blank, ratio=1, live=True)[0].any())
+
+    def test_nn_live_area_and_paired_grid_preserve_single_points(self):
+        from unittest.mock import Mock
+        grid = np.full((20, 25, 3), 114, np.uint8)
+        scores = np.eye(3)[[1, 0, 0, 0, 0] + [0] * 14 + [2]]
+        nn = Mock()
+        nn.predict.return_value = scores
+        p = AutoScanPipeline()
+        p._model = nn
+        for second in (None, nn):
+            p.second_model = second
+            p.view = ViewSettings(min_area_px=0)
+            mask, image, _ = p.test(grid, ratio=5, radius=1, live=True)
+            self.assertEqual(int(mask.sum()), 2)
+            self.assertEqual(int(image[7, 7, 0]), 114)
+            self.assertFalse(p.test(grid, ratio=5)[0].any())
+            p.view = ViewSettings(min_area_px=26)
+            self.assertFalse(p.test(grid, ratio=5, live=True)[0].any())
+            p.view = ViewSettings(min_area_px=25)
+            self.assertEqual(int(p.test(grid, ratio=5, live=True)[0].sum()), 2)
+
+    def test_nn_view_setup_defaults_and_reset(self):
+        tab = A_Eye_Tab(None)
+        self.addCleanup(tab.close)
+        tab.select_model(EXAMPLES / "Graphene-monolayer-5x-NN-patch.h5")
+        self.assertIsNotNone(tab.pipeline._model)
+        self.assertFalse(tab.view_btn.isHidden())
+        dialog = ViewDialog(tab, tab.pipeline.view, None, False)
+        self.assertEqual(dialog.area_mode.currentText(), "No minimum area")
+        dialog.area_mode.setCurrentIndex(0)
+        self.assertIsNone(dialog.settings().min_area_px)
+        dialog.reset_view()
+        self.assertEqual(dialog.settings().min_area_px, 0)
 
     def test_pair_and_pinned_workers(self):
         p = self.pipeline
@@ -118,12 +153,12 @@ class ViewTests(unittest.TestCase):
             tab.select_model(EXAMPLES / "Graphene-gate-5x-Colour-contours.flake.json", second=True)
             self.assertEqual(tab.pipeline.view, default)
             tab.select_model(EXAMPLES / "Graphene-gate-5x-Colour-RGB.flake.json", second=True)
-            self.assertEqual(tab.pipeline.view, ViewSettings())
+            self.assertEqual(tab.pipeline.view, default)
             tab.select_model(None, second=True)
             self.assertEqual(tab.pipeline.view, default)
         for suffix in ("5x-Colour-local", "5x-Colour-RGB", "100x-Contours-CNN"):
             tab.select_model(EXAMPLES / f"Graphene-monolayer-{suffix}.flake.json")
-            self.assertEqual(tab.pipeline.view, ViewSettings())
+            self.assertEqual(tab.pipeline.view, ViewSettings(min_area_px=0))
 
     def test_widespread_neural_matches_are_flagged_without_changing_results(self):
         tab = A_Eye_Tab(None)
@@ -265,7 +300,7 @@ class ViewTests(unittest.TestCase):
         dialog.area_mode.setCurrentIndex(2)
         self.assertEqual(dialog.settings().min_area_px, 0)
         dialog.reset_view()
-        self.assertEqual(dialog.settings(), ViewSettings())
+        self.assertEqual(dialog.settings(), ViewSettings(min_area_px=0))
 
     def test_bundled_cnn_on_public_example_when_installed(self):
         import hashlib

@@ -38,6 +38,22 @@ def starter_path(key):
 STARTER_KEYS = {starter_path(key): key for key in STARTERS}
 EXAMPLE_KEYS = {example_path(key, method): key for key in STARTERS for method in METHODS.values()}
 EXAMPLE_KEYS.update(STARTER_KEYS)
+PUBLIC_MODELS = set(EXAMPLE_KEYS) | {EXAMPLES / name for name in (
+    "TIT_10x-NN.h5", "WSe2_EVE Microscope_10x_ALPHA-NN.h5",
+    "WSe2_EVE Microscope_20x_ALPHA-NN.h5", "WSe2_EVE Microscope_50x_ALPHA-NN.h5",
+    "WSe2_EVE Microscope_50x - BETA_M1(90+)-NN.h5",
+    "WSe2_EVE Microscope_50x - BETA_M2(95+)-NN.h5",
+)}
+
+
+def public_label(path):
+    """Only the fixed example catalogue may supply names to a provider."""
+    return display_name(path) if Path(path) in PUBLIC_MODELS else "custom detector"
+
+
+def bundled_detectors():
+    return {display_name(p): p for p in PUBLIC_MODELS
+            if p.is_file() and p.resolve() == p}
 
 
 def models_in(folder):

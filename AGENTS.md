@@ -116,6 +116,11 @@ exceptions. Keep the original tabs useful for manual work.
   Stay offline until the user connects. Use the native runtime once a model
   is available. Keep alternate chat modes in Expert and preserve the current
   thread when changing menu visibility.
+  Shortcuts are optional. Find counts are instrument readings. Keep one
+  microscope capture per turn and stationary field. Sharing pixels requires
+  review or an explicit same-chat grant for that area. Never extend it to the
+  desktop, scan observer or saved sessions. Send only public detector labels.
+  A Find change requires confirmation and must preserve any pinned scan.
   In this mode the selected process owns the conversation. Pass ordinary messages
   unchanged. Keep native tool requests separate from generated prose. Use
   `native_runtime.py` for session transports, `native_tools.py` for app operations
@@ -288,7 +293,8 @@ checks pass decoded arrays too. Keep file checks and chip navigation independent
 Test zoom, reference colour, fixed physical dimensions and dual-model overlap
 with tests/test_view_settings.py. A crop alone does not indicate zoom.
 An explicit minimum area uses captured px². Find defaults to no live area
-cutoff for Auto and matched bundled 5× contours or cascades. Only the
+cutoff on every detector. Keep detector.py frozen for file evaluation and use
+neural_view.py for live neural area changes. Only the
 matched examples use the paired local override. Auto saves an explicit
 reference mode and re-estimates it from every field. Keep local and border colour
 prototypes separate. Preserve CNN verification and the full-frame file path.

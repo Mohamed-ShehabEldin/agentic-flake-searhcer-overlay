@@ -15,7 +15,7 @@ To keep your conversation inside a separate agent application, see
 
 ## Try the supervised agent
 
-In **Agent**, connect a provider, enable **Expert** and choose **In-app agent → Supervised agent**.
+In **Agent**, connect a provider, enable **Expert** and choose **Shortcuts → Supervised agent**.
 This starts a fresh conversation. The same menu lets you end it.
 
 Ask a question in your own words. This mode uses a continuing, isolated Codex App Server
@@ -55,7 +55,7 @@ catalogue says nothing about which objective is on the microscope.
 
 1. In **Agent**, connect ChatGPT, Ollama, Claude API, OpenAI API or DeepSeek API.
    Select a model with tool support. For this mode use Auto, Default or a single effort level.
-2. Enable **Expert** and choose **In-app agent → Investigate · read only**. This opens a fresh text conversation
+2. Enable **Expert** and choose **Shortcuts → Investigate · read only**. This opens a fresh text conversation
    in the same panel, clears pending proposals and leaves an active scan running.
 3. Ask a scientific question. For example, “Which completed scan covered more fields
    per minute? Did it also find more candidate regions per field?” Each **Reading**

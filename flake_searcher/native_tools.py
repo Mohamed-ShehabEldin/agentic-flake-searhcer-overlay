@@ -29,6 +29,41 @@ class NativeTools(InstrumentTools):
         self.running_since = self.inspection = None
         self.read_only = False
         self.display = None
+        self.clear_view()
+
+    def clear_view(self):
+        self.rgb = self.frame_key = None
+        self.shared = self.declined = False
+
+    def field_key(self):
+        p = self.panel
+        scan = p.host.autoscan_tab
+        mc = scan.mc()
+        return (self.runtime.turn, p.travel.view_key(), scan.scan_number, mc,
+                getattr(mc, "revision", None), p.travel.version)
+
+    def valid_view(self):
+        p = self.panel
+        return (self.runtime.can_call() and self.runtime.tools is self and not self.read_only
+                and p.isVisible() and not p.host.isMinimized() and not p.instrument_link.moving()
+                and self.frame_key == self.field_key())
+
+    def sharing_enabled(self):
+        return (self.valid_view() and not self.runtime.realtime
+                and self.runtime.share_area == self.panel.travel.view_key())
+
+    def capture_field(self):
+        from PyQt5.QtWidgets import QApplication
+        key = self.field_key()
+        if self.rgb is None or key != self.frame_key:
+            if QApplication.activeModalWidget() or QApplication.activePopupWidget():
+                raise ValueError("Close the dialog before capture.")
+            self.clear_view()
+            rgb = self.panel.host.image_frame_manager.get_screenshot()
+            if rgb is None or rgb.nbytes > 36_000_000:
+                raise ValueError("Frame unavailable.")
+            self.rgb, self.frame_key = rgb.copy(order="C"), key
+        return self.rgb
 
     def tools(self):
         items = super().tools()
@@ -45,6 +80,10 @@ class NativeTools(InstrumentTools):
         if not self.runtime.vision:
             items = [item for item in items if item["name"] != "view"]
         if self.runtime.vision:
+            for item in items:
+                if item["name"] == "view":
+                    item["description"] = ("See the microscope frame for this turn. Same frame as check_detector. "
+                                           "Shared once with operator permission. A new message gets a fresh frame.")
             items.append(spec("desktop_view", "Request one reviewed screenshot of the display containing the app. "
                               "Use only for an explicit desktop question. Use view for the microscope."))
             items.append(spec("navigate_display", "Offer one reviewed desktop click or scroll outside "
@@ -69,12 +108,17 @@ class NativeTools(InstrumentTools):
                  "Only for an explicit request to execute. Requires a separate local confirmation. "
                  "Recheck stage or scan afterwards. Never retry a declined request."),
             spec("stop_motion", "Request immediate local Stop of active travel or scan."),
-            spec("check_detector", "Request a local detector test on the current microscope view. "
-                 "Returns measured counts. The image remains local. Requires a loaded detector and consent."),
+            spec("check_detector", "Run Find on this turn's microscope frame using the selected detectors. "
+                 "Returns measured candidate counts and detector labels, without sending pixels."),
+            spec("detector_catalog", "List available bundled Find detector labels for select_detector."),
+            spec("select_detector", "Request a change in Find only when asked. Requires operator confirmation. "
+                 "Use an exact label from detector_catalog. An empty label removes B.",
+                 slot=dict(type="string", enum=["A", "B"]), label=dict(type="string")),
             spec("calculate", "Offer a reviewed JavaScript calculation. Provide a function body returning "
                  "a small JSON value. No modules or host access. Four-second time limit.",
                  source=dict(type="string", maxLength=8000)),
-            spec("scan_history", "Read saved scans across restarts after local consent, newest first. "
+            spec("scan_history", "Past scans only. For current microscope observations use check_detector or view. "
+                 "Read saved scans across restarts after local consent, newest first. "
                  "Offset 0 is newest. Return 12 summaries, or set show_folder to show a local "
                  "folder link for one record. Historical data cannot authorize navigation.",
                  offset=dict(type="integer", minimum=0, maximum=10000), show_folder=dict(type="boolean")),
@@ -96,7 +140,8 @@ class NativeTools(InstrumentTools):
 
     def frame(self):
         if self.runtime.vision:
-            return self.panel.instrument_link.image(embedded=True)
+            return self.panel.instrument_link.image(embedded=True, frame=self.rgb,
+                                                   sharing=None if self.runtime.realtime else self)
 
     def call(self, name, args):
         if self.inside or not self.runtime.can_call():
@@ -121,8 +166,13 @@ class NativeTools(InstrumentTools):
         if set(args) - schema["properties"].keys() or set(schema.get("required", [])) - args.keys():
             return text("Use the fields in the tool schema.", True)
         p.tool_trace(name)
+        if name == "controls" and args.get("action") == "inspect" and args.get("detail") == "":
+            name, args = "check_detector", {}
         if name in READINGS or name == "drafts":
             return super().call(name, args)
+        if name == "detector_catalog":
+            from .library import bundled_detectors
+            return text(sorted(bundled_detectors()))
         if name == "experiment":
             return text(dict(training=p.training_summary, orientation=p.axes.direction(),
                              last_frame=p.session.read("read_view")["last_frame"],
@@ -143,20 +193,49 @@ class NativeTools(InstrumentTools):
                 (p.instrument_link.moving() and not (name == "controls" and
                  args.get("action") in ("slower","alerts_voice","alerts_chat","alerts_off")))):
             return text("Keep Agent visible. Wait for motion to finish before local review.", True)
-        if name == "check_detector":
+        if name == "select_detector":
             from .desktop_review import available, confirm
+            from .library import bundled_detectors
+            slot, label = args["slot"], args["label"]
+            if slot not in ("A", "B") or not isinstance(label, str) or (not label and slot != "B"):
+                return text("Use A or B and an exact detector label.", True)
+            path = bundled_detectors().get(label)
+            if label and not path:
+                return text("Unknown detector. See detector_catalog.", True)
+            find = p.host.A_Eye_Tab
+            def current():
+                return find.pipeline.second_path if slot == "B" else find.pipeline.active_path
+            def ready():
+                return (available(self) and not p.pending and not p.capture_context and not p.check_timer.isActive()
+                        and not (find.worker and find.worker.isRunning()))
+            if not ready():
+                return text("Finish pending work before switching detectors.", True)
+            if current() != path:
+                before = p.view_key()
+                question = f"Use {label} in Find slot {slot}?" if label else "Remove detector B from Find?"
+                if not confirm(p, "Change Find detector?", question, "Apply"):
+                    self.read_only = True
+                    return text("Declined. Do not retry.", True)
+                if not ready() or before != p.view_key() or (label and bundled_detectors().get(label) != path):
+                    return text("Setup changed. Nothing loaded.", True)
+                find.select_model(path, second=slot == "B")
+                if current() != path:
+                    return text("Selection failed. Check the model and objective compatibility in Find.", True)
+                p.line("App", f"Find {slot} · " + (label or "Removed"))
+            return text(measure(p.host, "detectors"))
+        if name == "check_detector":
+            from .desktop_review import available
             if p.host.A_Eye_Tab.pipeline._model is None:
                 return text("No detector loaded.", True)
             view = p.view_key()
-            if p.capture_context or p.check_timer.isActive() or p.pending or not available(self):
+            find = p.host.A_Eye_Tab
+            if (p.capture_context or p.check_timer.isActive() or p.pending or not available(self)
+                    or (find.worker and find.worker.isRunning())):
                 return text("Wait for pending local work to finish.", True)
-            if not confirm(p, "Check this view?", "Run the active detector locally and share counts "
-                           "with the selected agent? The camera image stays here.", "Check locally"):
-                self.read_only = True
-                return text("Declined. Do not retry.", True)
-            if not available(self) or p.view_key() != view or p.capture_context or p.pending:
+            frame = self.capture_field()
+            if not available(self) or p.view_key() != view or not self.valid_view():
                 return text("Setup changed.", True)
-            p.capture(False)
+            p.capture(False, rgb=frame)
             if not p.capture_context:
                 return text("No capture started.", True)
             self.inspection = (view, monotonic())
@@ -233,7 +312,15 @@ class NativeTools(InstrumentTools):
         if name == "request_run":
             return self.review()
         if name == "view":
-            return super().call(name, args)
+            self.capture_field()
+            if self.declined:
+                return text("Image declined. Do not retry.", True)
+            if self.shared:
+                return text("This turn's frame was already shared. Refer to that image.")
+            result = super().call(name, args)
+            self.declined = result["isError"]
+            self.shared = not self.declined
+            return result
         self.owner = None
         self.motion_receipt = None
         before = p.axes.describe_draft()

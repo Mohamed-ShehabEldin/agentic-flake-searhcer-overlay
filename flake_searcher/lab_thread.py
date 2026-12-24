@@ -71,6 +71,15 @@ def measure(window, name):
                       "motion_active"),
             "detectors": ("models", "detector_settings", "overlay_size_px")}[name]
     reading = {k: data[k] for k in keys if k in data}
+    if name == "detectors":
+        from .library import loaded_description, public_label
+        def describe(pipeline):
+            return dict(slots={slot: dict(label=public_label(path), type=loaded_description(model))
+                               for slot, path, model in (("A", pipeline.active_path, pipeline._model),
+                                                         ("B", pipeline.second_path, pipeline.second_model))
+                               if path and model is not None}, live_view=pipeline.view.label)
+        reading["find"] = describe(window.A_Eye_Tab.pipeline)
+        reading["running_scan"] = describe(tab.worker.pipeline) if tab.worker else None
     if name == "stage":
         reading["motion_active"] = bool(data["motion_active"] or window.manual_tab.has_active_motion()
                                         or tab.has_active_jogging())

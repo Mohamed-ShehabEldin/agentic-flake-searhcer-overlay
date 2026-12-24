@@ -37,7 +37,11 @@ class ViewDialog(QDialog):
         note("Minimum flake area in this view")
         self.area_mode = QComboBox()
         self.area_mode.setAccessibleName("Minimum flake area")
-        self.area_mode.addItem("Model default" + (f" ({limits[0]:,} px²)" if len(set(limits)) == 1 else " per model"))
+        has_nn = any(m is not None and not isinstance(m, LocalDetector)
+                     for m in (parent.pipeline._model, parent.pipeline.second_model))
+        limit = ("5 grid points" if not limits else
+                 f"{limits[0]:,} px²" if len(set(limits)) == 1 and not has_nn else "per model")
+        self.area_mode.addItem(f"Model default ({limit})")
         self.area_mode.addItem("Set area in screen pixels")
         self.area_mode.addItem("No minimum area")
         self.area_mode.setCurrentIndex(0 if view.min_area_px is None else 1 if view.min_area_px else 2)
@@ -87,7 +91,7 @@ class ViewDialog(QDialog):
                 note("Local contrast uses the matching 5× Colour local model on this view "
                      "before the usual contour and optional CNN checks.")
             note("For fixed RGB, test a full photo under the same lighting first.")
-        note("Only live .flake.json checks and new scans use these settings. "
+        note("These settings apply to microscope checks and new scans. "
              "Check a known flake and a blank field.")
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.Reset)
         buttons.accepted.connect(self.accept)
@@ -103,7 +107,7 @@ class ViewDialog(QDialog):
 
     def show_area(self):
         self.area.setVisible(self.area_mode.currentIndex() == 1)
-        allow_scale = self.calibrated or self.area_mode.currentIndex() == 0
+        allow_scale = self.calibrated or (bool(self.parent().view_models()) and self.area_mode.currentIndex() == 0)
         self.scale_option.setVisible(allow_scale)
         if not allow_scale:
             self.scale_option.setChecked(False)
@@ -308,7 +312,7 @@ class A_Eye_Tab(QWidget):
         self.fixed_model_note.setVisible(bool(active))
         self.fixed_model_note.setToolTip("\n".join(str(p) for p in (active, second) if p))
         self.inspection_group.setEnabled(self.pipeline._model is not None)
-        self.view_btn.setVisible(bool(self.view_modes()))
+        self.view_btn.setVisible(self.pipeline._model is not None)
         self.update_view_button()
 
     def update_view_button(self):
@@ -325,12 +329,7 @@ class A_Eye_Tab(QWidget):
         return bool(border) and all(m.local_proposals is not None for m in border)
 
     def default_view(self):
-        # Both JSON detectors share one area setting. Don't disable the size
-        # filter on a different detector just because its partner supports local.
-        models = self.view_models()
-        if models and all(m.local_proposals is not None or m.data["mode"] in REFERENCES for m in models):
-            return ViewSettings(min_area_px=0, local=self.supports_local())
-        return ViewSettings()
+        return ViewSettings(min_area_px=0, local=self.supports_local())
 
     def view_modes(self):
         return {model.data["mode"] for model in self.view_models()}
@@ -437,7 +436,7 @@ class A_Eye_Tab(QWidget):
                 self.photo_bg = None
                 self.chose_model_lineEdit.setText(str(path))
                 self.chose_model_lineEdit.setToolTip(str(path))
-            if follow_defaults or not self.view_modes():
+            if follow_defaults:
                 self.pipeline.view = self.default_view()
             elif not self.view_modes() & {"contrast", "contour"} or (
                     self.pipeline.view.local and not self.supports_local()):
@@ -512,9 +511,10 @@ class A_Eye_Tab(QWidget):
         self.worker.error.connect(self._on_folder_error)
         self.worker.start()
 
-    def check_current_window(self, *, done=None, failed=None):
+    def check_current_window(self, *, done=None, failed=None, rgb=None):
         try:
-            rgb = self.image_frame_manager.get_screenshot()
+            if rgb is None:
+                rgb = self.image_frame_manager.get_screenshot()
             bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
             self._run_inference(bgr, done=done, failed=failed)
         except Exception as e:

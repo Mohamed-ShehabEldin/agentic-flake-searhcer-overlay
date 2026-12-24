@@ -168,8 +168,12 @@ colour, morphology, shape, calibrated dimensions and CNN checks. Check the
 capture again after changes to the displayed scale. 200 px² is a starting
 point, with no universal physical size.
 
-Find starts with local contrast and no minimum area when every selected JSON
-model is a bundled 5× contour or cascade with a matching local calibration.
+Find starts with no minimum area for all live detectors. For neural networks,
+the area of one sample is the frame area divided by the number of grid cells.
+The live overlay leaves unmatched pixels visible. Model default restores
+the historical five-sample filter. The nonzero-class convention is unchanged.
+Find starts with local contrast when all active border-based models are
+bundled 5× contours or cascades with matching local calibrations.
 File tests keep their original settings. Local mode pairs each such detector
 with the same target’s Colour local calibration. It smooths the image, estimates
 the local background using a median on a reduced grid, then compares each

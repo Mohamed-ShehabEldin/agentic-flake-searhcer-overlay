@@ -12,7 +12,7 @@ from .agent import STARTERS, starter_path, local_motion
 from .agent_actions import ScanPlan, apply_action, state_key
 from .scan_alerts import MODES
 from .lab_guide import MATERIALS, KINDS
-from .library import EXAMPLE_KEYS, STARTER_KEYS, display_name, library_root
+from .library import EXAMPLE_KEYS, public_label, display_name, library_root
 from .pipeline import AutoScanPipeline
 from .trial import advice
 from .field_dialogue import field_request
@@ -287,8 +287,7 @@ class ScanConversation:
             before = settings(self.past[-1][0])
             data["previous_values"] = {k: v for k, v in before.items() if data.get(k) != v}
         if self.preview and self.preview.active_path:
-            key = STARTER_KEYS.get(Path(self.preview.active_path))
-            data["proposed_detector"] = STARTERS.get(key, "custom detector")
+            data["proposed_detector"] = public_label(self.preview.active_path)
         return data
 
     def revise(self, edits):

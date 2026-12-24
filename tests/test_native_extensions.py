@@ -221,7 +221,7 @@ class SavedTests(unittest.TestCase):
         w.A_Eye_Tab.select_model(str(starter_path("bn-thin-5x")))
         image = np.full((240, 360, 3), [201, 93, 171], np.uint8)
         with patch.object(w.image_frame_manager, "get_screenshot", return_value=image), \
-                patch("flake_searcher.desktop_review.confirm", return_value=True), \
+                patch("flake_searcher.desktop_review.confirm", side_effect=AssertionError("unexpected prompt")), \
                 patch.object(r, "write") as send:
             r.from_codex(dict(method="item/tool/call",id=39,params=dict(threadId=r.thread,
                 turnId=r.turn,tool="check_detector",arguments={})))
@@ -230,6 +230,92 @@ class SavedTests(unittest.TestCase):
             self.assertEqual([i["type"] for i in items], ["inputText"])
             self.assertEqual(json.loads(items[0]["text"])["local_detection"], self.panel.last_check[1])
             self.assertEqual(self.trial.mc.get_x(), 0)
+
+    def test_microscope_and_find_share_one_capture_per_turn(self):
+        from flake_searcher.library import starter_path
+        tools = self.begin()
+        w = self.trial.window
+        w.A_Eye_Tab.select_model(starter_path("gr-monolayer-5x"))
+        rgb = np.full((240, 360, 3), [201, 93, 171], np.uint8)
+        dialogs = []
+        def approve(box):
+            dialogs.append(box.windowTitle())
+            self.assertIsNotNone(box.checkBox())
+            self.assertFalse(box.checkBox().isChecked())
+            return QMessageBox.Yes
+        with patch.object(w.image_frame_manager, "get_screenshot", return_value=rgb) as grab, \
+                patch.object(QMessageBox, "exec_", approve):
+            first = tools.call("view", {})
+            self.assertFalse(first["isError"])
+            self.assertEqual(first["content"][1]["type"], "image")
+            self.assertEqual(len(tools.call("view", {})["content"]), 1)
+            self.assertFalse(tools.call("check_detector", {})["isError"])
+            wait_until(lambda: self.panel.last_check is not None, 5)
+            np.testing.assert_array_equal(self.panel.last_check[2], rgb[:, :, ::-1])
+            self.assertEqual(grab.call_count, 1)
+            self.assertEqual(len(dialogs), 1)
+            self.r.turn = "another"
+            self.assertFalse(tools.call("check_detector", {})["isError"])
+            wait_until(lambda: self.panel.last_check is not None, 5)
+            self.assertFalse(tools.call("view", {})["isError"])
+            self.assertEqual(grab.call_count, 2)
+            self.assertEqual(len(dialogs), 2)
+
+    def test_image_permission_ends_on_area_change_and_decline_blocks_reprompt(self):
+        tools = self.begin()
+        p = self.panel
+        rgb = np.zeros((150, 160, 3), np.uint8)
+        def allow(box):
+            box.checkBox().setChecked(True)
+            return QMessageBox.Yes
+        with patch.object(p.host.image_frame_manager, "get_screenshot", return_value=rgb), \
+                patch.object(QMessageBox, "exec_", allow):
+            self.assertFalse(tools.call("view", {})["isError"])
+        self.assertTrue(p.end_sharing.isVisible())
+        with patch.object(p.host.image_frame_manager, "get_screenshot", return_value=rgb), \
+                patch.object(QMessageBox, "exec_", return_value=QMessageBox.Cancel) as dialog:
+            self.r.turn = "new"
+            self.assertFalse(tools.call("view", {})["isError"])
+            dialog.assert_not_called()
+            with patch.object(p.travel, "view_key", return_value=(8, 10, 20, 30)):
+                self.r.update_status()
+                self.assertFalse(p.end_sharing.isVisible())
+                self.assertTrue(tools.call("view", {})["isError"])
+                self.assertTrue(tools.call("view", {})["isError"])
+                dialog.assert_called_once()
+        self.r.allow_sharing()
+        self.panel.clear_chat()
+        self.assertIsNone(self.r.share_area)
+
+    def test_detector_identity_switch_and_private_redaction(self):
+        from flake_searcher.library import EXAMPLES, display_name, bundled_detectors, models_in
+        tools = self.begin()
+        w = self.trial.window
+        find = w.A_Eye_Tab
+        def read():
+            return json.loads(tools.call("detectors", {})["content"][0]["text"])["reading"]
+        self.assertEqual(set(bundled_detectors().values()), set(models_in(EXAMPLES)))
+        first = EXAMPLES / "Graphene-monolayer-5x-Contours-CNN.flake.json"
+        second = EXAMPLES / "hBN-thin-5x-Colour-RGB.flake.json"
+        find.select_model(first)
+        self.assertEqual(read()["models"], [display_name(first)])
+        self.assertIn("CNN", read()["find"]["slots"]["A"]["type"])
+        with patch("flake_searcher.desktop_review.confirm", return_value=True) as approve:
+            self.assertTrue(tools.call("select_detector", dict(slot="A", label="../secret.h5"))["isError"])
+            approve.assert_not_called()
+            self.assertFalse(tools.call("select_detector", dict(slot="B", label=display_name(second)))["isError"])
+            self.assertEqual(read()["find"]["slots"]["B"]["label"], display_name(second))
+            self.assertFalse(tools.call("select_detector", dict(slot="B", label=""))["isError"])
+            self.assertFalse(tools.call("select_detector", dict(slot="A", label=display_name(second)))["isError"])
+        self.assertEqual(find.pipeline.active_path, second)
+        with patch("flake_searcher.desktop_review.confirm", return_value=False):
+            self.assertTrue(tools.call("select_detector", dict(slot="A", label=display_name(first)))["isError"])
+        self.assertEqual(find.pipeline.active_path, second)
+        private = self.folder / "private-lab-name.flake.json"
+        private.write_bytes(first.read_bytes())
+        find.select_model(private)
+        self.assertNotIn("private-lab-name", json.dumps(read()))
+        self.assertEqual(read()["models"], ["custom detector"])
 
     def test_training_advice_reuses_native_thread_and_blocks_changes(self):
         tools = self.begin()

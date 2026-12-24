@@ -4,8 +4,9 @@ Available since Agentic Flake Searcher v0.5.0. Start with the stage disconnected
 
 1. Launch the app with **Start Agentic Flake Searcher.cmd** on Windows or the
    **.command** launcher on Mac. Open **Agent**. [Update an older installation](../README.md#update-or-go-back-to-an-older-version).
-2. Connect the provider and select a model. Since v0.5.2, the bottom menu
-   changes to **In-app agent** automatically. Stay there during scans.
+2. Connect the provider and select a model. The in-app agent starts automatically.
+   **Shortcuts** opens optional controls and settings. It was labelled
+   **In-app agent** in v0.5.2 through v0.5.9. Stay in the same chat during scans.
    On v0.5.0 and v0.5.1, choose **Actions → Start in-app agent** once.
 3. Ask a question in your own words. You can change topics, ask for an explanation,
    ask the agent to inspect readings or revise a plan. Check the actual preview
@@ -42,7 +43,7 @@ happen in one exchange. The runtime has a finite context.
 - **Cancel** interrupts a text reply and withdraws its local proposals. When the runtime
   confirms the interruption, keep chatting in that thread. Use **Stop** to halt a scan
   or motor travel. Cancelling a reply does not undo an executed command.
-- For continuity across restarts, open **In-app agent → Saved chats · new, resume or delete…**
+- For continuity across restarts, open **Shortcuts → Saved chats · new, resume or delete…**
   and choose **New saved conversation** before beginning. This replaces the current chat.
   Sign in again with the same provider and choose the same model to reopen a saved chat.
   The next message resumes the last checkpoint through Codex thread resume or Claude
@@ -64,14 +65,18 @@ happen in one exchange. The runtime has a finite context.
   image attachments, tool calls and approvals. A reply may still mention image contents.
   Verify current readings before continuing. Switching accounts, models or modes or
   choosing **Clear** forgets this history. There is no automatic command replay.
-- For another day, choose **In-app agent → Save conversation…** to review and save
+- For another day, choose **Shortcuts → Save conversation…** to review and save
   visible text locally. Choose **Open notes or files…**, open the file, keep the relevant
   part and select **Use in chat**. The next text message includes the reviewed excerpt.
   Remove personal data and check which provider will receive it. This is optional,
   with no automatic transcript file for temporary conversations.
 
-For local Ollama, a successful tool call gives the model up to five more minutes
-to respond, capped at ten minutes total per turn. **Cancel** ends the request.
+For local Ollama, the status line shows startup, waiting for output, reasoning
+or tool use and elapsed time. Streamed reasoning, reply text and successful
+tool calls refresh a five-minute inactivity timer. The total limit is ten
+minutes per turn. **Cancel** ends the request. A timeout before output can
+occur during model loading or prompt processing. Check available memory and
+try a smaller installed model with tools and vision if needed.
 This never extends movement approvals. If a preview expires while the model
 works, check the stage and request a fresh preview before taking action.
 
@@ -79,7 +84,16 @@ works, check the stage and request a fresh preview before taking action.
 
 - The runtime can request current Stage, detector and scan readings. A controller
   acknowledgement does not establish that the sample moved.
-- On a vision-capable model, review each requested microscope frame or display image.
+- **Find** runs on this PC. The agent can read detector settings and request
+  counts without a popup. The agent sees bundled model labels and the type
+  of a private model. It can offer a specific bundled detector for slot A or B.
+  Check the label and approve the switch. Private filenames stay local.
+- The image and Find result use the same microscope capture within a request
+  while the field stays stationary. Each new question can get a fresh frame.
+  Review the image before sharing. The optional checkbox allows subsequent
+  requests from the same screen area in this chat. Anything covering the
+  area can be shared. Use **Shortcuts → Stop sharing microscope views**, leave
+  Agent or clear the chat to end the grant. Desktop captures always need review.
   **Desktop view includes other windows on that display.** Cancel if anything private
   is visible. The approved image can remain in the provider's context.
 - After a reviewed desktop image, the model can propose a location. Check the red
@@ -104,8 +118,7 @@ works, check the stage and request a fresh preview before taking action.
   detector selection and training, can be offered as on-screen controls.
 - After an approved jog the native agent waits up to 30 seconds for the controller result.
   It can investigate the result and propose a further step. Each operation needs approval.
-  To check the current view, approve a local detector test. It sends counts and shows
-  the annotated picture locally. Training Help uses the current native thread for
+  Detector checks show the annotated picture here. Training Help uses the current native thread for
   read-only advice from review counts. You retain control of labels and model selection.
 - After consent, the agent can look up earlier scan summaries and show a clickable local
   folder link. Custom model names, paths and previous coordinates stay out of that tool.
@@ -124,7 +137,7 @@ the recorded field position from the most recent scan on the same connection
 with unchanged Z. Several regions can share a field and overlap can count a
 flake more than once. The start position is a corner only if you began there.
 
-Start the scan, return to Agent and choose **In-app agent → Watch this scan…** or ask
+Start the scan, return to Agent and choose **Shortcuts → Watch this scan…** or ask
 the agent to monitor it. Enter the scientific objective and approve counts or, on
 vision-capable models, detector overlays. The app samples the running scan while
 Agent is visible, at most ten updates per approval with at least 15 seconds between

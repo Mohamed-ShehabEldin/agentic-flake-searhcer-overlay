@@ -84,7 +84,7 @@ class Controls(unittest.TestCase):
                     p.api_key = "fixture"
                     p.catalog_ready([dict(id="sample", checked=True, tools=True, effort=["high"])])
                     self.assertTrue(p.native_mode.isChecked())
-                    self.assertEqual(p.quick.text(), "In-app agent")
+                    self.assertEqual(p.quick.text(), "Shortcuts")
                     self.assertTrue(p.watch_scan.isVisible() and p.saved_chats.isVisible())
                     self.assertFalse(any(action.isVisible() for action in (
                         p.investigate, p.operator_mode, p.native_mode, p.instrument_link.action)))
@@ -100,7 +100,7 @@ class Controls(unittest.TestCase):
                     self.assertEqual(p.chat_generation, generation)
                     self.assertTrue(p.native_mode.isChecked())
                     p.clear.click()
-                    self.assertEqual(p.quick.text(), "In-app agent")
+                    self.assertEqual(p.quick.text(), "Shortcuts")
             p.provider.setCurrentIndex(OFFLINE)
             self.assertFalse(p.native_mode.isChecked())
             self.assertEqual(p.quick.text(), "Actions")

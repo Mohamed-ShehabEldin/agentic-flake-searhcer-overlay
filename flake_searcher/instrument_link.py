@@ -145,7 +145,7 @@ class InstrumentLink(QObject):
             self.action.setVisible(self.panel.expert)
             self.panel.line("App", "External agent disconnected.")
 
-    def image(self, *, embedded=False, desktop=False):
+    def image(self, *, embedded=False, desktop=False, frame=None, sharing=None):
         import cv2
         from PyQt5.QtWidgets import QMessageBox
         from PyQt5.QtCore import Qt
@@ -161,6 +161,8 @@ class InstrumentLink(QObject):
             if not pix.scaled(2200, 1600, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(buffer, "PNG"):
                 return
             rgb = cv2.imdecode(np.frombuffer(bytes(buffer.data()), dtype=np.uint8), cv2.IMREAD_COLOR)[:, :, ::-1]
+        elif frame is not None and embedded:
+            rgb = frame
         else:
             rgb = self.panel.host.image_frame_manager.get_screenshot()
         if rgb is None or rgb.nbytes > 36_000_000:
@@ -168,17 +170,29 @@ class InstrumentLink(QObject):
         rgb = rgb.copy(order="C")
         h, w = rgb.shape[:2]
         box = QMessageBox(self.panel)
+        box.setWindowTitle("Review image before sharing")
         target = self.panel.provider.currentText() if embedded else "the external agent and its provider"
         scope = "entire display, including other windows" if desktop else "single image"
         box.setText(f"Share this {scope} with {target}? It may stay in the conversation.")
+        remember = None
+        if sharing is not None and embedded and not desktop:
+            from PyQt5.QtWidgets import QCheckBox
+            box.setText(f"Share this microscope view with {target}? It may stay in the conversation.")
+            remember = QCheckBox("Also allow requested views from this area\nwhile this chat stays open in Agent")
+            box.setCheckBox(remember)
+            box.setInformativeText("Anything covering this area will be visible. Stop sharing in Shortcuts.")
         pix = QPixmap.fromImage(QImage(rgb.data, w, h, rgb.strides[0], QImage.Format_RGB888))
         box.setIconPixmap(pix.scaled(740 if desktop else 400, 470 if desktop else 320,
                                      Qt.KeepAspectRatio, Qt.SmoothTransformation))
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
-        if box.exec_() == QMessageBox.Yes:
+        if (remember and sharing.sharing_enabled()) or box.exec_() == QMessageBox.Yes:
+            if sharing is not None and not sharing.valid_view():
+                return
             ok, encoded = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
             if ok and encoded.nbytes < 12_000_000:
+                if remember and remember.isChecked():
+                    sharing.runtime.allow_sharing()
                 if embedded:
                     self.panel.log.picture(rgb[:, :, ::-1].copy(), "Shared display" if desktop else "Shared microscope view")
                 return encoded.tobytes()

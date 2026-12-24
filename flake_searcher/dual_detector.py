@@ -6,7 +6,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from .detector import test_grid_batched
+from .neural_view import neural_grid
 from .local_detector import LocalDetector, ViewSettings, read_image, reference_rgb
 
 
@@ -20,8 +20,8 @@ def detect_pair(image, models, ratio, batch_size, radius, view=ViewSettings()):
     def mask_for(model):
         if isinstance(model, LocalDetector):
             return model.regions(frame, ratio, view)[0]
-        mask, _, _stats = test_grid_batched(frame, model, ratio=ratio,
-                                            batch_size=batch_size, radius=0)
+        mask, _, _stats = neural_grid(frame, model, ratio=ratio, batch_size=batch_size,
+                                      radius=0, min_area_px=view.min_area_px)
         # Legacy sampling spreads floor(size / stride) cells across the frame.
         # Map each fixed-stride sample to the corresponding legacy cell.
         rows = np.arange(ratio // 2, h, ratio) * mask.shape[0] // h

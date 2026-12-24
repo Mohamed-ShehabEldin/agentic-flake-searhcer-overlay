@@ -174,7 +174,9 @@ class NativeTests(unittest.TestCase):
         self.assertFalse(tools.call("edit_scan",dict(x_steps="27"))["isError"])
         scan = tools.drafts()["scan"]
         self.assertEqual((scan["x_steps"],scan["y_steps"],scan["empty_frames"]),(27,42,2))
-        with patch.object(self.p.instrument_link,"image",side_effect=[None,b"image"]) as capture:
+        with patch.object(self.p.host.image_frame_manager, "get_screenshot",
+                          return_value=np.zeros((50, 60, 3), np.uint8)), \
+                patch.object(self.p.instrument_link,"image",side_effect=[None,b"image"]) as capture:
             self.assertTrue(tools.call("desktop_view",{})["isError"])
             capture.assert_called_once_with(embedded=True, desktop=True)
             self.assertEqual(tools.call("view",{})["content"][1]["data"],"aW1hZ2U=")
@@ -277,6 +279,32 @@ class NativeTests(unittest.TestCase):
         self.assertFalse(self.runtime.active)
         self.assertFalse(self.p.pending)
         self.assertEqual((self.t.mc.get_x(),self.t.mc.get_y()),(0,0))
+
+    def test_ollama_progress_is_scoped_bounded_and_reports_the_phase(self):
+        with patch.object(self.p.transport, "ollama"):
+            self.configure(OLLAMA)
+        self.begin()
+        r = self.runtime
+        r.deadline = 850
+        r.timer.start(1000)
+        params = dict(threadId="thread", turnId="stale", delta="private generated text")
+        with patch("flake_searcher.native_runtime.monotonic", return_value=300) as now:
+            r.from_codex(dict(method="item/reasoning/textDelta", params=params))
+            self.assertEqual(r.timer.interval(), 1000)
+            params["turnId"] = r.turn
+            r.from_codex(dict(method="item/reasoning/textDelta", params=params))
+            self.assertEqual(r.timer.interval(), 300000)
+            self.assertIn("Reasoning", self.p.hint.text())
+            now.return_value = 844
+            r.timer.start(1000)
+            r.from_codex(dict(method="item/agentMessage/delta", params=params))
+            self.assertEqual(r.timer.interval(), 6000)
+            now.return_value = 851
+            r.timed_out()
+        self.assertIn("10-minute turn limit", self.p.log.toPlainText())
+        self.assertIn("Writing reply", self.p.log.toPlainText())
+        self.assertNotIn("private generated text", self.p.log.toPlainText())
+        self.assertFalse(r.active)
 
     def test_codex_cancel_drains_old_turn_without_losing_thread(self):
         r = self.runtime
