@@ -94,7 +94,7 @@ class DirectionTests(unittest.TestCase):
             seek.observe(field())
         with self.assertRaisesRegex(ValueError, "lost"):
             seek.observe(field(100))
-        seek.used["Y"] = 10000
+        seek.used["Y"] = seek.limits["Y"]
         seek.pending = None
         with self.assertRaisesRegex(ValueError, "limit"):
             seek.observe(field()+1)
@@ -399,13 +399,15 @@ class SetupTests(unittest.TestCase):
             self.assertIn("if the PC fails", d.guide.text())
             d.reference = CHIP
             d.refresh()
+            self.assertIn("Y +100000, X -100000", d.note.text())
+            self.assertFalse(d.start.isEnabled())
             for a in "XY":
-                self.assertEqual(d.caps[a].value(), 10000)
+                self.assertEqual(d.caps[a].value(), 100000)
                 d.confirm.setChecked(True)
                 self.assertTrue(d.start.isEnabled())
-                d.caps[a].setValue(100000)
+                d.caps[a].setValue(1000)
                 self.assertFalse(d.start.isEnabled())
-            self.assertIn("Y +100000, X -100000", d.note.text())
+            self.assertIn("Y +1000, X -1000", d.note.text())
             return 0
         with patch.object(ChipDialog, "exec_", new=cancel), patch.object(
                 self.window.image_frame_manager, "get_screenshot", return_value=field()):

@@ -6,7 +6,7 @@ from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (QSizePolicy, QGroupBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QFileDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
 from .chip_scan import ChipPlan
-from .stage_map import CORNERS, MAX_SEARCH_STEPS, route_description, seek_axes
+from .stage_map import CORNERS, DEFAULT_SEARCH_STEPS, MAX_SEARCH_STEPS, route_description, seek_axes
 
 
 def spin(low, high, value):
@@ -162,7 +162,7 @@ class ChipDialog(QDialog):
             for motor in "XY":
                 self.pitch[motor] = spin(1, 1000, 1000)
                 self.pitch[motor].setToolTip("Most steps between camera checks. The last step can be smaller.")
-                self.caps[motor] = spin(1, MAX_SEARCH_STEPS, 10000)
+                self.caps[motor] = spin(1, MAX_SEARCH_STEPS, DEFAULT_SEARCH_STEPS)
                 self.caps[motor].setToolTip(
                     f"Maximum total {motor} travel from here in steps (1–{MAX_SEARCH_STEPS:,}). "
                     "Enter only the distance you have checked clear.")
@@ -170,7 +170,7 @@ class ChipDialog(QDialog):
                 rate.setDecimals(3)
                 rate.setRange(.008, .4)
                 rate.setSingleStep(.01)
-                rate.setValue(.1)
+                rate.setValue(.4)
                 rate.setSuffix(" rev/s")
                 for box in (self.pitch[motor], self.caps[motor], rate):
                     box.setVisible(motor in motors)
@@ -188,12 +188,13 @@ class ChipDialog(QDialog):
             label = "corner" if corner in CORNERS else "edge"
             title.setText(f"Find the {corner} {label}")
             target = "both edges are visible together" if corner in CORNERS else "the requested edge is visible"
-            guide.setText(f"Click bare chip in the picture. Green should cover the chip. {axes.describe()}. "
+            guide.setText(f"Click bare chip. Green should cover the chip. {axes.describe()}.\n"
                           f"The stage stops automatically when {target}, tracking fails, "
                           "or it reaches a limit (travel, 200 increments per axis or 180 s).\n"
-                          "Stop motion or Esc blocks the next command. The current command can finish. "
-                          "Before moving, check how to stop the stage if the PC fails. "
-                          "USB alone is unreliable. The supplied Nano code cannot sense end stops.")
+                          "Increment sets the maximum steps between images. Reduce each limit to the "
+                          "distance checked clear from here. The Nano cannot sense end stops.\n"
+                          "Stop motion or Esc blocks the next command. Check how to stop the stage "
+                          "if the PC fails. USB alone is unreliable.")
             self.confirm.setText("I checked the live view, directions, clearance and independent stop")
         self.refresh()
 

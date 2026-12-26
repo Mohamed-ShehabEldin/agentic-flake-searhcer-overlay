@@ -70,10 +70,11 @@ class UnsupportedAxisError(MotionError):
 
 class StageCommunicationError(MotionError):
     """Only controlled categories may enter chat. Keep driver text local."""
-    def __init__(self, message, reason="serial I/O failure", phase="controller"):
+    def __init__(self, message, reason="serial I/O failure", phase="controller", *, missing_lf=False):
         super().__init__(message)
         self.reason = reason
         self.phase = phase
+        self.missing_lf = missing_lf
 
 
 class MotionWorker(QThread):
@@ -259,7 +260,8 @@ class MotionController:
         if raw in (body, body + b"\r"):
             ending = "CR only" if raw.endswith(b"\r") else "no terminator"
             raise StageCommunicationError(
-                f"Incomplete reply, missing newline ({ending}, {len(raw)} bytes).", "incomplete reply"
+                f"Incomplete reply, missing newline ({ending}, {len(raw)} bytes).",
+                "incomplete reply", missing_lf=True
             )
         try:
             raw.decode("utf-8")
@@ -366,7 +368,10 @@ class MotionController:
         message = f"{phase.capitalize()}: {message} {outcome}"
         self._invalidate_and_close(message, failure=True)
         print(f"[MC] {message}")
-        raise StageCommunicationError(message, reason, phase) from error
+        raise StageCommunicationError(
+            message, reason, phase,
+            missing_lf=isinstance(error, StageCommunicationError) and error.missing_lf
+        ) from error
 
     def _invalidate_and_close(self, reason, *, failure=False):
         with self._state_lock:

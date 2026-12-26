@@ -170,8 +170,8 @@ stage disconnected until you know how to stop the equipment safely.
    that green covers the chip. Verify the signed motor limits and
    approve. Agent seeks the top or bottom first, then the side, reading
    a fresh frame after each increment. Check the Stage step sizes (up to
-   1,000) and adjust each travel limit (initially 10,000 steps, up to
-   100,000 per motor for boundary searches only). Enter only distances
+   1,000). The goal is the visible boundary. The initial 100,000 steps per
+   motor is a search ceiling, not a distance measurement. Enter only distances
    checked clear from this position. Check the signed totals and tick
    the clearance box to enable **Find**. Editing a value clears the box.
    A search starts with each Stage speed. It allows at most 200 increments per motor and

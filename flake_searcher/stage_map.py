@@ -123,11 +123,13 @@ def edge_distance(mask, side):
 
 
 MAX_SEARCH_STEPS = 100_000
+DEFAULT_SEARCH_STEPS = 100_000
 
 
 class CornerSearch:
     """Inspect a fresh frame before each bounded single-axis movement."""
-    def __init__(self, plan, axes, corner, *, increments=(1000, 1000), limits=(10000, 10000), speeds=(.1, .1)):
+    def __init__(self, plan, axes, corner, *, increments=(1000, 1000), limits=(DEFAULT_SEARCH_STEPS,) * 2,
+                 speeds=(.4, .4)):
         if not isinstance(axes, Axes):
             raise ValueError("Choose a corner and verify both axes.")
         self.plan = plan.validate()

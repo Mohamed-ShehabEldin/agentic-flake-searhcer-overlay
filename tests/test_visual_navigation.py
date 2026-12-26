@@ -175,6 +175,31 @@ class Navigation(unittest.TestCase):
         self.assertEqual(local_edit(plan, "one chip").boundary, "edge")
         self.assertFalse(plan.edit("regular scan").save_all)
 
+    def test_corner_truncated_speed_after_completed_chunks(self):
+        from flake_searcher.stage_plans import Travel
+        speed = speed_ack(195).replace(b"\n", b"\r\n")
+        self.assertEqual(len(speed), 39)
+        serial = FakeSerial([speed, b"Y moved 50 steps.\r\n"]*9 + [speed[:-1]])
+        controller = MotionController("FAKE", serial_factory=lambda *a, **kw: serial, boot_wait_ms=0)
+        search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left")
+        self.assertEqual(search.limits, {"X": 100000, "Y": 100000})
+        job = Travel(controller, (), .4, search=search)
+        self.assertTrue(job.arm())
+        def clock():
+            return 3 if not serial.responses and not serial.tail else 0
+
+        with patch.object(job, "read_frame", return_value=surface()[300:660, 380:860]), \
+                patch("flake_searcher.motion_controller.time.monotonic", side_effect=clock):
+            job.run()
+        self.assertEqual(serial.writes, ["S 195", "Y 50"]*9 + ["S 195"])
+        self.assertEqual(job.executed, [("Y", 50)]*9)
+        self.assertIn("450 steps acknowledged", job.result)
+        self.assertIn("final newline", job.result)
+        self.assertIn("38 bytes", controller.last_failure)
+        self.assertFalse(job.ok)
+        self.assertFalse(controller.is_position_valid())
+        self.assertFalse(serial.is_open)
+
     def test_serial_byte_loss_prevents_next_command_at_either_rate(self):
         normal = speed_ack(1562).replace(b"\n", b"\r\n")
         for rate in ("2000000", "250000"):
