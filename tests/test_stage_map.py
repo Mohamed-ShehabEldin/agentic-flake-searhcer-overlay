@@ -315,6 +315,38 @@ class SetupTests(unittest.TestCase):
             self.wait()
         self.assertEqual(fields, [(0, 0), (-12, 0), (-12, 7), (0, 7)])
 
+    def test_full_corner_request_with_feature_motion_and_stage_defaults(self):
+        from test_visual_navigation import surface
+        scene = surface()
+        self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
+        for axis in "xy":
+            getattr(self.window.manual_tab, axis + "_angle_bx").setValue(1000)
+
+        def camera(*args):
+            x = 270 + round(self.mc.get_x() * .077)
+            y = 223 - round(self.mc.get_y() * .062)
+            frame = scene[y:y+360, x:x+480].copy()
+            frame[120:122, 120:232] = (255, 0, 0)
+            return frame
+
+        def approve(d):
+            d.show()
+            self.app.processEvents()
+            QTest.mouseClick(d.image, Qt.LeftButton)
+            d.confirm.setChecked(True)
+            self.assertTrue(d.start.isEnabled())
+            return 1
+
+        with patch.object(ChipDialog, "exec_", new=approve), patch.object(
+                self.window.image_frame_manager, "get_screenshot", side_effect=camera):
+            self.send("Go to the top left corner of this chip")
+            self.p.apply.click()
+            self.wait()
+        self.assertEqual(self.p.axes.corner(), "top left")
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (-1000, 1000))
+        self.assertEqual(self.mc.ser.writes, ["S 195", "Y 50"] * 20 + ["S 195", "X -50"] * 20)
+        self.assertIn("X +1000 then Y -1000", self.p.log.toPlainText())
+
     def test_corner_review_uses_live_stage_speed_and_distance(self):
         self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
         for a in "xy":
@@ -329,6 +361,7 @@ class SetupTests(unittest.TestCase):
             self.send("Go to the top left corner")
             self.p.apply.click()
         self.assertEqual(seen, [(1000, .4), (1000, .23)])
+        self.assertIn("X +1000 then Y -1000", self.p.axes.direction())
         self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
 
     def test_mapped_jog_label_and_changes_invalidate_approval(self):

@@ -76,9 +76,9 @@ class AxisGuide:
         if draft and draft.mode == "grid" and not self.active():
             return ("Regular grid uses raw +Y first, then +X between columns." if vertical else
                     "Regular grid uses raw +X first, then +Y between rows.")
-        dx = draft.dx if draft else 10
-        dy = draft.dy if draft else 10
         if self.active():
+            plan = draft or self.panel.scan_chat.fresh()
+            dx, dy = plan.dx, plan.dy
             return route_description(corner, self.active(), -dx if corner.endswith("right") else dx,
                                      dy if corner.startswith("bottom") else -dy, vertical, draft.zigzag if draft else True)
         if vertical:
