@@ -423,6 +423,9 @@ class SetupTests(unittest.TestCase):
                     self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
                 self.assertLess(d.image.geometry().bottom(), d.adjust.y())
                 self.assertGreaterEqual(d.confirm.width(), d.confirm.sizeHint().width())
+                for motor in "XY":
+                    for field in (d.pitch[motor], d.caps[motor], d.rates[motor]):
+                        self.assertGreaterEqual(field.width(), field.minimumSizeHint().width())
                 self.assertLess(d.start.geometry().bottom(), d.height())
                 self.assertFalse(d.start.isEnabled())
             d.reject()

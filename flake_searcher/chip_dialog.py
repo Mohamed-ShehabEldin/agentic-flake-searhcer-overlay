@@ -4,7 +4,7 @@ import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (QSizePolicy, QGroupBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
-    QFileDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
+    QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
 from .chip_scan import ChipPlan
 from .stage_map import (CORNERS, DEFAULT_SEARCH_STEPS, MAX_SEARCH_STEPS,
                         MAX_SEARCH_INCREMENT, route_description, seek_axes)
@@ -162,8 +162,12 @@ class ChipDialog(QDialog):
             self.setMinimumWidth(620)
             self.mode.hide()
             self.pitch, self.caps, self.rates = {}, {}, {}
-            bounds = QFormLayout()
-            bounds.setRowWrapPolicy(QFormLayout.DontWrapRows)
+            # Shared column headings leave room for seven digits and the
+            # speed suffix even with large, fixed-pitch Qt fallback fonts.
+            bounds = QGridLayout()
+            bounds.setSpacing(6)
+            for column, name in enumerate(("Motor", "Increment", "Limit", "Speed")):
+                bounds.addWidget(QLabel(name), 0, column)
             motors = [axes.command(a, d)[0] for a, d in seek_axes(corner)]
             for motor in "XY":
                 self.pitch[motor] = spin(1, MAX_SEARCH_INCREMENT, MAX_SEARCH_INCREMENT)
@@ -182,8 +186,10 @@ class ChipDialog(QDialog):
                     box.setVisible(motor in motors)
                     box.valueChanged.connect(self.refresh)
                 if motor in motors:
-                    bounds.addRow(motor + " steps", row(QLabel("Increment"), self.pitch[motor],
-                                                     QLabel("Limit"), self.caps[motor], rate))
+                    line = bounds.rowCount()
+                    bounds.addWidget(QLabel(motor + " steps"), line, 0)
+                    for column, control in enumerate((self.pitch[motor], self.caps[motor], rate), 1):
+                        bounds.addWidget(control, line, column)
             layout.insertLayout(layout.indexOf(self.note), bounds)
             self.destination.hide()
             self.settings.hide()
@@ -206,6 +212,9 @@ class ChipDialog(QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         if self.corner:
+            if self.confirm.sizeHint().width() > self.layout().contentsRect().width():
+                self.setMinimumWidth(748)
+                self.confirm.setText("I checked live video, directions,\nclearance and independent stop")
             self.fit_content()
 
     def change_axis(self, vertical):
