@@ -127,6 +127,25 @@ visible after closing the port. A failed speed acknowledgement precedes that
 move. A failed motion acknowledgement leaves travel uncertain. Never restore
 a prior coordinate by reconnecting or treating a new zero as home.
 
+The Agent stage reading includes coordinate_reference. A new app connection
+invalidates the old reference even when the port and counts match. Unchanged
+since last Agent travel requires the same connection and command revision.
+Null means unavailable. These readings do not grant approval or measure
+displacement. To validate a return, compare features in the original and
+returned views under unchanged optics and record any residual offset.
+Keep port names and connection tokens local.
+
+Smart Go indexes saved PNGs by field, coordinates, capture rectangle and
+content digest for one scan. Register the original RGB field directly to two
+settled frames. Require reciprocal SIFT matches, distributed inliers and
+agreement within half a pixel. Use raw signed XY differences from overlapping
+fields and verify both columns against the current direction map. A correction
+targets 80% of the offset with a 1 px deadband, an 8% field limit and a
+200-step combined cap inside the original return budget. Expire stale
+reviews and cancel on a changed preflight. The final measurement is read-only.
+Validate with test_smart_go.py and separately measure a supervised physical
+return against the original photo before making claims about repeatability.
+
 For Z, test with a safe dummy target first. Verify both directions,
 mechanical limits, magnification, live refresh and working distance before
 any sweep. The local worker samples 2–6 planes per side and the centre,

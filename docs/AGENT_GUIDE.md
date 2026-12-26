@@ -280,6 +280,34 @@ Alert images stay local and generating alerts needs no provider request.
    This permission expires after 10 minutes, a new scan, manual movement,
    leaving Agent or clearing chat. Choose the same action to turn it off.
 
+### Smart Go
+
+To check a return, type **Smart Go to flake 3** in Agent or select **Smart Go**
+in the candidate return dialog. Use the number from the most recent scan.
+Keep the original objective, zoom, camera orientation and overlay. Check the
+live video, clearance and physical stop before approving travel. If the step
+counts already match, the first button only compares views. Ordinary voice
+returns keep their original behavior.
+
+The app compares the original unmarked scan photo with two settled live images
+on this PC. The offset describes where features appear relative to the saved
+photo. A shift to the left does not tell you which motor to drive. Several
+candidates can share a field. Check the flake itself before using it.
+
+For a correction, check both motor directions on this connection and save all
+frames with enough overlap for the same landmarks to be visible in adjacent
+fields. Smart Go needs at least two reliable pairs per axis. If the view looks
+different or the calibration is weak, it stops after displaying what it could
+measure. A reconnect invalidates the return.
+
+A separate on-screen review shows the proposed X then Y steps. This is a
+partial correction, limited to 200 steps total and the remaining return
+budget. Stop or Esc cancels a pending recheck. If approved, the app measures
+again before moving and checks the result afterwards. It never retries.
+The physical correction is experimental. A frozen camera with compression
+noise or repeating patterns can mislead the check. Never rely on it for
+clearance, absolute position or unattended movement.
+
 Teach an extra local stop command with “when I say oh shit you stop”.
 In the development build, put the phrase first while listening or submit
 it at the start of a message. Anything after it is ignored. Use “list stop phrases” or

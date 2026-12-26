@@ -350,7 +350,7 @@ class ConversationTests(unittest.TestCase):
                     self.assertTrue(self.p.pending, self.p.log.toPlainText())
                     self.p.heard("confirm return")
                     self.wait(lambda:self.p.travel.active is None)
-                    self.assertIn("Ready.",self.p.log.toPlainText())
+                    self.assertIn("Optical position unverified.", self.p.log.toPlainText())
                 self.assertEqual(self.mc.get_x(),expected)
             self.p.heard("go to the first flake")
             self.p.heard("next one")

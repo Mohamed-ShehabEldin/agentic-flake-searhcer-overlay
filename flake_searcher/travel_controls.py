@@ -7,7 +7,13 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, 
                              QSpinBox, QDoubleSpinBox, QScrollArea, QWidget)
 
 from .agent import JOGS
+from .smart_go import SmartGo, Check, reference
 from .stage_plans import Sweep, Travel, focus_score, line_steps, reverse_steps, trace
+
+
+def chunks(dx, dy):
+    return tuple((axis, (1 if n > 0 else -1)*min(10, abs(n)-i))
+                 for axis, n in (("X", dx), ("Y", dy)) for i in range(0, abs(n), 10))
 
 
 def spin(low, high, value):
@@ -39,7 +45,7 @@ def preview(points):
 
 
 class PlanDialog(QDialog):
-    def __init__(self, parent, *, moves=(), points=(), direction=None, z=False, connected=True, destination=""):
+    def __init__(self, parent, *, moves=(), points=(), direction=None, z=False, connected=True, destination="", smart_option=False):
         super().__init__(parent)
         self.setWindowTitle("Review Z focus sweep" if z else "Review stage path")
         self.setMinimumWidth(396)
@@ -86,6 +92,14 @@ class PlanDialog(QDialog):
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
+        self.smart_go = QCheckBox("Smart Go · compare with the saved field")
+        if smart_option:
+            layout.addWidget(self.smart_go)
+            info = QLabel("Uses two live images locally. Keep the same optics and overlay. "
+                          "Any fine adjustment needs separate approval.")
+            info.setWordWrap(True)
+            layout.addWidget(info)
+        self.smart_go.toggled.connect(lambda: self.approval.setChecked(False))
         note = QLabel("Disconnected preview. Connect the stage before running." if not connected else
                       "Check the entire route and keep the disconnect within reach. "
                       "Stop or Esc prevents further steps after an in-flight command.")
@@ -163,7 +177,10 @@ class Supervisor(QObject):
         self.host = panel.host
         self.active = None
         self.memory = None
+        self.last_travel_reference = None
         self.focus = None
+        self.smart = SmartGo(self)
+        self.cancel_count = 0
         self.version = 0
         self.timer = QTimer(self)
         self.timer.setInterval(200)
@@ -173,12 +190,14 @@ class Supervisor(QObject):
         if not self.active:
             return
         if (not self.panel.isVisible() or self.host.isMinimized()
-                or (self.active.search and self.view_key() != self.capture_area)):
+                or ((self.active.search or self.active.smart) and self.view_key() != self.capture_area)):
             self.stop()
         else:
             self.active.pulse()
 
     def stop(self):
+        self.cancel_count += 1
+        self.smart.cancel()
         if self.active:
             self.active.stop()
 
@@ -257,7 +276,7 @@ class Supervisor(QObject):
             self.active.check_after = self.panel.detector_key()
         return result
 
-    def revisit(self, key, number, current_key, spoken):
+    def revisit(self, key, number, current_key, spoken, smart_requested=False):
         from .scan_memory import return_target
         scan = self.host.autoscan_tab
         try:
@@ -265,25 +284,44 @@ class Supervisor(QObject):
         except ValueError as error:
             return str(error)
         label = f"Candidate {number}" if number else "Scan start"
-        if not dx and not dy:
-            return f"Already at {label}, X {x}, Y {y}."
-        if abs(dx)+abs(dy) > 20000:
+        field = reference(scan, number) if number and not spoken else None
+        remaining = 20000 - abs(dx) - abs(dy)
+        if remaining < 0:
             return "Return exceeds 20,000 steps. Reposition closer under manual supervision."
-        moves = tuple((axis, (1 if n > 0 else -1)*min(10, abs(n)-i))
-                      for axis, n in (("X", dx), ("Y", dy)) for i in range(0, abs(n), 10))
+        if smart_requested and not field:
+            return "No saved field available for Smart Go. No motion."
+        if not dx and not dy:
+            if smart_requested:
+                self.smart.begin(Check(number, field, remaining))
+                return "Counts match. Comparing live images locally with the saved field."
+            return f"Controller counts match {label}, X {x}, Y {y}. Optical position unverified."
+        moves = chunks(dx, dy)
+        smart = None
         if spoken:
             if not self.panel.returns.allowed(scan):
                 return "Voice returns expired. Review the move on screen."
             speed = .1
         else:
-            plan = PlanDialog(self.panel, moves=moves,
+            plan = PlanDialog(self.panel, moves=moves, smart_option=bool(field),
                               destination=f"{label} · X {x}, Y {y}. X first, then Y. ")
-            if not plan.exec_() or not plan.run.isEnabled():
+            plan.smart_go.setChecked(smart_requested)
+            generation, serial = self.panel.chat_generation, self.cancel_count
+            if (not plan.exec_() or not plan.run.isEnabled() or serial != self.cancel_count
+                    or generation != self.panel.chat_generation):
                 return "Return cancelled."
             speed = plan.speed.value()
-        return self.start(key, current_key, moves, speed, destination=(label, x, y, number), spoken=spoken)
+            if field and plan.smart_go.isChecked():
+                if field.region != self.host.image_frame_manager.region():
+                    return "Smart Go needs the original overlay position and size. No motion."
+                try:
+                    field.load()
+                except Exception:
+                    return "Smart Go could not verify the original photo. No motion."
+                smart = Check(number, field, remaining)
+        return self.start(key, current_key, moves, speed, destination=(label, x, y, number),
+                          spoken=spoken, smart=smart)
 
-    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False, search=None, probe=None):
+    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False, search=None, probe=None, smart=None):
         scan, stage = self.host.autoscan_tab, self.host.manual_tab
         mc = scan.mc()
         if (not mc or not scan._controller_ready() or stage.has_active_motion() or
@@ -292,11 +330,17 @@ class Supervisor(QObject):
         job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep, returning=bool(destination),
                      search=search, probe=probe)
         job.destination = destination
+        job.smart = smart
         job.chat_generation = self.panel.chat_generation
         job.spoken = spoken
         if not job.arm():
             return "Stage unavailable. Check the connection and axis capabilities."
+        # Compare the original app reference even if the controller is reconnected
+        # before the completion signal is processed. Never expose the token.
+        job.start_connection = mc.connection_id
+        self.smart.cancel()
         self.active = job
+        self.last_travel_reference = None
         self.memory = None
         self.version += 1
         self.capture_area = self.view_key()
@@ -327,6 +371,8 @@ class Supervisor(QObject):
     def finished(self):
         from .agent_actions import state_key
         job = self.active
+        if job.ok and job.executed and job.start_connection is not None:
+            self.last_travel_reference = (job.start_connection, job.revision)
         self.timer.stop()
         self.active = None
         stage, scan = self.host.manual_tab, self.host.autoscan_tab
@@ -339,14 +385,17 @@ class Supervisor(QObject):
         scan.start_btn.setEnabled(True)
         if job.destination:
             label, x, y, number = job.destination
-            if (job.ok and job.mc is scan.mc() and job.mc.is_position_valid()
+            if (job.ok and not job.halt.is_set() and job.mc is scan.mc() and job.mc.is_position_valid()
+                    and job.mc.connection_id is job.start_connection and job.revision == job.mc.revision
                     and (job.mc.get_x(), job.mc.get_y()) == (x, y)):
                 self.panel.last_visit = (state_key(self.host), number) if number else None
-                job.result = f"Ready. {label} field at X {x}, Y {y}."
+                job.result = f"Controller ready. Counts match {label} at X {x}, Y {y}. Optical position unverified."
                 if job.spoken and self.panel.returns.binding and self.panel.hands_free.isChecked():
                     self.panel.returns.binding = (scan.scan_number, job.mc.connection_id, job.mc.revision)
             else:
                 self.panel.returns.clear()
+        elif job.smart:
+            self.panel.returns.clear()
         elif not job.search and not job.probe and job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
             self.remember(state_key(self.host), "travel", tuple(job.executed))
         if job.probe or job.search:
@@ -364,5 +413,12 @@ class Supervisor(QObject):
                 acknowledged_steps_by_axis={a: sum(n for axis, n in job.executed if axis == a)
                                             for a in "XYZ" if any(axis == a for axis, _ in job.executed)},
                 communication_failure=job.communication_failure)
+        if (job.smart and job.ok and not job.halt.is_set() and job.mc is scan.mc()
+                and job.mc.is_position_valid() and job.mc.connection_id is job.start_connection
+                and job.mc.revision == job.revision and job.chat_generation == self.panel.chat_generation
+                and (not job.destination or (job.mc.get_x(), job.mc.get_y()) == job.destination[1:3])):
+            self.panel.last_visit = (state_key(self.host), job.smart.number)
+            self.panel.announce("Smart Go · comparing the settled view locally…")
+            self.smart.begin(job.smart)
         self.panel.refresh()
         job.deleteLater()

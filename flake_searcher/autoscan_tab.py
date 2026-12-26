@@ -10,6 +10,7 @@ from copy import copy
 
 from .chip_scan import ChipRoute, EnhancedRoute, UncertainView
 from .scan_history import ScanLog
+from .return_map import Field
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
@@ -164,6 +165,8 @@ class ScanWorker(QThread):
 
                     try:
                         grab = self.image_frame_manager.get_screenshot
+                        region = self.capture_region or (self.image_frame_manager.region()
+                                                        if hasattr(self.image_frame_manager, "region") else None)
                         rgb = grab(self.capture_region) if self.capture_region else grab()
                         if self.route:
                             # The stage has moved between captures. An exact repeat can be
@@ -231,6 +234,7 @@ class ScanWorker(QThread):
                                 self.stop()
                                 return
 
+                    field = None
                     if self.save_all or flake_found:
                         stem = f"s{flake_size:03d}{tag}_x{x}_y{y}_z{z}"
                         path = _unique_path(self.save_folder, stem)
@@ -240,6 +244,8 @@ class ScanWorker(QThread):
                                 raise OSError("Could not encode PNG")
                             with open(path, "xb") as output:
                                 output.write(png.tobytes())
+                            if region:
+                                field = Field.saved(path, png, region, (x, y, z))
                         except (cv2.error, OSError) as error:
                             self.save_failed.emit(f"{path} — {error}")
                             return
@@ -250,7 +256,7 @@ class ScanWorker(QThread):
                         'slow_i': slow_i, 'fast_j': fast_j,
                         'x': x, 'y': y, 'z': z,
                         'flake_found': flake_found, 'flake_size': flake_size,
-                        'regions': int(regions), 'display': display,
+                        'regions': int(regions), 'display': display, 'saved_field': field,
                         'skipped_base': bool(getattr(self.route, "blank", False) and self.pipeline._model is not None),
                     })
 
@@ -311,6 +317,8 @@ class AutoScan(QWidget):
         self.row_counts = {}
         self.latest_frame = self.latest_match = None
         self.candidates = []
+        self.scan_fields = []
+        self.candidate_fields = []
         self.scan_start = self.scan_controller = None
         self.setup_modes()
         self.guard_timer = QTimer(self)
@@ -864,6 +872,8 @@ class AutoScan(QWidget):
         self.scan_connection = mc.connection_id
         self.scan_start = mc.get_x(), mc.get_y(), mc.get_z()
         self.candidates = []
+        self.scan_fields = []
+        self.candidate_fields = []
         (self.smart_btn if smart else self.regular_btn).setChecked(True)
         self.update_mode()
         self.regular_btn.setEnabled(False)
@@ -938,7 +948,10 @@ class AutoScan(QWidget):
                                      info.get("regions", 0), int(info["flake_size"]))
                 if info.get("flake_found"):
                     self.latest_match = self.latest_frame
+            if info.get("saved_field"):
+                self.scan_fields.append(info["saved_field"])
             if info.get("flake_found"):
+                self.candidate_fields.append(info.get("saved_field"))
                 regions = max(1, info.get("regions", 1))
                 counts["candidate_regions"] += regions
                 counts["candidate_frames"] += 1

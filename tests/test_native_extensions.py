@@ -169,6 +169,32 @@ class SavedTests(unittest.TestCase):
             self.assertEqual(report["actual_motion"], "unverified")
             self.assertEqual(self.trial.mc.get_x(),-17)
 
+    def test_stage_reports_reference_continuity_without_disclosing_identity(self):
+        from test_motion_controller import DynamicSerial, controller_with
+        t = self.begin()
+        mc = self.trial.mc
+        def read():
+            report = json.loads(t.call("stage", {})["content"][0]["text"])
+            ref = report["reading"]["coordinate_reference"]
+            return (ref["same_connection_as_last_agent_travel"], ref["unchanged_since_last_agent_travel"],
+                    ref["same_connection_as_last_scan"])
+        self.assertEqual(read(), (None, None, None))
+        self.trial.scan.scan_connection = mc.connection_id
+        self.panel.axes.prepare("move_stage", (("direction", "+X"), ("steps", "10")))
+        self.panel.apply.click()
+        self.trial.wait()
+        self.assertEqual(mc.get_x(), 10)
+        self.assertEqual(read(), (True, True, True))
+        mc.move_x(-10, speed=.1)
+        mc.move_x(10, speed=.1)
+        self.assertEqual(read(), (True, False, True))
+        mc.disconnect()
+        self.assertEqual(read(), (None, None, None))
+        new = controller_with(DynamicSerial())
+        new.move_x(10, speed=.1)
+        self.trial.window.manual_tab.motion_controller = new
+        self.assertEqual(read(), (False, False, False))
+
     def test_connect_returns_result_and_boundary_carries_goal_through_review(self):
         from test_motion_controller import DynamicSerial, controller_with
         t = self.begin()

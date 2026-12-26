@@ -143,12 +143,14 @@ class NativeTools(InstrumentTools):
             spec("controls", "Offer a local app control for operator review. Connect opens the port chooser "
                  "and returns the actual result. Other controls are offers. Do not poll pending controls. "
                  "For one pass use seek_edge (first edge) or seek_base (full off-chip field). "
+                 "Use smart_visit to offer Smart Go for a numbered candidate. It compares the saved "
+                 "field locally and requires separate on-screen review for any correction. "
                  "undo_scan and redo_scan revise the scan draft only.",
                  action=dict(type="string", enum=["connect","load","second","inspect","diagnose","focus",
-                     "autofocus","colour","neural","review","slower","origin","visit","alerts_voice",
+                     "autofocus","colour","neural","review","slower","origin","visit","smart_visit","alerts_voice",
                      "alerts_chat","alerts_off","path","preview_trial","retest_axes","seek_base","seek_edge","undo_scan","redo_scan"]),
                  # A string keeps the tool compatible with providers without union types.
-                 detail=dict(type="string", description="Empty except visit (1-based candidate region number) "
+                 detail=dict(type="string", description="Empty except visit or smart_visit (1-based candidate region number) "
                              "or path (JSON XY pairs).")),
         ])
         return items
@@ -375,17 +377,17 @@ class NativeTools(InstrumentTools):
                 return text(self.drafts())
             if action == "path":
                 params = dict(points=json.loads(detail))
-            elif action == "visit":
+            elif action in ("visit", "smart_visit"):
                 params = dict(number=int(detail))
             else:
                 if detail:
                     raise ValueError()
                 params = dict(action=action)
-            tool = action if action in ("path", "visit") else "instrument"
+            tool = "visit" if action == "smart_visit" else action if action in ("path", "visit") else "instrument"
             reply = decode_message(dict(content="", tool_calls=[dict(function=dict(name=tool, arguments=params))]))
             p.request_key = state_key(p.host)
             p.question_key = p.scan_chat.current_key()
-            p.receive(reply, manual=True)
+            p.receive(reply, manual=True, smart=action == "smart_visit")
             p.busy(self.runtime.busy)
             self.owner = None
             return text(dict(pending=p.pending[0] if p.pending else None, executed=False))

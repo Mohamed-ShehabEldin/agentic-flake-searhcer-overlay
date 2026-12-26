@@ -82,6 +82,18 @@ def measure(window, name):
         reading["running_scan"] = describe(tab.worker.pipeline) if tab.worker else None
     if name == "stage":
         axes = window.agent.axes
+        # A new connection can have exactly the same counts. Compare tokens,
+        # never serial numbers, device names, coordinates or elapsed time.
+        mc = tab.mc()
+        current = getattr(mc, "connection_id", None) if data["stage"] == "ready" else None
+        last = window.agent.travel.last_travel_reference
+        scan_ref = getattr(tab, "scan_connection", None)
+        reading["coordinate_reference"] = dict(
+            same_connection_as_last_agent_travel=(current is last[0] if current is not None and last else None),
+            unchanged_since_last_agent_travel=(current is last[0] and mc.revision == last[1]
+                                                if current is not None and last else None),
+            same_connection_as_last_scan=(current is scan_ref if current is not None and scan_ref is not None else None),
+            meaning="App connection and acknowledged commands only. Null means unknown. Physical position unverified.")
         mapping = axes.active()
         reading["verified_new_material_sides"] = (dict(positive_x=mapping.x, positive_y=mapping.y)
                                                    if mapping else None)

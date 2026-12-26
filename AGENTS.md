@@ -36,7 +36,14 @@ environment setup usable without a Python editor.
   to microns, homing guarantee or obstacle sensing. Do not guess position
   after a disconnect or failed command. Preserve the first failure and
   require complete LF or CRLF replies before dispatch. See the serial
-  protocol checks in [development](docs/DEVELOPMENT.md).
+  protocol checks in [development](docs/DEVELOPMENT.md). Stage readings compare
+  connection tokens locally against the most recent Agent travel and scan.
+  Expose only the comparisons. A matching reference cannot prove physical
+  position, backlash, successful return or an unbroken electrical connection.
+  Optional Smart Go uses original scan photos and two local live frames.
+  Keep photo hashes, paths and descriptors local. Never infer a motor correction
+  from a single return. Preserve separate review, fresh recheck and no retry.
+  See field_registration.py, return_map.py and smart_go.py.
 - **Find** uses `a_eye_tab.py`, `library.py` and `pipeline.py`. Keep both
   detector slots pinned. A running worker retains the detector selection it
   started with. Check objective compatibility and preserve A/B overlap.

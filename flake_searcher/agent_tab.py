@@ -322,8 +322,9 @@ class AgentTab(ProviderControls, QWidget):
         self.native.update_status()
         scan = self.host.autoscan_tab
         active = self.travel.active is not None
-        self.stop.setEnabled(active or scan.worker is not None)
-        self.stop.setText("Stop motion" if active else "Stop scan")
+        comparing = self.travel.smart.ticket is not None
+        self.stop.setEnabled(active or comparing or scan.worker is not None)
+        self.stop.setText("Stop motion" if active else "Stop Smart Go" if comparing else "Stop scan")
         if active:
             return
         stats = scan.scan_counts
@@ -345,6 +346,8 @@ class AgentTab(ProviderControls, QWidget):
             self.dismiss()
             if kind == "connect":
                 self.connection_review_ended(expired)
+            elif kind in ("smart_adjust", "smart_visit"):
+                self.line("App", "Smart Go review expired or the setup changed. Request a new check.")
             elif kind in ("axis_setup", "scan"):
                 reason = "Review expired." if expired else "The setup changed. Review cancelled."
                 target = self.axes.requested if kind == "axis_setup" else None
@@ -381,6 +384,7 @@ class AgentTab(ProviderControls, QWidget):
         self.capture_context = None
         self.count_baseline = None
         self.last_check = None
+        self.travel.smart.cancel()
         self.travel.memory = self.travel.focus = None
         self.returns.clear()
         self.lab.reset()
@@ -814,16 +818,15 @@ class AgentTab(ProviderControls, QWidget):
     def stop_scan(self, checked=False, *, from_runtime=False):
         self.native.observer.stop()
         self.native.followup = self.native.typed_followup = None
-        pending_check = self.check_timer.isActive()
+        pending_check = self.check_timer.isActive() or bool(self.travel.smart.ticket)
         pending_review = bool(self.pending)
         self.cancel_followup()
         self.dismiss()
         self.request_key = self.question_key = None
         self.returns.clear()
         # Dispatch stop locally before dealing with any in-flight request.
-        if self.travel.active:
-            self.travel.stop()
-        elif self.host.autoscan_tab.worker:
+        self.travel.stop()
+        if not self.travel.active and self.host.autoscan_tab.worker:
             self.host.autoscan_tab.stop_scan()
         self.instrument_link.close()
         if self.native.active:
@@ -1003,6 +1006,17 @@ class AgentTab(ProviderControls, QWidget):
             return
         self.entry.clear()
         self.line("You", text)
+        if self.travel.smart.ticket:
+            self.travel.smart.cancel()
+            self.line("App", "Smart Go comparison cancelled by the new request.")
+        # Exact local shortcut works with all providers. It only opens a review.
+        phrase = normalize(text)
+        if phrase.startswith("smart go "):
+            target = navigation(phrase.removeprefix("smart "), True)
+            if target and target.action == "visit":
+                self.request_key = state_key(self.host)
+                self.receive(target, smart=True)
+                return
         if self.in_app:
             if self.axes.observation_reply(text):
                 self.axes.handle(text)
@@ -1215,7 +1229,7 @@ class AgentTab(ProviderControls, QWidget):
         else:
             self.failure("Sign in or choose a local model first.")
 
-    def receive(self, reply, private=False, manual=False, provider=False):
+    def receive(self, reply, private=False, manual=False, provider=False, smart=False):
         self.busy(False)
         if self.training_answer:
             done, self.training_answer = self.training_answer, None
@@ -1340,17 +1354,26 @@ class AgentTab(ProviderControls, QWidget):
             try:
                 (x, y), (dx, dy) = return_target(self.host.autoscan_tab, reply.number)
                 label = f"candidate {reply.number}" if reply.number else "the scan start"
-                if dx or dy:
+                from .smart_go import reference
+                available = reply.number and reference(scan, reply.number)
+                if smart and not available:
+                    text, action = "Smart Go needs the original photo from this scan.", "none"
+                elif dx or dy:
                     text = f"Return to {label} at X {x}, Y {y}?"
+                    if available:
+                        text += " Smart Go can compare the saved field locally after returning."
                 else:
-                    text, action = f"Already at {label}.", "none"
+                    text, action = f"Controller counts match {label}. Optical position unverified.", "none"
+                    if available:
+                        action, smart = "visit", True
+                        text += " Compare two live frames locally without moving?"
                     self.last_visit = (self.request_key, reply.number) if reply.number else None
             except ValueError as error:
                 text, action = str(error), "none"
         if not private:
             self.history.append({"assistant": text})
         if self.hands_free.isChecked() and action in LABELS:
-            if action in ("visit", "origin") and self.returns.allowed(self.host.autoscan_tab):
+            if not smart and action in ("visit", "origin") and self.returns.allowed(self.host.autoscan_tab):
                 text += " Say confirm return to move."
             elif action in STARTERS:
                 text += " " + LABELS[action] + "? Say load that model to accept."
@@ -1386,6 +1409,9 @@ class AgentTab(ProviderControls, QWidget):
             return
         self.pending = (action, self.request_key, monotonic() + 60, reply.points, reply.number)
         button_label = LABELS[action]
+        if smart and action == "visit":
+            self.pending = ("smart_visit", *self.pending[1:])
+            button_label = "Review Smart Go…" if dx or dy else "Smart Go · compare only"
         if action in ("left", "right", "up", "down") and self.axes.active():
             from .agent import JOGS
             motor, steps = self.axes.active().command(*JOGS[action])
@@ -1416,6 +1442,15 @@ class AgentTab(ProviderControls, QWidget):
                 self.connection_review_ended(True)
             elif spoken:
                 self.say("Return expired. Ask again.")
+            return
+        if proposal[0] == "smart_adjust":
+            if not spoken:
+                self.travel.smart.review(proposal)
+            return
+        if proposal[0] == "smart_visit":
+            if not spoken and proposal[1] == state_key(self.host) and self.isVisible() and not self.host.isMinimized():
+                self.say(self.travel.revisit(proposal[1], proposal[4], lambda: state_key(self.host),
+                                             False, smart_requested=True))
             return
         epoch = self.session.approved(proposal)
         if proposal[0] == "notebook":
