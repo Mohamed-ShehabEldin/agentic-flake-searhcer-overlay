@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from .motion_controller import MotionController, MotionError
+from .motion_controller import MotionController, MotionError, StageCommunicationError
 
 # Preview limits in motor steps, not a claim about the physical clearance.
 MAX_EXTENT = 1000
@@ -121,6 +121,7 @@ class Travel(QThread):
         self.ok = False
         self.deadline = self.heartbeat = 0
         self.reason = ""
+        self.communication_failure = None
 
     def arm(self):
         if not self.mc.is_connected() or not self.mc.is_position_valid():
@@ -239,6 +240,12 @@ class Travel(QThread):
                 delta = ", ".join(f"{axis} {n:+d}" for axis, n in totals.items())
                 self.result = f"Controller acknowledged {len(self.executed)} move(s). Net {delta} steps. Verify motion in the view."
             self.ok = True
+        except StageCommunicationError as error:
+            self.communication_failure = dict(phase=error.phase, reason=error.reason)
+            count = sum(abs(n) for _, n in self.executed)
+            self.result = (f"Stage error during {error.phase} · {error.reason}. "
+                           f"{count} steps acknowledged in this operation. "
+                           "The app closed the port. Position unknown. Check the stage before reconnecting.")
         except (MotionError, InterruptedError):
             self.result = (self.reason or "Stage error") + ". Motion ended. Check position before continuing."
         except ValueError as error:

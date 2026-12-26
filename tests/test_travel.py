@@ -131,6 +131,49 @@ class TravelTests(unittest.TestCase):
         self.assertFalse(job.ok)
         self.assertFalse(self.device.writes)
 
+    def test_repeated_jog_never_reconfigures_port_while_reply_pending(self):
+        class Port(DynamicSerial):
+            changes = 0
+            @property
+            def timeout(self):
+                return self._timeout
+            @timeout.setter
+            def timeout(self, value):
+                if getattr(self, "_responses", None):
+                    raise OSError("port reconfigured with a reply in flight")
+                self.changes += 1
+                self._timeout = value
+        device = Port()
+        mc = controller_with(device)
+        previous = device.changes
+        job = Travel(mc, (("X", 10),) * 100, .1)
+        self.assertTrue(job.arm())
+        job.start()
+        while not job.wait(50):
+            job.pulse()
+        self.assertTrue(job.ok, job.result)
+        self.assertEqual(mc.get_x(), 1000)
+        self.assertEqual(device.changes - previous, 1)
+        self.assertEqual(device.writes, ["S 781", "X 10"] * 100)
+
+    def test_partial_reply_preserves_only_confirmed_steps_and_no_retry(self):
+        from test_motion_controller import FakeSerial, speed_ack
+        for phase, replies in [("speed", [b""]), ("Y move", [speed_ack(781), b"bad private data\n"]),
+                               ("Y move", [speed_ack(781), b"Y moved -10 steps."])]:
+            device = FakeSerial([speed_ack(781), b"Y moved -10 steps.\n"] * 2 + replies)
+            mc = controller_with(device)
+            job = Travel(mc, (("Y", -10),) * 25, .1)
+            self.assertTrue(job.arm())
+            job.run()
+            self.assertFalse(job.ok)
+            self.assertFalse(mc.is_position_valid())
+            self.assertFalse(device.is_open)
+            self.assertEqual(mc.get_y(), -20)
+            self.assertEqual(len(device.writes), 4 + len(replies))
+            self.assertEqual(job.communication_failure["phase"], phase)
+            self.assertIn("20 steps acknowledged", job.result)
+            self.assertNotIn("private", job.result)
+
     def sweep(self, source):
         job = Travel(self.mc, (), .01, sweep=Sweep(1, 2))
         self.assertTrue(job.arm())

@@ -110,6 +110,13 @@ each movement and again after the speed acknowledgement. A 1.5 s GUI
 heartbeat, a deadline and exclusive stage ownership bound the worker.
 Only an independent hardware stop can interrupt a blocking firmware move.
 
+Set serial timeouts before writing and only when they change. Reassigning
+the timeout reconfigures the Windows port. Short speed and move transactions
+share a 2.5 s timeout. Larger moves retain a duration-based allowance.
+Require complete newline-terminated replies, never repeat an uncertain
+command, and show only the command phase, failure category and acknowledged
+counts to the agent. Keep driver text and raw responses local.
+
 For Z, test with a safe dummy target first. Verify both directions,
 mechanical limits, magnification, live refresh and working distance before
 any sweep. The local worker samples 2–6 planes per side and the centre,

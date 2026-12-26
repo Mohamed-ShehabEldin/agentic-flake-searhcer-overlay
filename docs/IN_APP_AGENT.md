@@ -43,6 +43,11 @@ happen in one exchange. The runtime has a finite context.
 - **Cancel** interrupts a text reply and withdraws its local proposals. When the runtime
   confirms the interruption, keep chatting in that thread. Use **Stop** to halt a scan
   or motor travel. Cancelling a reply does not undo an executed command.
+- To correct an ordinary reply while the agent is thinking, type the change and press
+  **Enter**. The app withdraws the old approval and sends the unchanged correction
+  after the runtime confirms cancellation. You can still revise a current draft.
+  During stage travel, use **Stop**. If your message stays in the box, check the
+  current state before submitting it. Expert shows the individual tool calls.
 - For continuity across restarts, open **Shortcuts → Saved chats · new, resume or delete…**
   and choose **New saved conversation** before beginning. This replaces the current chat.
   Sign in again with the same provider and choose the same model to reopen a saved chat.
@@ -90,8 +95,9 @@ works, check the stage and request a fresh preview before taking action.
   Check the label and approve the switch. Private filenames stay local.
 - The image and Find result use the same microscope capture within a request
   while the field stays stationary. Each new question can get a fresh frame.
-  Review the image before sharing. The optional checkbox allows subsequent
-  requests from the same screen area in this chat. Anything covering the
+  Review the image before sharing. Choose **Share once**, or tick the checkbox
+  and choose **Allow for this chat** for subsequent requests from the same
+  screen area. Anything covering the
   area can be shared. Use **Shortcuts → Stop sharing microscope views**, leave
   Agent or clear the chat to end the grant. Desktop captures always need review.
   **Desktop view includes other windows on that display.** Cancel if anything private
@@ -108,15 +114,25 @@ works, check the stage and request a fresh preview before taking action.
   The agent can also offer a JavaScript calculation. Check its source before allowing
   it to run in a separate Qt engine with no application bindings and a four-second
   timeout. Shell access, arbitrary file management and general typing are unavailable.
+- When the agent requests a stage connection, choose the port once. The agent
+  receives the connection result. A jog, axis check or boundary preview that
+  needs the connection can continue immediately to review. Opening a port can reset the controller.
+  A verified greeting establishes neither absolute position nor axis orientation.
+  For a [chip edge or corner](AGENT_GUIDE.md#find-a-chip-corner), the agent can
+  prepare the existing local camera-guided search. Confirm directions first.
+  Review the substrate and limits in the chip preview before starting.
 - The runtime can prepare and revise moves, axis tests and scan settings.
   Distance edits preserve the speed for the same motor. Speed changes use a separate
   action. Check the actual signed step count and rev/s in the app.
-  A request to run opens a local review. **Run now** forwards one current proposal
-  to the usual controls. Additional setup, the second motor or a smart scan chip
+  A request to run shows a review in chat. Choose the labelled action or **Decline**.
+  Approval covers one current proposal. Additional setup, the second motor or a smart scan chip
   preview may need another decision. Declining blocks further changes in that turn.
   Expired or changed proposals need fresh review. Other workflows, including
   detector selection and training, can be offered as on-screen controls.
-- After an approved jog the native agent waits up to 30 seconds for the controller result.
+- During an agent execution request the runtime waits up to 30 seconds for the jog result.
+  If a reply fails, the app closes the port and reports the command phase and confirmed
+  steps. The last command may have moved the stage without returning a complete reply.
+  Check the actual position before reconnecting. Never automatically repeat the remainder.
   It can investigate the result and propose a further step. Each operation needs approval.
   Detector checks show the annotated picture here. Training Help uses the current native thread for
   read-only advice from review counts. You retain control of labels and model selection.
@@ -128,7 +144,7 @@ works, check the stage and request a fresh preview before taking action.
 ## Watch a scan
 
 Keep the same in-app conversation before, during and after a scan. The menu
-label follows your provider. You can ask for elapsed time, pass counts and
+is **Shortcuts**. You can ask for elapsed time, pass counts and
 candidate counts without enabling automatic updates. The agent can offer a
 slowdown or alerts during a scan. For an urgent stop, use **Stop scan** or
 **Esc**. Wait for motion to finish before requesting a return to the scan

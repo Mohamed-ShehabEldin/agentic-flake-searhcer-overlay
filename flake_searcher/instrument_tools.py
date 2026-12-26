@@ -83,6 +83,12 @@ class InstrumentTools:
         reply = turn.finish("External agent preview. Check settings and clearance locally.")
         if reply.action != name:
             return text("Preview rejected.", True)
+        if self.embedded and name != "edit_scan" and not p.host.autoscan_tab._controller_ready():
+            # Keep the validated request on this call stack while the operator
+            # chooses a port. No deferred commands or approvals cross a turn.
+            connection = self.connect_stage()
+            if connection["isError"]:
+                return connection
         p.request_key = state_key(p.host)
         p.question_key = p.scan_chat.current_key()
         if self.embedded:

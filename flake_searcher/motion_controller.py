@@ -60,7 +60,11 @@ class UnsupportedAxisError(MotionError):
 
 
 class StageCommunicationError(MotionError):
-    pass
+    """Only controlled categories may enter chat. Keep driver text local."""
+    def __init__(self, message, reason="serial I/O failure", phase="controller"):
+        super().__init__(message)
+        self.reason = reason
+        self.phase = phase
 
 
 class MotionWorker(QThread):
@@ -219,36 +223,40 @@ class MotionController:
 
     def _read_ack_locked(self, expected, timeout):
         ser = self.ser
-        ser.timeout = timeout
         raw = ser.readline()
         if not raw:
             raise StageCommunicationError(
-                f"Timed out after {timeout:.1f}s waiting for: {expected}"
+                f"Timed out after {timeout:.1f}s waiting for: {expected}", "reply timeout"
             )
         try:
             response = raw.decode("utf-8").strip()
         except UnicodeDecodeError as e:
-            raise StageCommunicationError("Stage returned a malformed response.") from e
-        if response != expected:
+            raise StageCommunicationError("Stage returned a malformed response.", "malformed reply") from e
+        if not raw.endswith(b"\n") or response != expected:
             raise StageCommunicationError(
-                f"Unexpected stage response: {response!r}; expected {expected!r}."
+                f"Unexpected stage response: {response!r}; expected {expected!r}.",
+                "unexpected reply" if raw.endswith(b"\n") else "incomplete reply"
             )
 
     def _write_command_locked(self, command, expected, timeout):
         ser = self.ser
         payload = f"{command}\n".encode("ascii")
+        # On Windows setting timeout reconfigures the port. Never do that
+        # while a reply is arriving, or between identical short commands.
+        if ser.timeout != timeout:
+            ser.timeout = timeout
         written = ser.write(payload)
         if written is not None and written != len(payload):
-            raise StageCommunicationError("Stage serial write was incomplete.")
+            raise StageCommunicationError("Stage serial write was incomplete.", "incomplete write")
         if hasattr(ser, "flush"):
             ser.flush()
         self._read_ack_locked(expected, timeout)
 
-    def _set_speed_locked(self, speed):
+    def _set_speed_locked(self, speed, timeout=MIN_ACK_TIMEOUT_S):
         delay = self._speed_to_delay(speed)
         expected_rps = 1_000_000 // (2 * delay * STEPS_PER_REV)
         expected = f"Speed set: stepDelay={delay}us (~{expected_rps} rev/s)"
-        self._write_command_locked(f"S {delay}", expected, MIN_ACK_TIMEOUT_S)
+        self._write_command_locked(f"S {delay}", expected, timeout)
         self._step_delay_us = delay
         return delay
 
@@ -271,28 +279,28 @@ class MotionController:
                 f"{axis} axis is unavailable in the connected controller firmware."
             )
         steps = self._validate_steps(step)
-        self._speed_to_delay(speed)
+        delay = self._speed_to_delay(speed)
+        expected_motion_s = abs(steps) * 2 * delay / 1_000_000
+        short_timeout = MIN_ACK_TIMEOUT_S + 0.5
+        timeout = max(short_timeout, expected_motion_s * 1.5 + ACK_MARGIN_S)
 
         with self._transaction_lock:
             self._validate_owner_locked(owner)
             self._require_ready_locked()
             try:
-                self._set_speed_locked(speed)
+                phase = "speed"
+                self._set_speed_locked(speed, short_timeout)
                 # A stop can arrive while the speed acknowledgement is in flight.
                 cancelled = getattr(owner, "motion_cancelled", None)
                 if callable(cancelled) and cancelled():
                     raise MotionBusyError("Move was cancelled before dispatch.")
-                expected_motion_s = abs(steps) * 2 * self._step_delay_us / 1_000_000
-                timeout = max(
-                    MIN_ACK_TIMEOUT_S,
-                    expected_motion_s * 1.5 + ACK_MARGIN_S,
-                )
+                phase = f"{axis} move"
                 expected = f"{axis} moved {steps} steps."
                 self._write_command_locked(f"{axis} {steps}", expected, timeout)
             except (InvalidMotionCommandError, MotionBusyError):
                 raise
             except Exception as e:
-                self._communication_failed(e)
+                self._communication_failed(e, phase)
 
             with self._state_lock:
                 self.revision += 1
@@ -314,14 +322,15 @@ class MotionController:
     def move_z(self, step=1, speed=None, owner=None):
         return self._move("Z", step, speed=speed, owner=owner)
 
-    def _communication_failed(self, error):
+    def _communication_failed(self, error, phase="speed"):
         if isinstance(error, StageCommunicationError):
             message = str(error)
         else:
             message = f"Serial communication failed: {error}"
         print(f"[MC] {message}")
         self._invalidate_and_close(message)
-        raise StageCommunicationError(message) from error
+        reason = error.reason if isinstance(error, StageCommunicationError) else "serial I/O failure"
+        raise StageCommunicationError(message, reason, phase) from error
 
     def _invalidate_and_close(self, reason):
         with self._state_lock:

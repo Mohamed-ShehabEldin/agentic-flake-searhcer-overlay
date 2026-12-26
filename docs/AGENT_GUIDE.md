@@ -102,7 +102,7 @@ A connected model may phrase or interpret them differently.
 - “Any extra flakes?” gives the change since your last scan-wide count,
   or from the start of this scan on the first request. Counts refer to
   candidate regions. The same flake can appear in overlapping views.
-- “Show folders” or **Actions → Show local folders** gives clickable folders
+- “Show folders” or **Shortcuts → Show local folders** gives clickable folders
   on this computer. Scan replies link to the actual output folder even if
   the next scan destination has changed. Keep other windows clear of the
   microscope capture area.
@@ -114,7 +114,7 @@ local unless you separately share an image or type a path into a message.
 ## Ask the selected model
 
 When a model is connected, it receives free-form typed or transcribed text.
-Use **Actions → Voice and dictation** to see speech choices for the selected
+Use **Shortcuts → Voice and dictation** to see speech choices for the selected
 provider. Audio sharing requires a separate opt-in. A ChatGPT sign-in uses
 Codex in a separate app session. API connections use your own provider key.
 
@@ -158,7 +158,7 @@ what might explain the dark strip?”** Click **Preview image for AI** and
 check the exact capture. Only approval attaches that frame. The picture
 appears in chat and the reply can only give advice. Later questions use
 text and current readings. Share a new image to discuss a new view.
-For local detection without a model call, use **Actions → Find and focus → Check view locally**.
+For local detection without a model call, use **Shortcuts → Find and focus → Check view locally**.
 
 Select **ChatGPT**, click **Sign in** and wait for the browser
 to open. If Codex is missing on a new Windows x64 or Apple Silicon computer,
@@ -174,7 +174,7 @@ to unrelated desktop apps or permission to rewrite the control software.
 
 ## Look up a previous scan
 
-Choose **Agent → Actions → Scan history** or ask in chat. This works offline.
+Choose **Agent → Shortcuts → Scan history** or ask in chat. This works offline.
 
 - “What time is it now?” uses the local computer clock and time zone.
 - “How long has this scan been running?” gives elapsed time. The final
@@ -230,7 +230,10 @@ fields together. Verify the resulting plan before a run.
 
 ## Find a chip corner
 
-Use **Agent → Actions → Motor directions and chip boundaries**, or ask in chat.
+Use **Agent → Shortcuts → Motor directions and chip boundaries**, or ask in chat.
+The in-app agent can prepare a specific edge or corner. The app keeps that
+destination through direction checks, then offers the chip preview.
+The stage reports verified directions only after you accept the pair.
 Practise first with the stage disconnected. Check clearance in both
 directions and keep the hardware disconnect accessible. A motor command
 already in progress may finish after Stop.
@@ -346,7 +349,7 @@ A spoken “yes” never starts the scan.
 
 Load a detector and say “Tell me out loud when you find a flake” or
 “Notify me in chat whenever you find a flake”. You can also use
-**Agent → Actions → Flake alerts**. Voice and chat gives a short spoken
+**Agent → Shortcuts → Flake alerts**. Voice and chat gives a short spoken
 test, then reads out detections even if you switch to the Scan tab. It
 doesn't turn on the microphone. Choose **Chat only** for silent alerts.
 
@@ -361,7 +364,7 @@ scanning continues. **Stop** alone requests a motion stop. Keep the scan
 supervised and the microscope view clear. Keep the physical disconnect
 accessible. Speech and visual detection can miss events.
 
-The Actions menu operates locally. A connected assistant can
+The Shortcuts menu operates locally. A connected assistant can
 propose the same actions by chat. Review proposals on screen.
 Alert images stay local and generating alerts needs no provider request.
 
@@ -376,7 +379,7 @@ Alert images stay local and generating alerts needs no provider request.
    Only the latest scan in this session is retained. A reconnect or Z change
    blocks a return. Each return has a 20,000-step budget and a 60-second
    deadline, subject to completion of a command in flight.
-3. For supervised hands-free use, enable **Actions → Voice returns for this
+3. For supervised hands-free use, enable **Shortcuts → Voice returns for this
    scan** after verifying the whole travel rectangle. Enable the waveform
    and say **confirm return** after each readback. Anyone audible can confirm.
    This permission expires after 10 minutes, a new scan, manual movement,
@@ -391,7 +394,7 @@ delays make voice unsuitable as a physical emergency stop.
 
 ## Voice and dictation
 
-Choose **Agent → Actions → Voice and dictation**. Audio and chat use separate models.
+Choose **Agent → Shortcuts → Voice and dictation**. Audio and chat use separate models.
 The provider choice follows the selected account. Switching providers disconnects its
 audio route. Only enable cloud audio on a PC where you have permission to share it.
 
@@ -442,7 +445,7 @@ use a structured answer. Both go through the same local validators.
 Local model speed and accuracy depend on the computer. Test scan speed
 again with your local model loaded. Cloud-tagged models are excluded.
 
-On Mac, use **Actions → Require on-device speech** to disable the Apple
+On Mac, use **Shortcuts → Require on-device speech** to disable the Apple
 server fallback for this session. Install the OS speech language first.
 If the language cannot run locally, typing still works. Check your Windows
 speech language and microphone access on the lab PC.

@@ -2,10 +2,8 @@
 import json
 from time import monotonic
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QMessageBox
-
 from .agent_actions import state_key
+from .stage_map import CORNERS, EDGES
 from .instrument_tools import InstrumentTools, text
 from .lab_thread import measure, READINGS
 
@@ -27,6 +25,9 @@ class NativeTools(InstrumentTools):
         self.inside = False
         self.history_allowed = False
         self.running_since = self.inspection = None
+        self.review_token = self.review_result = None
+        self.deciding = False
+        self.connection_requested = False
         self.read_only = False
         self.display = None
         self.clear_view()
@@ -75,8 +76,8 @@ class NativeTools(InstrumentTools):
                 item["description"] = (
                     "Preview two positive motor tests. Use steps for both OR x_steps and/or y_steps."
                     if item["name"] == "calibrate_axes" else
-                    "Preview a single jog. Use signed motor or mapped direction. Detection is optional."
-                ) + " Revises matching draft or starts from Stage settings. Preserves speeds. No execution."
+                    "Preview a single jog. Use signed motor or a verified view direction. Detection is optional."
+                ) + " Revises matching draft or starts from Stage settings. Opens port chooser if offline. Preserves speeds. No execution."
         if not self.runtime.vision:
             items = [item for item in items if item["name"] != "view"]
         if self.runtime.vision:
@@ -104,9 +105,12 @@ class NativeTools(InstrumentTools):
                  "jog or calibration preview. Preserves distances. No execution.",
                  axis=dict(type="string", enum=["X", "Y"]),
                  rev_per_second=dict(type="number", minimum=.008, maximum=.1)),
-            spec("request_run", "Ask operator to run your most recent displayed jog, axis probe or scan. "
-                 "Only for an explicit request to execute. Requires a separate local confirmation. "
-                 "Recheck stage or scan afterwards. Never retry a declined request."),
+            spec("preview_boundary", "Prepare local camera-guided navigation to a specified chip edge or corner. "
+                 "Offers connection and axis checks if needed, then a chip preview with signed "
+                 "limits. Operator reviews each step locally. No motion from this call. Ask which target if unclear.",
+                 target=dict(type="string", enum=list(CORNERS + EDGES))),
+            spec("request_run", "Wait for one operator decision on the latest jog, axis probe or scan in chat. "
+                 "Only for an explicit request to execute. Never retry a declined request."),
             spec("stop_motion", "Request immediate local Stop of active travel or scan."),
             spec("check_detector", "Run Find on this turn's microscope frame using the selected detectors. "
                  "Returns measured candidate counts and detector labels, without sending pixels."),
@@ -129,7 +133,8 @@ class NativeTools(InstrumentTools):
             spec("notebook", "Offer an editable text report, or ask operator to choose a text, code or CSV file. "
                  "Only text explicitly shared by the user comes back. Pass empty draft for import.",
                  draft=dict(type="string", maxLength=8000)),
-            spec("controls", "Offer a local app control for operator review. An offer is not execution.",
+            spec("controls", "Offer a local app control for operator review. Connect opens the port chooser "
+                 "and returns the actual result. Other controls are offers. Do not poll pending controls.",
                  action=dict(type="string", enum=["connect","load","second","inspect","diagnose","focus",
                      "autofocus","colour","neural","review","slower","origin","visit","alerts_voice",
                      "alerts_chat","alerts_off","path","preview_trial","retest_axes"]),
@@ -146,6 +151,8 @@ class NativeTools(InstrumentTools):
     def call(self, name, args):
         if self.inside or not self.runtime.can_call():
             return text("No active turn.", True)
+        if (self.review_token is not None or self.deciding) and name != "stop_motion":
+            return text("A local decision is in progress. Wait for its result.", True)
         self.inside = True
         try:
             result = self.apply(name, args)
@@ -156,6 +163,33 @@ class NativeTools(InstrumentTools):
             return text("Request failed. Check the arguments and read current state.", True)
         finally:
             self.inside = False
+
+    def connect_stage(self):
+        p = self.panel
+        from .agent_actions import apply_action
+        if self.runtime.realtime:
+            return text("Use the local Stage connection control.", True)
+        if p.host.autoscan_tab._controller_ready():
+            return text(dict(already_connected=True, stage=measure(p.host, "stage")))
+        if self.connection_requested:
+            return text("Connection already requested this turn. Do not retry.", True)
+        self.connection_requested = True
+        self.owner = self.motion_receipt = None
+        p.dismiss()
+        p.line("App", "Choose the stage port to connect. No movement will be sent.")
+        def current():
+            return (self.runtime.tools is self and self.runtime.can_call() and
+                    not self.read_only and p.isVisible() and not p.host.isMinimized()
+                    and not p.instrument_link.moving())
+        status = apply_action(p, "connect", state_key(p.host), still_current=current)
+        if not self.runtime.can_call() or self.runtime.tools is not self:
+            return text("Session ended.", True)
+        connected = current() and p.host.autoscan_tab._controller_ready()
+        self.read_only = self.read_only or not connected
+        p.line("App", status)
+        p.refresh()
+        return text(dict(connection=status, connected=connected, stage=measure(p.host, "stage"),
+                         motion_tested=False), not connected)
 
     def apply(self, name, args):
         p = self.panel
@@ -282,11 +316,36 @@ class NativeTools(InstrumentTools):
             if notebook(p, draft):
                 return text(dict(operator_shared_text=p.notes))
             return text("Editor closed. No contents shared or save confirmed.", True)
+        if name == "preview_boundary":
+            target = args["target"]
+            if target not in CORNERS + EDGES:
+                return text("Choose a specific boundary first.", True)
+            if p.axes.waiting or p.capture_context or p.check_timer.isActive():
+                return text("Finish the current observation first.", True)
+            if not p.host.autoscan_tab._controller_ready():
+                connection = self.connect_stage()
+                if connection["isError"]:
+                    return connection
+            p.dismiss()
+            p.axes.begin(target)
+            self.owner = p.pending
+            if not self.owner or not p.axes.proposal:
+                return text("No preview available. Check Stage and the microscope view.", True)
+            self.motion_receipt = None
+            if not self.runtime.realtime:
+                p.apply.setEnabled(False)
+            return text(dict(target=target, next_local_review=p.axes.proposal[0],
+                             motion=p.axes.describe_draft(), executed=False, approval_scope="one step only",
+                             instruction="Explain the pending step and wait for the operator. Do not poll."))
         if name == "controls":
             from .local_tools import decode_message
             action, detail = args["action"], args["detail"]
             if action not in schema["properties"]["action"]["enum"] or not isinstance(detail, str):
                 raise ValueError()
+            if action == "connect":
+                if detail:
+                    raise ValueError()
+                return self.connect_stage()
             if action == "preview_trial":
                 if not p.scan_chat.public_state():
                     return text("Create a scan draft first.", True)
@@ -321,6 +380,8 @@ class NativeTools(InstrumentTools):
             self.declined = result["isError"]
             self.shared = not self.declined
             return result
+        if name == "move_stage" and args.get("direction") in ("left", "right", "up", "down") and not p.axes.active():
+            return text("View directions are unverified. Check axes first. Do not guess a motor direction.", True)
         self.owner = None
         self.motion_receipt = None
         before = p.axes.describe_draft()
@@ -344,6 +405,9 @@ class NativeTools(InstrumentTools):
         result = super().call(name, args)
         if not result["isError"]:
             self.owner = p.pending
+            if self.owner and not self.runtime.realtime:
+                # Only make the button actionable when the runtime waits or finishes.
+                p.apply.setEnabled(False)
             after = p.axes.describe_draft()
             if name != "edit_scan" and after:
                 from .motion_draft import stage_settings
@@ -394,23 +458,48 @@ class NativeTools(InstrumentTools):
             details = p.scan_chat.draft.summary(p.scan_chat.name, True, p.alerts.mode or "off")
         else:
             return text("Complete setup locally first.", True)
-        box = QMessageBox(QMessageBox.Warning, "Run this instrument action?", "", parent=p)
-        box.setTextFormat(Qt.PlainText)
-        box.setText(details + "\nCheck clearance and keep the hardware stop within reach.")
-        run = box.addButton("Run now", QMessageBox.AcceptRole)
-        cancel = box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(cancel)
-        box.exec_()
-        if (box.clickedButton() is not run or self.runtime.tools is not self or not self.runtime.can_call()
+        self.review_token = token
+        self.review_result = text("Awaiting local review.")
+        p.suggest()
+        p.trial_btn.hide()
+        p.edit_scan.hide()
+        p.line("Review", details + "\nCheck clearance and keep the hardware stop within reach.")
+        p.apply.setEnabled(True)
+        p.decline.show()
+        p.voice_status("Review the action above or decline.")
+        return self.review_result
+
+    def decide(self, approve):
+        if self.deciding or self.review_token is None:
+            return
+        self.deciding = True
+        try:
+            self._decide(approve, self.review_result)
+        finally:
+            self.deciding = False
+
+    def _decide(self, approve, result):
+        p = self.panel
+        token, self.review_token = self.review_token, None
+        if (not approve or self.runtime.tools is not self or not self.runtime.can_call()
+                or self.read_only or not p.isVisible() or p.host.isMinimized()
                 or p.pending is not token or token[1] != state_key(p.host) or token[2] <= monotonic()
                 or p.instrument_link.moving()):
             self.read_only = True
             if token is p.pending:
                 p.dismiss()
-            return text("Declined or stale. No action authorized. Do not retry.", True)
+            result.update(text("Declined or stale. No action authorized. Do not retry.", True))
+            return
         started = monotonic()
         p.accept()
+        if self.runtime.tools is not self or self.review_result is not result or not self.runtime.can_call():
+            return
         if token[0] == "axis_setup" and p.travel.active:
             self.running_since = started
-        return text(dict(local_review="approved", stage=measure(p.host, "stage"),
-                         scan=measure(p.host, "scan")["counts"], completed=False))
+        elif token[0] != "scan" or not p.host.autoscan_tab.worker:
+            self.read_only = True
+            p.dismiss()
+            result.update(text("Nothing started. Check the setup. Do not retry.", True))
+            return
+        result.update(text(dict(local_review="approved", stage=measure(p.host, "stage"),
+                                scan=measure(p.host, "scan")["counts"], completed=False)))

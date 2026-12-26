@@ -128,7 +128,10 @@ class AgentTab(ProviderControls, QWidget):
             options.addWidget(button, 1)
         self.layout_box.addWidget(self.option_bar)
         self.apply = QPushButton()
-        self.apply.clicked.connect(self.accept)
+        self.apply.clicked.connect(lambda: self.review_action(True))
+        self.decline = QPushButton("Decline")
+        self.decline.hide()
+        self.decline.clicked.connect(lambda: self.review_action(False))
         self.apply.setObjectName("agentApply")
         self.session = OperatorSession(self)
         self.inspection_epoch = None
@@ -141,7 +144,7 @@ class AgentTab(ProviderControls, QWidget):
         self.trial_btn = QPushButton("Try 2 × 2")
         self.trial_btn.setToolTip("Preview a small trial before the full scan")
         self.trial_btn.clicked.connect(self.scan_chat.trial)
-        self.row(self.apply, self.trial_btn, self.edit_scan)
+        self.row(self.apply, self.decline, self.trial_btn, self.edit_scan)
         self.entry = QLineEdit()
         self.entry.setMaxLength(2000)
         self.entry.setPlaceholderText("Ask or dictate…")
@@ -709,11 +712,15 @@ class AgentTab(ProviderControls, QWidget):
             hint = "Ask anything…"
         self.entry.setPlaceholderText("Waiting…" if value else hint)
 
-    def cancel_followup(self):
+    def cancel_followup(self, *, keep_drafts=False):
         self.session.invalidate()
         self.inspection_epoch = None
-        self.scan_chat.clear()
-        self.axes.cancel()
+        if keep_drafts:
+            self.axes.proposal = None
+            self.scan_chat.token = None
+        else:
+            self.scan_chat.clear()
+            self.axes.cancel()
         if self.pending and self.pending[0] in ("axis_setup", "scan"):
             self.dismiss()
         self.awaiting_direction = None
@@ -812,6 +819,8 @@ class AgentTab(ProviderControls, QWidget):
 
     def dismiss(self):
         self.suggest()
+        self.decline.hide()
+        self.apply.setEnabled(True)
         self.edit_scan.hide()
         self.trial_btn.hide()
         self.pending = None
@@ -819,7 +828,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def stop_scan(self, checked=False, *, from_runtime=False):
         self.native.observer.stop()
-        self.native.followup = None
+        self.native.followup = self.native.typed_followup = None
         pending_check = self.check_timer.isActive()
         self.cancel_followup()
         self.dismiss()
@@ -895,6 +904,9 @@ class AgentTab(ProviderControls, QWidget):
     def tool_trace(self, name):
         from .lab_thread import READINGS
         label = name.replace("_", " ").capitalize()
+        if self.native.active and not self.expert:
+            self.voice_status(f"Checking {label.lower()}…")
+            return
         if name == "instrument" and self.turn and self.turn.proposal:
             label = self.turn.proposal.action.replace("_", " ").capitalize()
         self.line("Reading" if name in READINGS else "Tool", label)
@@ -959,10 +971,15 @@ class AgentTab(ProviderControls, QWidget):
                 self.cancel()
             return
         if self.native.busy:
-            if self.sender() is not self.send_btn:
-                self.line("App", "Still working. Your draft is saved.")
-            else:
+            if self.sender() is self.send_btn:
                 self.native.cancel_reply()
+            elif (text and self.sender() is self.entry and not self.native.cancelling
+                  and not self.native.realtime and not self.native.observing
+                  and not self.travel.active and not self.training_answer):
+                self.native.typed_followup = (self.native.current(), self.entry.text())
+                self.native.cancel_reply()
+            else:
+                self.voice_status("Waiting for the current action. Your draft is saved.")
             return
         if self.codex_lab.request or self.other_lab.request:
             if self.sender() is self.entry:
@@ -1387,6 +1404,13 @@ class AgentTab(ProviderControls, QWidget):
             button_label = f"Jog {action} · {motor} {steps:+d} steps"
         self.apply.setText(button_label)
         self.apply.show()
+
+    def review_action(self, approve):
+        tools = self.native.tools
+        if tools and tools.review_token is not None:
+            tools.decide(approve)
+        elif approve:
+            self.accept()
 
     def accept(self, checked=False, *, spoken=False):
         proposal = self.pending

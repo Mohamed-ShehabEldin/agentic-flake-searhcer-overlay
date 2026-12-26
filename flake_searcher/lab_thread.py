@@ -10,7 +10,7 @@ from .agent_actions import snapshot
 
 
 READINGS = {
-    "stage": "Read controller readiness, acknowledged motor coordinates and manual jog settings.",
+    "stage": "Read readiness, acknowledged steps, manual settings, axis calibration and boundary status.",
     "starter_catalog": "Look up available starter detectors by purpose and objective. These are not active settings.",
     "detectors": "Check selected detectors, overlay pixel dimensions and detection settings. Objective is unverified.",
     "scan": "Read scan progress, candidate counts, active plan, smart boundary and camera safeguards.",
@@ -81,6 +81,16 @@ def measure(window, name):
         reading["find"] = describe(window.A_Eye_Tab.pipeline)
         reading["running_scan"] = describe(tab.worker.pipeline) if tab.worker else None
     if name == "stage":
+        axes = window.agent.axes
+        mapping = axes.active()
+        reading["verified_new_material_sides"] = (dict(positive_x=mapping.x, positive_y=mapping.y)
+                                                   if mapping else None)
+        reading["observed_boundary"] = axes.corner() or None
+        if axes.requested and (axes.current_moves() or (window.agent.pending and axes.proposal
+                and window.agent.pending[0] == "axis_setup" and axes.proposal[2] == axes.position())):
+            reading["requested_boundary"] = axes.requested
+        reading["awaiting_new_material_side"] = (axes.waiting[0] if axes.waiting and axes.current_moves()
+                                                   else None)
         reading["motion_active"] = bool(data["motion_active"] or window.manual_tab.has_active_motion()
                                         or tab.has_active_jogging())
         reading["scan_active"] = tab.worker is not None

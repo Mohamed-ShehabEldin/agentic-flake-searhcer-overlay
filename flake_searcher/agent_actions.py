@@ -222,12 +222,12 @@ class ScanPlan(QDialog):
         self.scan.start_scan()
 
 
-def apply_action(panel, action, key, points=(), number=0, spoken=False):
+def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still_current=None):
     window = panel.host
     scan, stage, find = window.autoscan_tab, window.manual_tab, window.A_Eye_Tab
 
     def unchanged():
-        return key == state_key(window)
+        return key == state_key(window) and (still_current is None or still_current())
 
     if action not in LABELS or not unchanged():
         return "Settings changed. Ask again."

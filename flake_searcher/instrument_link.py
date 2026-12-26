@@ -185,6 +185,11 @@ class InstrumentLink(QObject):
         box.setIconPixmap(pix.scaled(740 if desktop else 400, 470 if desktop else 320,
                                      Qt.KeepAspectRatio, Qt.SmoothTransformation))
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+        if remember:
+            share = box.button(QMessageBox.Yes)
+            share.setText("Share once")
+            remember.toggled.connect(lambda enabled: share.setText(
+                "Allow for this chat" if enabled else "Share once"))
         box.setDefaultButton(QMessageBox.Cancel)
         if (remember and sharing.sharing_enabled()) or box.exec_() == QMessageBox.Yes:
             if sharing is not None and not sharing.valid_view():

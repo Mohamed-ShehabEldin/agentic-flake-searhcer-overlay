@@ -157,16 +157,206 @@ class SavedTests(unittest.TestCase):
         t = self.begin()
         r = self.r
         self.assertFalse(t.call("move_stage",dict(direction="-X", steps=17))["isError"])
-        def approve(box):
-            next(b for b in box.buttons() if box.buttonRole(b)==QMessageBox.AcceptRole).click()
-        with patch.object(QMessageBox, "exec_", approve), patch.object(r, "write") as send:
+        with patch.object(QMessageBox, "exec_", side_effect=AssertionError("duplicate modal")), patch.object(r, "write") as send:
             r.from_codex(dict(method="item/tool/call",id=34,params=dict(threadId=r.thread,
                 turnId=r.turn,tool="request_run",arguments={})))
+            send.assert_not_called()
+            self.assertTrue(self.panel.decline.isVisible())
+            self.panel.apply.click()
             wait_until(lambda: send.called, 3)
             report = json.loads(send.call_args.args[0]["result"]["contentItems"][0]["text"])
             self.assertEqual(report["controller_result"]["acknowledged_delta_steps"],-17)
             self.assertEqual(report["actual_motion"], "unverified")
             self.assertEqual(self.trial.mc.get_x(),-17)
+
+    def test_connect_returns_result_and_boundary_carries_goal_through_review(self):
+        from test_motion_controller import DynamicSerial, controller_with
+        t = self.begin()
+        p = self.panel
+        self.trial.mc.disconnect()
+        device = DynamicSerial()
+        with patch("flake_searcher.agent_actions.ports", return_value={"private": "COM5"}), \
+                patch("flake_searcher.agent_actions.QInputDialog.getItem", return_value=("private", True)) as choose, \
+                patch("flake_searcher.agent_actions.verified_controller", return_value=controller_with(device)):
+            for _ in range(2):
+                result = t.call("controls", dict(action="connect", detail=""))
+                self.assertFalse(result["isError"])
+                self.assertIn("ready", str(result))
+                self.assertNotIn("COM5", str(result))
+            choose.assert_called_once()
+        self.assertIsNone(p.pending)
+        self.assertFalse(t.call("preview_boundary", dict(target="top left"))["isError"])
+        self.assertEqual(p.axes.proposal[0], "probe")
+        self.assertFalse(device.writes)
+        self.r.done("Choose whether to test the axes.")
+        with patch.object(self.trial.window.image_frame_manager, "get_screenshot",
+                          return_value=np.full((90, 120, 3), 90, np.uint8)):
+            self.trial.probe("left", "down")
+        self.assertEqual(p.axes.proposal[0], "save")
+        p.apply.click()
+        self.assertEqual(p.axes.proposal[:2], ("corner", "top left"))
+        self.assertEqual(p.axes.active().x, "left")
+        self.assertEqual(p.axes.active().y, "down")
+        self.assertIsNone(p.travel.active)
+
+    def test_disconnected_preview_keeps_signed_values_through_connection(self):
+        from test_motion_controller import DynamicSerial, controller_with
+        t = self.begin()
+        self.trial.mc.disconnect()
+        device = DynamicSerial()
+        with patch("flake_searcher.agent_actions.ports", return_value={"private": "COM5"}), \
+                patch("flake_searcher.agent_actions.QInputDialog.getItem", return_value=("private", True)) as choose, \
+                patch("flake_searcher.agent_actions.verified_controller", return_value=controller_with(device)):
+            self.assertTrue(t.call("move_stage", dict(direction="+X", steps=-17))["isError"])
+            choose.assert_not_called()
+            result = t.call("move_stage", dict(direction="-Y", steps=41))
+            self.assertFalse(result["isError"])
+            choose.assert_called_once()
+            self.assertEqual(t.drafts()["motion"]["moves"][0]["signed_steps"], -41)
+            self.assertFalse(t.call("motion_rate", dict(axis="Y", rev_per_second=.05))["isError"])
+            self.assertEqual(t.drafts()["motion"]["moves"][0]["signed_steps"], -41)
+            self.assertFalse(device.writes)
+
+    def test_declined_connect_does_not_prompt_again_or_move(self):
+        t = self.begin()
+        self.trial.mc.disconnect()
+        with patch("flake_searcher.agent_actions.ports", return_value={"label":"COM1"}), \
+                patch("flake_searcher.agent_actions.QInputDialog.getItem", return_value=("", False)) as choose, \
+                patch("flake_searcher.agent_actions.verified_controller") as opened:
+            for _ in range(2):
+                self.assertTrue(t.call("controls", dict(action="connect", detail=""))["isError"])
+            choose.assert_called_once()
+            opened.assert_not_called()
+        self.assertIsNone(self.panel.pending)
+        self.assertTrue(t.call("move_stage", dict(direction="+X"))["isError"])
+
+    def test_stale_or_declined_inline_decision_returns_once_without_motion(self):
+        p, r = self.panel, self.r
+        t = self.begin()
+        t.call("move_stage",dict(direction="-X", steps=17))
+        result = t.call("request_run", {})
+        sent = Mock()
+        r.deliver_tool(result, sent)
+        self.trial.window.manual_tab.x_angle_bx.setValue(42)
+        p.apply.click()
+        wait_until(lambda: sent.called, 2)
+        sent.assert_called_once()
+        self.assertTrue(result["isError"])
+        self.assertIsNone(p.pending)
+        self.assertTrue(t.read_only)
+        self.assertFalse(self.trial.mc.ser.writes)
+
+    def test_enter_replaces_busy_reply_after_ack_unless_text_changed(self):
+        p, r = self.panel, self.r
+        tools = self.begin()
+        self.assertFalse(tools.call("move_stage", dict(direction="-Y", steps=38))["isError"])
+        request = tools.call("request_run", {})
+        sent = Mock()
+        r.deliver_tool(request, sent)
+        r.proc = Mock()
+        self.addCleanup(setattr, r, "proc", None)
+        p.entry.setText("What else do we know about the sample?")
+        with patch.object(r, "send_turn") as send:
+            p.entry.returnPressed.emit()
+            self.assertTrue(r.cancelling)
+            send.assert_not_called()
+            r.cancelled()
+            QTest.qWait(15)
+            send.assert_called_once()
+            self.assertEqual(r.question, "What else do we know about the sample?")
+            self.assertIsNone(p.pending)
+            self.assertEqual(p.axes.describe_draft()["moves"][0]["signed_steps"], -38)
+            self.assertTrue(tools.call("request_run", {})["isError"])
+            self.assertFalse(tools.call("motion_rate", dict(axis="Y", rev_per_second=.09))["isError"])
+            self.assertEqual(p.axes.describe_draft()["moves"][0]["signed_steps"], -38)
+            self.assertFalse(self.trial.mc.ser.writes)
+            sent.assert_not_called()
+            r.turn = "next"
+            p.entry.setText("Wait")
+            p.entry.returnPressed.emit()
+            p.entry.setText("Revising")
+            r.cancelled()
+            QTest.qWait(15)
+            send.assert_called_once()
+            self.assertEqual(p.entry.text(), "Revising")
+
+    def test_nested_scan_preview_waits_for_real_result_and_cannot_restart(self):
+        t = self.begin()
+        p, r = self.panel, self.r
+        self.assertFalse(t.call("edit_scan", dict(detector="photos", mode="smart",
+            first_axis="vertical", x_steps="15", y_steps="28"))["isError"])
+        result = t.call("request_run", {})
+        send = Mock()
+        r.deliver_tool(result, send)
+        def cancel_preview(*args, **kwargs):
+            QTest.qWait(150)
+            send.assert_not_called()
+            return "Cancelled"
+        with patch.object(self.trial.scan, "smart_scan", side_effect=cancel_preview) as preview:
+            p.apply.click()
+            preview.assert_called_once()
+        wait_until(lambda: send.called, 2)
+        send.assert_called_once()
+        self.assertTrue(result["isError"])
+        self.assertIsNone(p.pending)
+        self.assertIsNone(self.trial.scan.worker)
+        self.assertFalse(self.trial.mc.ser.writes)
+
+    def test_stop_revokes_queued_correction_and_scan_values(self):
+        tools = self.begin()
+        p, r = self.panel, self.r
+        self.assertFalse(tools.call("edit_scan", dict(detector="photos", mode="smart",
+            x_steps="31", y_steps="42"))["isError"])
+        r.proc = Mock()
+        self.addCleanup(setattr, r, "proc", None)
+        with patch.object(r, "send_turn") as send:
+            p.entry.setText("Reduce only Y.")
+            p.entry.returnPressed.emit()
+            self.assertIsNone(p.pending)
+            self.assertIsNone(p.scan_chat.token)
+            self.assertEqual(tools.drafts()["scan"]["x_steps"], 31)
+            r.cancelled()
+            p.stop_scan()
+            QTest.qWait(30)
+            send.assert_not_called()
+            self.assertIsNone(tools.drafts()["scan"])
+            self.assertFalse(self.trial.mc.ser.writes)
+
+    def test_unverified_view_directions_never_guess_motors(self):
+        t = self.begin()
+        for side in ("left", "up", "down", "right"):
+            self.assertTrue(t.call("move_stage", dict(direction=side))["isError"])
+        self.assertIsNone(self.panel.pending)
+        self.assertFalse(self.trial.mc.ser.writes)
+
+    def test_incomplete_move_reaches_claude_as_failure_without_private_driver_text(self):
+        from test_motion_controller import FakeSerial, speed_ack
+        t = self.begin()
+        p, r = self.panel, self.r
+        r.claude = True
+        port = FakeSerial([speed_ack(781), b"X moved 10 steps.\r\n"] * 69 +
+                          [speed_ack(781), OSError("private driver details")])
+        self.trial.mc.ser = port
+        t.call("move_stage", dict(direction="+X", steps=1000))
+        t.call("motion_rate", dict(axis="X", rev_per_second=.1))
+        with patch.object(r, "write") as send:
+            r.from_claude(dict(type="control_request", request_id="move",
+                request=dict(subtype="mcp_message", server_name="flake", message=dict(
+                    jsonrpc="2.0", id=9, method="tools/call", params=dict(name="request_run", arguments={})))))
+            send.assert_not_called()
+            p.apply.click()
+            wait_until(lambda: send.called, 4)
+            send.assert_called_once()
+            result = send.call_args.args[0]["response"]["response"]["mcp_response"]["result"]
+            receipt = json.loads(result["content"][0]["text"])["controller_result"]
+            self.assertEqual(receipt["acknowledged_delta_steps"], 690)
+            self.assertFalse(receipt["completed"])
+            self.assertEqual(receipt["communication_failure"]["phase"], "X move")
+            self.assertNotIn("private driver", str(result))
+            self.assertIn("Position unknown", p.log.toPlainText())
+            self.assertFalse(port.is_open)
+            self.assertEqual(len(port.writes), 140)
+            self.assertTrue(t.read_only)
 
     def test_js_calculation_requires_review_and_has_no_host_bindings(self):
         from flake_searcher.lab_compute import calculate

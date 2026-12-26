@@ -371,7 +371,6 @@ class AxisGuide:
                     job.check_after = p.detector_key()
                     p.inspection_epoch = epoch
                 job.before = before
-                job.chat_generation = p.chat_generation
                 job.reviewed_move = value
                 job.purpose = "calibrate_axes" if op == "probe" else "move_stage"
                 p.session.record("motion_started", action=job.purpose, **value.public())
@@ -405,6 +404,8 @@ class AxisGuide:
                        acknowledged_delta_steps=sum(n for _, n in job.executed),
                        stop_requested=job.halt.is_set(),
                        completed=job.ok, actual_motion="unverified", final_rev_s=job.speed)
+        if job.communication_failure:
+            receipt["communication_failure"] = job.communication_failure
         if job.ok and move.detect and p.check_timer.isActive():
             p.session.record("motor_result", **receipt)
             return
@@ -438,7 +439,10 @@ class AxisGuide:
                 or job.revision != job.mc.revision or area != self.panel.travel.view_key()
                 or not self.scan._controller_ready()):
             self.cancel()
-            self.panel.announce(job.result if not job.ok else "Setup changed. Check the stage before continuing.")
+            message = job.result if not job.ok else "Setup changed. Check the stage before continuing."
+            if job.probe and job.communication_failure:
+                message += " This partial test cannot verify an axis direction."
+            self.panel.announce(message)
             return
         if job.probe:
             if not self.moves or getattr(job, "chat_generation", None) != self.panel.chat_generation:

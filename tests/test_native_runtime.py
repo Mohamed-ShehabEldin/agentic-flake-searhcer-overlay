@@ -101,8 +101,12 @@ class NativeTests(unittest.TestCase):
     def test_run_needs_fresh_local_confirmation_and_cannot_repeat(self):
         t = self.begin()
         self.assertFalse(t.call("move_stage", dict(direction="-X", steps=17))["isError"])
-        with patch.object(QMessageBox, "exec_", return_value=QMessageBox.Cancel):
-            self.assertTrue(t.call("request_run", {})["isError"])
+        with patch.object(QMessageBox, "exec_", side_effect=AssertionError("duplicate modal")):
+            result = t.call("request_run", {})
+            self.assertFalse(result["isError"])
+            self.assertEqual(self.t.mc.get_x(), 0)
+            self.p.decline.click()
+            self.assertTrue(result["isError"])
         self.assertEqual(self.t.mc.get_x(),0)
         self.assertTrue(t.call("move_stage", dict(direction="-X",steps=17))["isError"])
         self.runtime.done("Declined.")
@@ -111,10 +115,9 @@ class NativeTests(unittest.TestCase):
             self.runtime.ask("Please try again.")
             self.runtime.proc = None
         self.assertFalse(t.call("move_stage", dict(direction="-X",steps=17))["isError"])
-        def yes(box):
-            next(b for b in box.buttons() if box.buttonRole(b)==QMessageBox.AcceptRole).click()
-        with patch.object(QMessageBox, "exec_", yes):
+        with patch.object(QMessageBox, "exec_", side_effect=AssertionError("duplicate modal")):
             self.assertFalse(t.call("request_run", {})["isError"])
+            self.p.apply.click()
             self.t.wait()
             self.assertTrue(t.call("request_run", {})["isError"])
         self.assertEqual((self.t.mc.get_x(),self.t.mc.get_y()),(-17,0))

@@ -126,8 +126,14 @@ exceptions. Keep the original tabs useful for manual work.
   unchanged. Keep native tool requests separate from generated prose. Use
   `native_runtime.py` for session transports, `native_tools.py` for app operations
   and `live_audio.py` for consented realtime audio. Preserve local state checks,
-  step and rate separation, single-use approval, and local Stop. Recheck model
-  behavior using new goals, interruptions, changed evidence and declines.
+  step and rate separation, single-use approval, and local Stop. Return the
+  actual connection result. Keep run reviews inline, tied to their
+  exact proposal. Interruptions for corrections may retain editable drafts,
+  never their approvals. The stage reading distinguishes active directions
+  from a pending observation. Keep serial settings stable during replies
+  and fail closed on incomplete lines. Test the same constraints on both
+  native protocols. Recheck model behavior using new goals, interruptions,
+  changed evidence and declines.
   Compare the actual GUI state and simulated controller log with each answer.
   Keep generated test conversations and account artifacts out of Git.
 - **Supervised agent test branch.** `supervised.py` shares the provider-specific threads

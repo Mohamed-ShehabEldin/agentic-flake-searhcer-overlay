@@ -292,6 +292,7 @@ class Supervisor(QObject):
         job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep, returning=bool(destination),
                      search=search, probe=probe)
         job.destination = destination
+        job.chat_generation = self.panel.chat_generation
         job.spoken = spoken
         if not job.arm():
             return "Stage unavailable. Check the connection and axis capabilities."
@@ -331,6 +332,8 @@ class Supervisor(QObject):
         stage, scan = self.host.manual_tab, self.host.autoscan_tab
         stage.agent_running = False
         stage.set_scan_active(False)
+        if job.communication_failure:
+            stage._set_controller_status(job.result, "error")
         stage.show_coords()
         scan._set_jogging_enabled(True)
         scan.start_btn.setEnabled(True)
@@ -354,5 +357,12 @@ class Supervisor(QObject):
             self.panel.announce(job.result)
         if hasattr(job, "reviewed_move"):
             self.panel.axes.measured(job, self.capture_area)
+        elif job.chat_generation == self.panel.chat_generation:
+            self.panel.session.record("travel_result", completed=job.ok,
+                stop_requested=job.halt.is_set(), actual_motion="unverified",
+                requested_boundary=job.search.corner if job.search else None,
+                acknowledged_steps_by_axis={a: sum(n for axis, n in job.executed if axis == a)
+                                            for a in "XYZ" if any(axis == a for axis, _ in job.executed)},
+                communication_failure=job.communication_failure)
         self.panel.refresh()
         job.deleteLater()
