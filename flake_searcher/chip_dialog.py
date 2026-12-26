@@ -6,7 +6,7 @@ from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (QSizePolicy, QGroupBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QFileDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
 from .chip_scan import ChipPlan
-from .stage_map import CORNERS, route_description, seek_axes
+from .stage_map import CORNERS, MAX_SEARCH_STEPS, route_description, seek_axes
 
 
 def spin(low, high, value):
@@ -161,7 +161,11 @@ class ChipDialog(QDialog):
             motors = [axes.command(a, d)[0] for a, d in seek_axes(corner)]
             for motor in "XY":
                 self.pitch[motor] = spin(1, 1000, 1000)
-                self.caps[motor] = spin(1, 20000, 10000)
+                self.pitch[motor].setToolTip("Most steps between camera checks. The last step can be smaller.")
+                self.caps[motor] = spin(1, MAX_SEARCH_STEPS, 10000)
+                self.caps[motor].setToolTip(
+                    f"Maximum total {motor} travel from here in steps (1–{MAX_SEARCH_STEPS:,}). "
+                    "Enter only the distance you have checked clear.")
                 rate = self.rates[motor] = QDoubleSpinBox()
                 rate.setDecimals(3)
                 rate.setRange(.008, .4)
@@ -183,9 +187,14 @@ class ChipDialog(QDialog):
             self.start.setText(f"Find {corner}")
             label = "corner" if corner in CORNERS else "edge"
             title.setText(f"Find the {corner} {label}")
-            guide.setText(f"Click bare chip. Check the green area. {axes.describe()}. "
-                          "Check Stage increments and speeds. Stop at the requested boundary, "
-                          "travel limit, 200 increments per axis or 180 s. Keep the physical stop in reach.")
+            target = "both edges are visible together" if corner in CORNERS else "the requested edge is visible"
+            guide.setText(f"Click bare chip in the picture. Green should cover the chip. {axes.describe()}. "
+                          f"The stage stops automatically when {target}, tracking fails, "
+                          "or it reaches a limit (travel, 200 increments per axis or 180 s).\n"
+                          "Stop motion or Esc blocks the next command. The current command can finish. "
+                          "Before moving, check how to stop the stage if the PC fails. "
+                          "USB alone is unreliable. The supplied Nano code cannot sense end stops.")
+            self.confirm.setText("I checked the live view, directions, clearance and independent stop")
         self.refresh()
 
     def change_axis(self, vertical):
@@ -264,7 +273,8 @@ class ChipDialog(QDialog):
                     bounds = [(motor, sign*self.caps[motor].value()) for motor, sign in
                               (self.axes.command(a, d) for a, d in seek_axes(self.corner))]
                     limits = ", ".join(f"{axis} {count:+}" for axis, count in bounds)
-                    message = f"Motor limits from here {limits}. Check direction before starting."
+                    message = (f"Total travel limits from here {limits}. Check the full path and live view, "
+                               f"then tick the box below to enable Find {self.corner}.")
                 elif not self.settings.isHidden():
                     x = min(plan.width, (plan.cols-1)*abs(plan.dx)) * (1 if plan.dx > 0 else -1)
                     y = min(plan.height, (plan.rows-1)*abs(plan.dy)) * (1 if plan.dy > 0 else -1)

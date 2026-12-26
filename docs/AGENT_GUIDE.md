@@ -124,9 +124,16 @@ Use **Agent → Shortcuts → Motor directions and chip boundaries**, or ask in 
 The in-app agent can prepare a specific edge or corner. The app keeps that
 destination through direction checks, then offers the chip preview.
 The stage reports verified directions only after you accept the pair.
-Practise first with the stage disconnected. Check clearance in both
-directions and keep the hardware disconnect accessible. A motor command
-already in progress may finish after Stop.
+The search stops automatically when both edges are visible together.
+You do not need to time the stop. For a single edge, only that edge is required.
+Tracking failures, travel limits and timeouts also stop the search.
+**Stop motion** or **Esc** in Agentic prevents further commands. The Nano can
+finish its current command (at most 50 steps during this search).
+The supplied firmware does not sense mechanical end stops. Before moving,
+check clearance and identify a verified way to stop the stage independently
+of the PC. The app cannot tell what emergency controls are installed.
+Disconnecting USB may leave the motor drivers powered. Practise with the
+stage disconnected until you know how to stop the equipment safely.
 
 1. Connect the XY stage. Check the distances in **Stage** first. Say
    **“Check motor directions”** or specify a small distance with a connected
@@ -163,10 +170,15 @@ already in progress may finish after Stop.
    that green covers the chip. Verify the signed motor limits and
    approve. Agent seeks the top or bottom first, then the side, reading
    a fresh frame after each increment. Check the Stage step sizes (up to
-   1,000) and adjust each travel limit (initially 10,000 steps).
+   1,000) and adjust each travel limit (initially 10,000 steps, up to
+   100,000 per motor for boundary searches only). Enter only distances
+   checked clear from this position. Check the signed totals and tick
+   the clearance box to enable **Find**. Editing a value clears the box.
    A search starts with each Stage speed. It allows at most 200 increments per motor and
    a 180-second deadline. The camera must show movement in the expected
-   direction. Loss of chip, ambiguous edges, identical successive
+   direction. If the fast matcher cannot estimate a shift, the app checks
+   the same pair with the Smart Go matcher. It sends no extra motion to
+   obtain a match. Loss of chip, ambiguous edges, identical successive
    frames or changed capture area can stop the search. Start closer
    if a limit is reached. Check the returned image in chat. This finds
    a view containing the requested edges. It cannot pinpoint a coordinate.

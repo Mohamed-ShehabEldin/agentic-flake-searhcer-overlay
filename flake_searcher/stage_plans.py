@@ -253,6 +253,10 @@ class Travel(QThread):
             self.result = (self.reason or "Stage error") + ". Motion ended. Check position before continuing."
         except ValueError as error:
             self.result = f"{error} Motion ended at the last acknowledged position."
+            if self.search:
+                totals = {a: sum(n for axis, n in self.executed if axis == a) for a in "XY"}
+                self.result += (f" Controller acknowledged X {totals['X']:+d}, Y {totals['Y']:+d} "
+                                f"steps during this search. {self.search.corner.capitalize()} unconfirmed.")
         except Exception:
             self.result = "Motion ended unexpectedly. Check the stage and position."
         finally:

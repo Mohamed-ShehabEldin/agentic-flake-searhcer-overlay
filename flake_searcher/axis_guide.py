@@ -161,7 +161,7 @@ class AxisGuide:
         if move.limited:
             note += " Agent speed capped at 0.4 rev/s."
         if operation == "probe":
-            note += " Verify clear travel with the physical stop in reach. Watch which side reveals new material."
+            note += " Check clearance and how to stop the stage independently if the PC fails. Watch which side reveals new material."
             if move.axis == "X":
                 note += f" Y needs a separate approval ({self.moves[1].amount} steps)."
         elif direction and direction.islower():

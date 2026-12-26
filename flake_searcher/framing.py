@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 
+from . import field_registration
 from .trial import displacement
 
 
@@ -20,9 +21,19 @@ def sample(rgb):
 
 def progress(before, after, axis, sign):
     """Positive logical X reveals right. Positive Y reveals top."""
-    vector = displacement(before, after)
+    if before.shape != after.shape:
+        raise ValueError("Capture size changed. Check the overlay.")
+    vector = displacement(sample(before), sample(after))
     if vector is None:
-        raise InsufficientFeatures("Too few reliable landmarks. Check focus, live feed and step size.")
+        # Use the same pair at higher resolution. A measured zero, reversed
+        # or off-axis vector must never fall through to a second opinion.
+        try:
+            shift = field_registration.match(field_registration.features(before),
+                                             field_registration.features(after), before.shape)
+        except ValueError as exc:
+            raise InsufficientFeatures(
+                f"Cannot verify motion. {exc} Check focus, live feed and step size.") from exc
+        vector = shift.vector() / before.shape[:2][::-1]
     dx, dy = vector
     along, across = (-dx, dy) if axis == "X" else (dy, dx)
     distance = float(along * np.sign(sign))

@@ -205,7 +205,7 @@ class FramedRoute(ChipRoute):
         if rate and self.distance and self.distance + amount*rate > self.target:
             amount = min(amount, max(1, int(np.ceil(max(.012, self.target-self.distance+.003)/rate))))
         delta = int(np.sign(sign)) * amount
-        self.previous, self.pending = image, (axis, delta)
+        self.previous, self.pending = image.copy(), (axis, delta)
         if axis == "X":
             self.x += delta
         else:
@@ -226,7 +226,7 @@ class FramedRoute(ChipRoute):
         self.blank = fraction < .02
         if self.checks == 1 and fraction < .08:
             return self.finish("No chip at start. Check the preview.")
-        image = framing.sample(rgb)
+        image = rgb
         moved = self.pending
         self.pending = None
         if moved and not self.blank:

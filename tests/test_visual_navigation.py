@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 
+from flake_searcher import framing
 from flake_searcher.autoscan_tab import ScanWorker
 from flake_searcher.chip_scan import ChipPlan, FramedRoute, UncertainView
 from flake_searcher.stage_map import Axes, CornerSearch, edge_distance
@@ -49,6 +50,47 @@ class Navigation(unittest.TestCase):
         self.assertGreaterEqual(edge_distance(search.plan.mask(frame), "left"), .08)
         self.assertGreaterEqual(edge_distance(search.plan.mask(frame), "up"), .08)
         self.assertTrue(all(1000 < n <= 10000 for n in search.used.values()))
+
+    def test_low_contrast_texture_with_static_overlay(self):
+        import cv2
+        cells = np.random.default_rng(3).integers(84, 97, (200, 260), dtype=np.uint8)
+        sheet = cv2.resize(cells, (1040, 800))
+        def frame(y):
+            rgb = np.repeat(sheet[y:y+600, :900, None], 3, axis=2)
+            cv2.rectangle(rgb, (340, 210), (520, 400), (255, 0, 0), 2)
+            return rgb
+
+        before, after = frame(100), frame(0)
+        self.assertIsNone(framing.displacement(framing.sample(before), framing.sample(after)))
+        self.assertAlmostEqual(framing.progress(before, after, "Y", 1), 100/600, places=3)
+        for end, axis, direction in ((before, "Y", 1), (after, "Y", -1), (after, "X", 1),
+                                     (after[:-2], "Y", 1), (np.full_like(before, 91), "Y", 1)):
+            with self.assertRaises(ValueError):
+                framing.progress(before, end, axis, direction)
+
+    def test_definite_wrong_motion_never_gets_another_estimate(self):
+        frame = surface()[:200, :200]
+        with patch.object(framing, "displacement", return_value=(0, -.12)), \
+                patch.object(framing.field_registration, "features") as features:
+            with self.assertRaisesRegex(ValueError, "reversed"):
+                framing.progress(frame, frame, "Y", 1)
+            features.assert_not_called()
+
+    def test_long_search_still_checks_each_increment_and_stops_at_signed_limit(self):
+        axes = Axes("up", "left")
+        with self.assertRaises(ValueError):
+            CornerSearch(ChipPlan(CHIP), axes, "top left", limits=(100001, 100))
+        search = CornerSearch(ChipPlan(CHIP), axes, "top left", limits=(99987, 100000))
+        view = np.full((120, 160, 3), CHIP, np.uint8)
+        with patch.object(framing, "progress", return_value=.11) as measured:
+            for i in range(100):
+                view[1, 1] = i
+                self.assertEqual(search.observe(view), ("X", 1000 if i < 99 else 987))
+            view[1, 1] = 100
+            with self.assertRaisesRegex(ValueError, "limit reached"):
+                search.observe(view)
+            self.assertEqual(measured.call_count, 100)
+        self.assertEqual(search.used, {"X": 99987, "Y": 0})
 
     def test_corner_stall_and_wrong_direction_stop(self):
         sheet = surface()

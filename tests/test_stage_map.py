@@ -347,6 +347,46 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.mc.ser.writes, ["S 195", "Y 50"] * 20 + ["S 195", "X -50"] * 20)
         self.assertIn("X +1000 then Y -1000", self.p.log.toPlainText())
 
+    def test_corner_stop_during_first_command_blocks_next_chunk(self):
+        from threading import Event
+        self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
+        self.window.manual_tab.y_angle_bx.setValue(1000)
+        started, release = Event(), Event()
+        write = self.mc.ser.write
+
+        def pause(payload):
+            count = write(payload)
+            if payload.startswith(b"Y "):
+                started.set()
+                release.wait(2)
+            return count
+
+        def approve(d):
+            d.reference = CHIP
+            d.refresh()
+            d.confirm.setChecked(True)
+            return 1
+
+        with patch.object(ChipDialog, "exec_", new=approve), patch.object(
+                self.window.image_frame_manager, "get_screenshot", return_value=field()), \
+                patch.object(self.mc.ser, "write", side_effect=pause):
+            self.send("Find the top left corner")
+            self.p.apply.click()
+            try:
+                self.assertEqual(self.p.stop.text(), "Stop motion")
+                self.assertTrue(self.p.stop.isEnabled())
+                for _ in range(200):
+                    if started.is_set():
+                        break
+                    QTest.qWait(10)
+                self.assertTrue(started.is_set())
+                self.p.stop.click()
+            finally:
+                release.set()
+            self.wait()
+        self.assertEqual(self.mc.ser.writes, ["S 195", "Y 50"])
+        self.assertFalse(self.p.axes.corner())
+
     def test_corner_review_uses_live_stage_speed_and_distance(self):
         self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
         for a in "xy":
@@ -355,6 +395,17 @@ class SetupTests(unittest.TestCase):
         seen = []
         def cancel(d):
             seen.extend((d.pitch[a].value(), d.rates[a].value()) for a in "XY")
+            self.assertIn("stops automatically", d.guide.text())
+            self.assertIn("if the PC fails", d.guide.text())
+            d.reference = CHIP
+            d.refresh()
+            for a in "XY":
+                self.assertEqual(d.caps[a].value(), 10000)
+                d.confirm.setChecked(True)
+                self.assertTrue(d.start.isEnabled())
+                d.caps[a].setValue(100000)
+                self.assertFalse(d.start.isEnabled())
+            self.assertIn("Y +100000, X -100000", d.note.text())
             return 0
         with patch.object(ChipDialog, "exec_", new=cancel), patch.object(
                 self.window.image_frame_manager, "get_screenshot", return_value=field()):

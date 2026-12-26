@@ -109,7 +109,7 @@ class PlanDialog(QDialog):
             layout.addWidget(info)
         self.smart_go.toggled.connect(lambda: self.approval.setChecked(False))
         note = QLabel("Disconnected preview. Connect the stage before running." if not connected else
-                      "Check the entire route and keep the disconnect within reach. "
+                      "Check the route and how to stop the stage if the PC fails. "
                       "Stop or Esc prevents further steps after an in-flight command.")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -363,7 +363,16 @@ class Supervisor(QObject):
         job.finished.connect(self.finished)
         self.timer.start()
         self.panel.live.setText("Focusing…" if sweep else "Stage moving…")
+        self.panel.stop.setText("Stop motion")
+        self.panel.stop.setEnabled(True)
         job.start()
+        if search:
+            bounds = []
+            for axis, sign in search.targets:
+                motor, direction = search.axes.command(axis, sign)
+                bounds.append(f"{motor} {direction * search.limits[motor]:+d} max "
+                              f"({search.increments[motor]} steps at {search.speeds[motor]:g} rev/s)")
+            return f"Finding {search.corner}. Use Stop or Esc. Reviewed travel " + " then ".join(bounds) + "."
         return "Moving. Use Stop or Esc to interrupt."
 
     def capture(self):

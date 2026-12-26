@@ -229,6 +229,9 @@ exceptions. Keep the original tabs useful for manual work.
   Smart from Scan uses a current confirmed mapping when available. A found
   corner determines inward signs. Vertical-first exchanges pass order,
   never X/Y meaning. Review corner increments and limits per raw motor.
+  Edge and corner searches default to 10,000 steps per axis. The operator
+  can review up to 100,000 per axis. Preserve the 1,000-step increment cap,
+  200 increments per motor, 180 s timeout and separate scan/return limits.
   Stop on unreliable motion or loss of a single connected surface.
   Smart Framing uses framing.py for measured overlap. Keep intermediate
   captures in memory. Regular scans with detectors default to hits only.

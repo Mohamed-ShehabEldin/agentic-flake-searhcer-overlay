@@ -122,6 +122,9 @@ def edge_distance(mask, side):
     return float(np.median(depths))
 
 
+MAX_SEARCH_STEPS = 100_000
+
+
 class CornerSearch:
     """Inspect a fresh frame before each bounded single-axis movement."""
     def __init__(self, plan, axes, corner, *, increments=(1000, 1000), limits=(10000, 10000), speeds=(.1, .1)):
@@ -132,7 +135,7 @@ class CornerSearch:
         self.targets = seek_axes(corner)
         if (len(increments) != 2 or len(limits) != 2 or
                 any(type(n) is not int or not 1 <= n <= high
-                    for pair, high in ((increments, 1000), (limits, 20000)) for n in pair)):
+                    for pair, high in ((increments, 1000), (limits, MAX_SEARCH_STEPS)) for n in pair)):
             raise ValueError("Invalid corner pitch or travel limit.")
         if len(speeds) != 2 or any(not .008 <= speed <= .4 for speed in speeds):
             raise ValueError("Check the Stage speeds before searching.")
@@ -153,7 +156,7 @@ class CornerSearch:
             raise ValueError("Identical views. Verify the camera and motor response.")
         if self.pending:
             axis, sign, amount = self.pending
-            distance = framing.progress(framing.sample(self.previous), framing.sample(rgb), axis, sign)
+            distance = framing.progress(self.previous, rgb, axis, sign)
             self.rate[axis] = distance/amount
             if distance > .30:
                 raise ValueError("Large field shift. Reduce the search increment.")
