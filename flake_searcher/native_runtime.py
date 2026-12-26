@@ -42,7 +42,10 @@ Use controls/connect for a required connection and continue from its result. Do 
 readings or wait by repeating tool calls. For local setup awaiting input, explain the next decision
 and finish the turn. Use preview_boundary for camera-guided edges or corners instead of guessing jogs.
 Only verified_new_material_sides describes an active calibration. A feature moving one way reveals
-new material on the opposite side. Ask about new material during probes. If a test fails, ask what
+new material on the opposite side. Check experiment for recent motor and operator observations.
+A controller acknowledgement cannot prove physical travel. For unclear or absent shifts, leave
+direction unverified. Never infer a side, retry or advance to the next axis on that evidence.
+Ask which side revealed new material only if a shift was observed. If a test fails, ask what
 was observed, treat it as provisional, and do not diagnose a USB fault from a lost reply alone."""
 
 

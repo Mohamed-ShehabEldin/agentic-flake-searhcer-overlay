@@ -130,8 +130,8 @@ works, check the stage and request a fresh preview before taking action.
   prepare the existing local camera-guided search. Confirm directions first.
   Review the substrate and limits in the chip preview before starting.
 - The runtime can prepare and revise moves, axis tests and scan settings.
-  In v0.5.13, an initial axis test with unspecified distances
-  proposes up to five steps per motor. Check clearance even for a small test.
+  In v0.5.15, a fresh axis test uses each motor’s Stage distance
+  (initially 1,000 steps). Verify clearance before approving each motor.
   Asking for Stage distances or revising a previous draft can propose larger
   values. The manual controls stay unchanged. An expired review needs a new preview.
   Distance edits preserve the speed for the same motor. Speed changes use a separate

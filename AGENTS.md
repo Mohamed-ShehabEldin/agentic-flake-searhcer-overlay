@@ -144,8 +144,10 @@ exceptions. Keep the original tabs useful for manual work.
   Compare the actual GUI state and simulated controller log with each answer.
   Keep generated test conversations and account artifacts out of Git.
   Keep personal stop registration and dispatch local. A fresh direction check
-  without explicit distances proposes at most five steps per axis. Preserve
-  explicit corrections, separate speeds and untouched manual settings. Explain
+  without explicit distances uses each Stage step value (1,000 initially). Preserve
+  explicit corrections, separate speeds and untouched manual settings.
+  Acknowledged steps are not proof of travel. An unclear observation ends
+  the check without guessing a side, advancing to Y or retrying. Explain
   expired inline reviews without rearming them.
 - **Supervised agent test branch.** `supervised.py` shares the provider-specific threads
   with the read-only investigation, resetting them when changing modes. Only a structured

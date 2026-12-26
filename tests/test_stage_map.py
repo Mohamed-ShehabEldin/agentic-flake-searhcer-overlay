@@ -230,6 +230,62 @@ class SetupTests(unittest.TestCase):
         self.window.manual_tab.motion_controller = controller_with(DynamicSerial())
         self.assertIsNone(self.p.axes.active())
 
+    def test_compare_inconclusive_then_operator_reports_no_shift(self):
+        self.window.image_frame_manager.get_screenshot = field
+        for report in ("I didn't see movemt", "I didn’t see it move", "Nothing moved",
+                       "Not sure", "I saw nothing", "I can't tell", "No movement"):
+            with self.subTest(report=report):
+                self.send("Retest motors")
+                if report == "I didn't see movemt":
+                    self.send("Compare views")
+                self.p.apply.click()
+                self.wait()
+                self.assertIsNotNone(self.p.axes.waiting)
+                if report == "I didn't see movemt":
+                    self.assertFalse(self.p.options)
+                    QTest.qWait(650)
+                    self.assertEqual(self.p.options, ("No movement", "Not sure", "I saw a shift"))
+                writes = list(self.mc.ser.writes)
+                self.send(report)
+                self.assertFalse(self.p.options)
+                self.assertIsNone(self.p.axes.waiting)
+                self.assertIsNone(self.p.pending)
+                self.assertIsNone(self.p.axes.active())
+                self.assertEqual(self.p.session.events[-1][1]["event"], "operator_shift_unclear")
+                self.assertEqual(self.mc.ser.writes, writes)
+                self.assertEqual(self.mc.get_y(), 0)
+
+    def test_early_unclear_answer_is_not_overwritten_by_delayed_comparison(self):
+        self.window.image_frame_manager.get_screenshot = field
+        self.send("Retest motors")
+        self.send("Compare views")
+        self.p.apply.click()
+        self.wait()
+        self.p.heard("I didn't see any movement")
+        QTest.qWait(620)
+        self.assertFalse(self.p.options)
+        self.assertIsNone(self.p.axes.waiting)
+        self.assertIsNone(self.p.pending)
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (5, 0))
+
+    def test_zero_estimate_allows_independent_manual_observation(self):
+        self.window.image_frame_manager.get_screenshot = field
+        estimate = dict(status="estimated feature motion", right_percent=0, down_percent=0)
+        with patch("flake_searcher.axis_guide.shift_estimate", return_value=estimate):
+            self.send("Retest motors")
+            self.send("Compare views")
+            self.p.apply.click()
+            self.wait()
+            QTest.qWait(620)
+        self.assertIn("no measurable shift", self.p.log.toPlainText())
+        self.assertNotIn("Which side showed", self.p.log.toPlainText())
+        self.p.choose_option(2)
+        self.assertEqual(self.p.options, ("Left", "Right", "Up", "Down"))
+        self.send("Right")
+        self.assertEqual(self.p.axes.first, "right")
+        self.assertEqual(self.p.axes.pending_axis, "Y")
+        self.assertEqual(self.mc.get_y(), 0)
+
     def test_stale_probe_and_stop_do_not_move(self):
         self.send("calibrate motors")
         self.mc.move_x(1, speed=.1)

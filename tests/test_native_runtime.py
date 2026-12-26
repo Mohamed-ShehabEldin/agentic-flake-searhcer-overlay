@@ -200,6 +200,23 @@ class NativeTests(unittest.TestCase):
             self.runtime.audio_event("transcript/done", dict(role="user", text="Purple rhino! Wait."))
             stop.assert_called_once_with()
 
+    def test_unclear_shift_is_local_and_available_to_native_experiment(self):
+        self.p.axes.begin(force=True)
+        self.p.apply.click()
+        self.t.wait()
+        self.assertIsNotNone(self.p.axes.waiting)
+        with patch.object(self.runtime, "ask") as ask:
+            self.t.send("I didn't see movemt")
+            ask.assert_not_called()
+            self.t.send("What could have caused that?")
+            ask.assert_called_once_with("What could have caused that?")
+        self.assertIsNone(self.p.axes.waiting)
+        self.assertIsNone(self.p.pending)
+        self.assertEqual(self.t.mc.get_y(), 0)
+        result = self.begin().call("experiment", {})["content"][0]["text"]
+        self.assertIn(dict(event="operator_shift_unclear", motor="X", actual_motion="unverified"),
+                      json.loads(result)["events"])
+
     def test_single_jog_then_axis_check_uses_independent_defaults(self):
         tools = self.begin()
         stage = self.t.window.manual_tab
@@ -207,7 +224,7 @@ class NativeTests(unittest.TestCase):
         stage.y_angle_bx.setValue(3)
         self.assertFalse(tools.call("move_stage", dict(direction="+X", steps=75))["isError"])
         self.assertFalse(tools.call("calibrate_axes", {})["isError"])
-        self.assertEqual([m.amount for m in self.p.axes.moves], [5, 3])
+        self.assertEqual([m.amount for m in self.p.axes.moves], [1000, 3])
         self.assertFalse(tools.call("calibrate_axes", dict(x_steps=19))["isError"])
         self.assertEqual([m.amount for m in self.p.axes.moves], [19, 3])
         self.assertFalse(self.t.mc.ser.writes)
@@ -231,13 +248,14 @@ class NativeTests(unittest.TestCase):
             r.cancelled()
         self.assertFalse(self.t.mc.ser.writes)
 
-    def test_boundary_probes_do_not_inherit_large_jogs_and_expiry_is_visible(self):
+    def test_boundary_probes_follow_stage_distances_and_expiry_is_visible(self):
         t = self.begin()
         p = self.p
         stage = self.t.window.manual_tab
         stage.x_angle_bx.setValue(1000)
+        stage.y_angle_bx.setValue(250)
         self.assertFalse(t.call("preview_boundary", dict(target="bottom right"))["isError"])
-        self.assertEqual([m.amount for m in p.axes.moves], [5, 5])
+        self.assertEqual([m.amount for m in p.axes.moves], [1000, 250])
         self.assertEqual(stage.x_angle_bx.value(), 1000)
         self.runtime.done("Check directions.")
         with patch("flake_searcher.agent_tab.monotonic", return_value=p.pending[2]+1):

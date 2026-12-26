@@ -343,7 +343,9 @@ class AgentTab(ProviderControls, QWidget):
             kind = self.pending[0]
             expired = monotonic() > self.pending[2]
             self.dismiss()
-            if kind in ("axis_setup", "scan"):
+            if kind == "connect":
+                self.connection_review_ended(expired)
+            elif kind in ("axis_setup", "scan"):
                 reason = "Review expired." if expired else "The setup changed. Review cancelled."
                 target = self.axes.requested if kind == "axis_setup" else None
                 goal = f" for {target}" if target else ""
@@ -1002,7 +1004,7 @@ class AgentTab(ProviderControls, QWidget):
         self.entry.clear()
         self.line("You", text)
         if self.in_app:
-            if self.axes.waiting and normalize(text) in ("left", "right", "up", "down", "cancel", "no movement"):
+            if self.axes.observation_reply(text):
                 self.axes.handle(text)
                 return
             self.native.ask(text)
@@ -1054,7 +1056,7 @@ class AgentTab(ProviderControls, QWidget):
         # observations, safety controls and explicit local commands bypass it.
         if self.model_ready():
             phrase = normalize(text)
-            if self.axes.waiting and phrase in ("left", "right", "up", "down", "cancel", "no movement"):
+            if self.axes.observation_reply(text):
                 self.history.append({"user": text})
                 self.axes.handle(text)
                 return
@@ -1075,7 +1077,8 @@ class AgentTab(ProviderControls, QWidget):
             self.receive(Reply("Run the local detector on the microscope view?", "inspect"))
             return
         if phrase in ("connect stage", "connect the stage"):
-            self.receive(Reply("Choose the stage port and check its firmware.", "connect"))
+            self.receive(Reply("Click “Find and check stage port…” above the message box within 60 seconds. "
+                               "Then choose the stage port to verify the firmware.", "connect"))
             return
         if phrase in ("what can you see", "what do you know about my setup", "what can you control"):
             self.say(self.diagnostics(data) + " " +
@@ -1390,6 +1393,14 @@ class AgentTab(ProviderControls, QWidget):
         self.apply.setText(button_label)
         self.apply.show()
 
+    def connection_review_ended(self, expired):
+        reason = "Connection review expired." if expired else "Setup changed. Connection review cancelled."
+        if self.host.manual_tab._controller_connected() or self.host.autoscan_tab.worker:
+            self.line("App", reason)
+            return
+        self.line("App", reason + " To start a new review, choose or type “Connect stage”.")
+        self.suggest("Connect stage")
+
     def review_action(self, approve):
         tools = self.native.tools
         if tools and tools.review_token is not None:
@@ -1401,7 +1412,9 @@ class AgentTab(ProviderControls, QWidget):
         proposal = self.pending
         self.dismiss()
         if not proposal or proposal[2] < monotonic():
-            if spoken:
+            if proposal and proposal[0] == "connect":
+                self.connection_review_ended(True)
+            elif spoken:
                 self.say("Return expired. Ask again.")
             return
         epoch = self.session.approved(proposal)

@@ -6,7 +6,6 @@ from .stage_plans import CHUNK, MAX_EXTENT
 
 MOTION_FIELDS = ("steps", "source", "direction", "compare", "observation", "motor", "detect")
 MOTION_ACTIONS = ("calibrate_axes", "retest_axes", "move_stage")
-DEFAULT_PROBE_LIMIT = 5  # Initial distance proposal only. Clearance is still unknown.
 DIRECTIONS = {"left": ("X", -1), "right": ("X", 1), "up": ("Y", 1), "down": ("Y", -1),
               "+X": ("X", 1), "-X": ("X", -1), "+Y": ("Y", 1), "-Y": ("Y", -1)}
 
@@ -87,9 +86,6 @@ def resolve(window, action, edits, mapping=None, previous=()):
                       base.speed if base else values[axis]["rev_s"])))
         if not n.is_integer() or not 1 <= n <= MAX_EXTENT:
             raise ValueError(f"Stage {axis} has {n:g} steps. Choose 1 to {MAX_EXTENT} whole positive steps.")
-        if (action in ("calibrate_axes", "retest_axes") and not base
-                and opts.get("source") != "stage" and "steps" not in opts and prefix+"steps" not in opts):
-            n = min(n, DEFAULT_PROBE_LIMIT)
         if not isfinite(speed) or speed < .008:
             raise ValueError(f"Check Stage {axis} speed. Choose at least 0.008 rev/s.")
         compare = opts.get("compare", "yes" if base and base.compare else "no") == "yes"

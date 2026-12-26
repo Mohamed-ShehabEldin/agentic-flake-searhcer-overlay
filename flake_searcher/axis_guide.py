@@ -13,6 +13,20 @@ from .stage_map import (Axes, CORNERS, EDGES, CornerSearch, device_key, route_de
                         saved_mapping, save_mapping)
 
 
+def unclear_observation(message):
+    """A negative report can end a probe, never establish a direction."""
+    text = normalize(message.replace("’", "'")).replace("'", "")
+    return bool(re.fullmatch(
+        r"(?:i |im |i am |it |the stage |the image |the view )?"
+        r"(?:not sure|unsure|unclear|cant tell|couldnt tell|nothing|no|wrong direction|"
+        r"(?:saw |see )?nothing(?: moved| changed| happened| at all)?|"
+        r"(?:saw |see |there was )?no (?:visible |measurable )?(?:motion|move\w*|shift|change)|"
+        r"(?:shift|movement|direction) (?:is |was )?unclear|(?:didnt|did not) see anything move|"
+        r"(?:didnt|did not|dont|do not|cant|cannot|couldnt|could not) "
+        r"(?:(?:see|notice|detect) (?:any |it |a |the )?)?(?:move\w*|motion|shift|change|anything))",
+        text))
+
+
 class AxisGuide:
     def __init__(self, panel):
         self.panel = panel
@@ -101,8 +115,7 @@ class AxisGuide:
                 self.panel.say("That observation expired. Please check the axes again.")
                 return
             if self.waiting and not observation:
-                self.panel.say("Which side showed new material? Choose a side or retry this motor.")
-                self.panel.suggest("Left", "Right", "Up", "Down")
+                self.ask_side()
                 return
             if observation and not self.waiting:
                 self.panel.say("I need a completed test before recording the direction.")
@@ -210,8 +223,29 @@ class AxisGuide:
                      "Check each view. Up to 100 steps per axis. "
                      "Pick bare chip and verify limits in the preview.", f"Preview {c}…", c)
 
+    def ask_side(self):
+        self.panel.announce("If you saw a shift, which side showed NEW material? "
+                            "Left, right, up or down? If unclear, say “Not sure”.")
+        self.panel.suggest("Left", "Right", "Up", "Down")
+
+    def ask_shift(self):
+        self.panel.announce("I couldn’t verify a shift. Did you see one in the live view?")
+        self.panel.suggest("No movement", "Not sure", "I saw a shift")
+
+    def observation_reply(self, message):
+        return self.waiting and (normalize(message) in (
+            "left", "right", "up", "down", "cancel", "i saw a shift") or unclear_observation(message))
+
     def handle(self, message):
         text = normalize(message)
+        if self.waiting and unclear_observation(message):
+            axis = self.waiting[0]
+            self.cancel()
+            self.panel.dismiss()
+            self.panel.session.record("operator_shift_unclear", motor=axis, actual_motion="unverified")
+            self.panel.say(f"+{axis} direction remains unverified. The controller reply alone can’t confirm "
+                           "movement. No further move requested. Check the live feed and clearance before retesting.")
+            return True
         if self.current_moves() and text in ("stage settings", "compare views"):
             action = "calibrate_axes" if len(self.moves) == 2 else "move_stage"
             opts = {"source": "stage"} if text == "stage settings" else {"source": "draft", "compare": "yes"}
@@ -233,7 +267,10 @@ class AxisGuide:
                 self.cancel()
                 self.panel.say("Direction test expired or the setup changed. Say “retest motors”.")
                 return True
-            if text in ("cancel", "not sure", "nothing", "no movement", "no", "wrong direction"):
+            if text == "i saw a shift":
+                self.ask_side()
+                return True
+            if text == "cancel":
                 self.cancel()
                 self.panel.say("Test cancelled. Check camera refresh, stage and clearance before retesting.")
                 return True
@@ -241,8 +278,7 @@ class AxisGuide:
                 match = re.fullmatch(r"(?:(?:it|new material|the view|from|came|in|on|the|to|moved|was|went|towards) )*"
                                      r"(left|right|top|bottom|up|down)(?: side)?", text)
                 if not match or "moved" in text or "went" in text:
-                    self.panel.say("Which side showed new material? Say left, right, up, down or cancel.")
-                    self.panel.suggest("Left", "Right", "Up", "Down")
+                    self.ask_side()
                     return True
                 answer = {"top": "up", "bottom": "down"}.get(match[1], match[1])
                 self.waiting = None
@@ -417,6 +453,7 @@ class AxisGuide:
         p.session.record("motion_ended", **receipt)
         position, epoch = self.position(), p.session.epoch
         before = job.before
+        observation = self.waiting if job.probe else None
         def after():
             if (not position or self.position() != position or epoch != p.session.epoch or
                     not p.isVisible() or p.host.isMinimized() or area != p.travel.view_key()
@@ -432,7 +469,14 @@ class AxisGuide:
                 parts = [f"{abs(v)}% {positive if v > 0 else negative}"
                          for v, positive, negative in ((x, "right", "left"), (y, "down", "up")) if v]
                 detail += " · " + (", ".join(parts) or "no measurable shift")
-            p.announce("Local image comparison · " + detail + ". Check the live view.")
+            visible_shift = bool(estimate.get("right_percent") or estimate.get("down_percent"))
+            if not job.probe or (observation and observation is self.waiting):
+                p.announce("Local image comparison · " + detail + ". Check the live view.")
+                if job.probe:
+                    if visible_shift:
+                        self.ask_side()
+                    else:
+                        self.ask_shift()
             p.session.completed(job.operator_epoch, "motor_result", **receipt, comparison=estimate)
         QTimer.singleShot(500, after)
 
@@ -453,8 +497,12 @@ class AxisGuide:
             self.until = monotonic()+120
             self.waiting = job.probe, self.draft_binding, self.until
             count = sum(n for _, n in job.executed)
-            self.panel.announce(f"Controller acknowledged +{job.probe} {count} steps. Which side showed NEW material? Left, right, up or down?")
-            self.panel.suggest("Left", "Right", "Up", "Down")
+            self.panel.announce(f"Controller acknowledged +{job.probe} {count} steps. "
+                                "Physical movement unverified.")
+            if job.before is None:
+                self.ask_side()
+            else:
+                self.panel.suggest()
         else:
             self.anchor = (self.location(), job.search.corner)
             self.panel.log.picture(job.frame[:, :, ::-1].copy(), "Chip boundary")

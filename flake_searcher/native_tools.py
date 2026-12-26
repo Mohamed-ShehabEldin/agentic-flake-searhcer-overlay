@@ -74,7 +74,7 @@ class NativeTools(InstrumentTools):
                 for key in ("speed", "x_speed", "y_speed", "source", "explanation"):
                     props.pop(key, None)
                 item["description"] = (
-                    "Preview two positive motor tests. Fresh tests default to at most five steps per axis. "
+                    "Preview two positive motor tests. Fresh tests use each axis’s current Stage step count. "
                     "Use steps for both OR x_steps and/or y_steps only at the operator's request. "
                     "If asked to use Stage distances, read and pass them explicitly."
                     if item["name"] == "calibrate_axes" else

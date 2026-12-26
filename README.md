@@ -11,19 +11,19 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**New in v0.5.14** · Stage reads complete replies in bulk and keeps the
-first failure visible. If the speed check fails, the next move was never
-sent. If a move reply fails, the stage may already have moved. Check the
-physical position before continuing. Reconnecting starts a new relative
-zero. It cannot recover a previous position. This update does not change
-controller firmware.
+**New in v0.5.15** · Direction checks use the distances set in **Stage**.
+If you cannot see a shift, say “I didn’t see movement” or “Not sure”.
+The app leaves the direction unverified without repeating the move.
+Expired connection reviews explain how to request a fresh one.
 
 Use one [in-app conversation](docs/IN_APP_AGENT.md)
 to inspect the view, find an edge, draft a smart scan, follow tilt on request
 and ask questions during a run. Shortcuts and Expert keep the conversation.
-Fresh direction checks propose at most five steps per axis unless a distance
-is specified. Check clearance even for small steps. Physical operation still
-needs bench validation.
+Fresh direction checks use the X and Y step counts
+in **Stage**, initially 1,000 each. Choose smaller distances when needed.
+Check clearance before approving each axis. This does not change scan pitch
+or boundary travel limits. In v0.5.14 use **Stage settings** on the preview
+to request the current values.
 
 Both **Find** lists show the exact filenames on disk,
 including the extension. Hover over a model to see its full path.
@@ -89,14 +89,14 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.14**. To go back,
+   the internet to see new releases. Choose **v0.5.15**. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
    Next time, use **Start Agentic Flake Searcher.cmd**.
 
 Older copies of **Check Agentic Windows.cmd** look for the old model folders.
-Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.14\deploy`
+Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.15\deploy`
 or extract the latest small launcher ZIP. The existing Start and Choose
 shortcuts still work.
 
@@ -335,8 +335,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.14/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.14/models/examples/` | All 70 bundled detectors |
+| `app/v0.5.15/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.15/models/examples/` | All 70 bundled detectors |
 | `flakes/` | 112 shared example photos grouped by material, target and magnification |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
@@ -346,8 +346,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.14` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.14/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.15` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.15/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

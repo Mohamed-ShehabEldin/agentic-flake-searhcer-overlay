@@ -147,6 +147,45 @@ class AgentTests(unittest.TestCase):
             "test", serial_factory=lambda *a, **kw: device, boot_wait_ms=0)
         return device
 
+    def test_direction_preview_uses_stage_steps_without_moving(self):
+        device = self.stage()
+        p = self.panel
+        self.send("Check axes")
+        self.assertEqual([(m.amount, m.speed) for m in p.axes.moves], [(1000, .1), (1000, .1)])
+        self.assertIn("+X by 1000 steps", p.apply.text())
+        self.send("Compare views")
+        self.assertTrue(all(m.compare and m.amount == 1000 for m in p.axes.moves))
+        self.window.manual_tab.x_angle_bx.setValue(12)
+        p.apply.click()
+        self.assertIsNone(p.pending)
+        self.assertFalse(device.writes)
+        self.send("Retest motors")
+        self.assertEqual([m.amount for m in p.axes.moves], [12, 1000])
+        self.assertFalse(device.writes)
+
+    def test_expired_connection_offers_fresh_review_without_opening_port(self):
+        p = self.panel
+        with patch("flake_searcher.agent_actions.ports") as ports:
+            for expiry in ("timer", "click"):
+                self.send("Connect stage")
+                old = p.pending
+                self.assertEqual(old[0], "connect")
+                with patch("flake_searcher.agent_tab.monotonic", return_value=old[2]+1):
+                    if expiry == "click":
+                        p.apply.click()
+                    p.refresh()
+                    p.refresh()
+                    self.assertIsNone(p.pending)
+                    self.assertTrue(p.apply.isHidden())
+                    self.assertIn("Connection review expired", p.log.toPlainText())
+                    self.assertEqual(p.options, ("Connect stage",))
+                    p.option_buttons[0].click()
+                    self.assertEqual(p.pending[0], "connect")
+                    self.assertGreater(p.pending[2], old[2])
+                    self.assertTrue(p.apply.isVisible())
+                p.dismiss()
+            ports.assert_not_called()
+
     def test_guide_requires_confirmation_and_expires_on_context_change(self):
         self.send("hBN thin 5x")
         self.assertIsNone(self.window.A_Eye_Tab.pipeline.active_path)

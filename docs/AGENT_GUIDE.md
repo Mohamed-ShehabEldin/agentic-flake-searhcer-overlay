@@ -131,15 +131,19 @@ already in progress may finish after Stop.
 1. Connect the XY stage. Check the distances in **Stage** first. Say
    **“Check motor directions”** or specify a small distance with a connected
    assistant. Review the actual signed step count before approving each motor.
-   A fresh implicit direction check proposes at most
-   five steps per axis. **Stage settings** reads the current distances and speeds. The supervised
+   Fresh direction checks use each **Stage** distance, initially 1,000 steps.
+   Set a smaller value for limited travel. **Stage settings** reads both values
+   again when editing a proposal. The supervised
    limit is 1,000 steps and 0.1 rev/s. A limit cannot establish safe clearance.
    **Compare views** estimates a local image shift with no flake detector.
    A motion acknowledgement records controller steps. Verify the physical
    result yourself. Approve +X first. Watch where new material
    enters. If a fixed speck moves left, **right** is the side to report.
    Say it or tap the button. Repeat for +Y. The two tests leave the
-   stage at its new position. If the movement is unclear, say “cancel”.
+   stage at its new position. If the movement is unclear, say “Not sure” or
+   “I didn’t see movement”. The direction stays unverified. There is no
+   automatic retry. Small shifts can be missed, especially with fixed
+   on-screen markings. Check live refresh and clearance before retesting.
 2. Confirm the two perpendicular directions with **“Save directions”**.
    The file is `~/Agentic Flake Searcher/stage-directions.json`. On
    reconnection the app offers the matching profile for confirmation.
