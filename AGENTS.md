@@ -80,6 +80,10 @@ environment setup usable without a Python editor.
   The public Flinder classifier is a separate experiment in
   `tools/compare_methods.py`. No external weights ship with this app.
 
+On Windows, honor an explicit Conda selection first. Prefer the Miniconda
+base interpreter's sibling `Scripts/conda.exe` before a PATH batch wrapper
+for environment discovery. Keep the PATH fallback for other installations.
+
 ## How to finish a change
 
 1. Read `git status`, recent commits, the relevant guide and tests before

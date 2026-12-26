@@ -41,6 +41,25 @@ class DeploymentTests(unittest.TestCase):
             )
         self.assertEqual(found, conda.resolve())
 
+    def test_windows_base_conda_precedes_path_batch_wrapper_and_respects_override(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            python = root / "python.exe"
+            conda = root / "Scripts" / "conda.exe"
+            batch = root / "Library" / "bin" / "conda.bat"
+            custom = root / "custom" / "conda.exe"
+            for path in (python, conda, batch, custom):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            with patch.object(deploy.shutil, "which", return_value=str(batch)):
+                found = deploy.find_conda_executable(host_python=python, environ={"PATH": str(batch.parent)})
+                self.assertEqual(found, conda.resolve())
+                override = deploy.find_conda_executable(host_python=python, environ={"CONDA_EXE": str(custom)})
+                self.assertEqual(override, custom.resolve())
+                conda.unlink()
+                fallback = deploy.find_conda_executable(host_python=python, environ={"PATH": str(batch.parent)})
+                self.assertEqual(fallback, batch.resolve())
+
     def test_missing_conda_error_contains_install_link(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(deploy.DeploymentError, "anaconda.com"):

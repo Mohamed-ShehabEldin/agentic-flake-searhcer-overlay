@@ -169,6 +169,10 @@ def _conda_candidates(host_python: Path, environ: dict[str, str], home: Path) ->
     configured = environ.get("CONDA_EXE")
     if configured:
         candidates.append(Path(configured))
+    # A Windows PATH may resolve to Library/bin/conda.bat, whose output
+    # need not be clean JSON. Prefer the base installation used by the launcher.
+    if host_python.name.casefold() == "python.exe":
+        candidates.append(host_python.parent / "Scripts" / "conda.exe")
     executable = shutil.which("conda", path=environ.get("PATH"))
     if executable:
         candidates.append(Path(executable))

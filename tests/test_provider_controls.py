@@ -94,6 +94,7 @@ class Controls(unittest.TestCase):
                     ask.assert_called_once_with("Where were we?")
                     generation = p.chat_generation
                     self.window.expert.setChecked(True)
+                    self.assertNotIn("chat mode", self.window.expert.toolTip().lower())
                     actions = [a.text() for a in p.quick.menu().actions()]
                     for removed in ("Switch to classic chat", "Start in-app agent",
                                     "Supervised agent", "Investigate · read only"):

@@ -130,7 +130,7 @@ works, check the stage and request a fresh preview before taking action.
   prepare the existing local camera-guided search. Confirm directions first.
   Review the substrate and limits in the chip preview before starting.
 - The runtime can prepare and revise moves, axis tests and scan settings.
-  In the development build, an initial axis test with unspecified distances
+  In v0.5.13, an initial axis test with unspecified distances
   proposes up to five steps per motor. Check clearance even for a small test.
   Asking for Stage distances or revising a previous draft can propose larger
   values. The manual controls stay unchanged. An expired review needs a new preview.
@@ -153,7 +153,7 @@ works, check the stage and request a fresh preview before taking action.
 - **Stop** and **Esc** work locally. Keep the physical disconnect accessible.
   An in-flight command can finish. Never depend on a cloud response or speech for stopping.
 
-## Personal stop phrases in the development build
+## Personal stop phrases
 
 Type **When I say red kettle, you stop**. Wait for the app to confirm,
 then use **List stop phrases** to check or **Clear stop phrases** to forget
@@ -179,7 +179,7 @@ start or a numbered candidate. Check and approve each return. The app uses
 the recorded field position from the most recent scan on the same connection
 with unchanged Z. Several regions can share a field and overlap can count a
 flake more than once. The start position is a corner only if you began there.
-In the development build, ask which field contains a numbered candidate
+In v0.5.13, ask which field contains a numbered candidate
 before deciding to return. The agent can read the recorded field and start
 in controller steps without moving. For example, if the first field has two
 regions, candidate 2 is still in that field.
