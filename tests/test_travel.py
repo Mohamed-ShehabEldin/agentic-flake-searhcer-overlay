@@ -172,6 +172,8 @@ class TravelTests(unittest.TestCase):
             self.assertEqual(len(device.writes), 4 + len(replies))
             self.assertEqual(job.communication_failure["phase"], phase)
             self.assertIn("20 steps acknowledged", job.result)
+            self.assertIn("next move was not sent" if phase == "speed" else "last move may have occurred",
+                          job.result)
             self.assertNotIn("private", job.result)
 
     def sweep(self, source):

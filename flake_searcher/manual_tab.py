@@ -140,7 +140,11 @@ class ManualTab(QWidget):
             self._set_controller_status("Auto scan owns stage", "busy")
             return None
         if not self._controller_ready():
-            self._set_controller_status("Connect stage first — position unknown", "unknown")
+            failure = getattr(self.motion_controller, "last_failure", "")
+            if failure:
+                self._set_controller_status(f"Motion error — {failure}", "error")
+            else:
+                self._set_controller_status("Connect stage first — position unknown", "unknown")
             self.show_coords()
             return None
         if axis is not None and not self.motion_controller.supports_axis(axis):
@@ -325,7 +329,8 @@ class ManualTab(QWidget):
         self._arrows_running = False
         self._held_keys.clear()
         self._move_queue.clear()
-        self._set_controller_status(f"Motion error — {message}", "error")
+        failure = getattr(self.motion_controller, "last_failure", "")
+        self._set_controller_status(f"Motion error — {failure or message}", "error")
         self.show_coords()
 
 
@@ -406,6 +411,7 @@ class ManualTab(QWidget):
             z = "?" if self._supports_axis('Z') else "unavailable"
             set_status(self.coord_display, f"X: ?, Y: ?, Z: {z} — not connected", "unknown")
         elif not mc.is_position_valid():
+            self._refresh_connection_controls()
             z = "?" if mc.supports_axis('Z') else "unavailable"
             set_status(self.coord_display, f"X: ?, Y: ?, Z: {z} — POSITION UNKNOWN", "unknown")
         else:

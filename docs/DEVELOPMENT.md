@@ -117,6 +117,16 @@ Require complete newline-terminated replies, never repeat an uncertain
 command, and show only the command phase, failure category and acknowledged
 counts to the agent. Keep driver text and raw responses local.
 
+A speed reply in the supplied XY sketch reports whole revolutions per second
+using integer division. At 0.4 rev/s the delay is 195 microseconds and the
+text includes ~0 rev/s. Check the complete payload and LF or CRLF before
+issuing a move. A missing LF is a framing failure even when the visible text
+looks right. Read the fixed payload in bulk, allow a split CRLF only within
+the original deadline and reject queued extra bytes. Keep the first failure
+visible after closing the port. A failed speed acknowledgement precedes that
+move. A failed motion acknowledgement leaves travel uncertain. Never restore
+a prior coordinate by reconnecting or treating a new zero as home.
+
 For Z, test with a safe dummy target first. Verify both directions,
 mechanical limits, magnification, live refresh and working distance before
 any sweep. The local worker samples 2–6 planes per side and the centre,

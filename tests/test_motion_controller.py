@@ -25,6 +25,8 @@ class FakeSerial:
     def __init__(self, responses=()):
         self.responses = deque(responses)
         self.writes = []
+        self.tail = b''
+        self.read_sizes = []
         self.timeout = None
         self.is_open = True
 
@@ -42,6 +44,16 @@ class FakeSerial:
         if isinstance(response, Exception):
             raise response
         return response
+
+    @property
+    def in_waiting(self):
+        return len(self.tail)
+
+    def read(self, size):
+        self.read_sizes.append(size)
+        data = self.tail or self.readline()
+        self.tail = data[size:]
+        return data[:size]
 
     def reset_input_buffer(self):
         pass
@@ -84,6 +96,88 @@ def controller_with(fake, capabilities=None):
 
 
 class MotionControllerTests(unittest.TestCase):
+    def test_identical_speed_text_without_lf_stops_before_motion_and_preserves_diagnosis(self):
+        for ending in (b"", b"\r"):
+            with self.subTest(ending=ending):
+                fake = FakeSerial([speed_ack()[:-1] + ending, b""])
+                mc = controller_with(fake)
+                with self.assertRaises(StageCommunicationError) as fault:
+                    mc.move_y(100, speed=.4)
+                self.assertEqual(fault.exception.reason, "incomplete reply")
+                self.assertEqual(fault.exception.phase, "speed")
+                self.assertIn("missing newline", str(fault.exception))
+                self.assertIn("Move not sent", str(fault.exception))
+                first = mc.position_error
+                with self.assertRaises(MotionNotConnectedError):
+                    mc.move_y(100, speed=.4)
+                self.assertEqual(mc.position_error, first)
+                self.assertEqual(fake.writes, ["S 195"])
+                self.assertFalse(fake.is_open)
+                self.assertFalse(mc.is_position_valid())
+
+    def test_read_exact_speed_and_move_acks_in_bulk_with_either_line_ending(self):
+        for ending in (b"\n", b"\r\n"):
+            fake = FakeSerial([speed_ack()[:-1] + ending, b"Y moved -100 steps." + ending])
+            mc = controller_with(fake)
+            self.assertEqual(mc.move_y(-100, speed=.4), -100)
+            self.assertIn(len(speed_ack()), fake.read_sizes)
+            self.assertFalse(fake.tail)
+            self.assertEqual(fake.writes, ["S 195", "Y -100"])
+
+    def test_speed_reply_cannot_have_extra_spaces_or_a_wrong_delay(self):
+        for reply in (speed_ack()[:-1]+b" \n", speed_ack(196), b"\n"+speed_ack()):
+            fake = FakeSerial([reply])
+            mc = controller_with(fake)
+            with self.assertRaises(StageCommunicationError):
+                mc.move_y(100, speed=.4)
+            self.assertEqual(fake.writes, ["S 195"])
+            self.assertFalse(mc.is_position_valid())
+
+    def test_missing_move_newline_does_not_retry_or_count_move(self):
+        fake = FakeSerial([speed_ack(), b"Y moved 100 steps.\r", b""])
+        mc = controller_with(fake)
+        with self.assertRaises(StageCommunicationError) as fault:
+            mc.move_y(100, speed=.4)
+        self.assertEqual(fault.exception.phase, "Y move")
+        self.assertIn("may have moved", str(fault.exception))
+        self.assertFalse(mc.is_position_valid())
+        self.assertEqual(mc.get_y(), 0)
+        self.assertEqual(fake.writes, ["S 195", "Y 100"])
+
+    def test_delayed_lf_consumed_without_sending_again(self):
+        class DelayedLF(FakeSerial):
+            polls = 0
+
+            @property
+            def in_waiting(self):
+                self.polls += 1
+                return 0 if self.polls <= 2 else super().in_waiting
+
+        fake = DelayedLF([speed_ack()[:-1] + b"\r\n", b"X moved 1 steps.\n"])
+        mc = controller_with(fake)
+        self.assertEqual(mc.move_x(1, speed=.4), 1)
+        self.assertEqual(fake.writes, ["S 195", "X 1"])
+        self.assertEqual(fake.read_sizes, [len(speed_ack()), 1, len(b"X moved 1 steps.\n")])
+
+    def test_lf_outside_deadline_cannot_authorize_move(self):
+        from unittest.mock import patch
+
+        fake = FakeSerial([speed_ack()[:-1] + b"\r\n"])
+        mc = controller_with(fake)
+        with patch("flake_searcher.motion_controller.time.monotonic", side_effect=[0, 3]):
+            with self.assertRaisesRegex(StageCommunicationError, "missing newline"):
+                mc.move_x(1, speed=.4)
+        self.assertEqual(fake.writes, ["S 195"])
+        self.assertFalse(mc.is_position_valid())
+
+    def test_extra_reply_blocks_dispatch(self):
+        fake = FakeSerial([speed_ack() + b"X moved 1 steps.\n"])
+        mc = controller_with(fake)
+        with self.assertRaisesRegex(StageCommunicationError, "extra data"):
+            mc.move_x(1, speed=.4)
+        self.assertEqual(fake.writes, ["S 195"])
+        self.assertFalse(mc.is_connected())
+
     def test_correct_acknowledgement_changes_coordinate(self):
         fake = FakeSerial([speed_ack(), b"X moved 100 steps.\n"])
         controller = controller_with(fake)

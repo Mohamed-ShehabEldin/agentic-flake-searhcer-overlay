@@ -47,8 +47,11 @@ def verified_controller(port, factory=None):
                 line = connection.read_until(b"\n", size=256)
                 if not line:
                     break
-                if line.strip() in (BANNER, XYZ_BANNER):
-                    xyz = line.strip() == XYZ_BANNER
+                if not line.endswith(b"\n"):
+                    break
+                banner = line[:-1].removesuffix(b"\r")
+                if banner in (BANNER, XYZ_BANNER):
+                    xyz = banner == XYZ_BANNER
                     return connection
             raise ValueError("Expected the Flake Searcher firmware startup message.")
         except Exception:

@@ -65,6 +65,30 @@ class ManualTabTests(unittest.TestCase):
         self.assertIn("Connect stage first", tab.MController_status.text())
         self.assertIn("not connected", tab.coord_display.text())
 
+    def test_hold_error_clears_queue_and_keeps_first_failure_visible(self):
+        from test_motion_controller import FakeSerial, controller_with, speed_ack
+        from PyQt5.QtTest import QTest
+
+        tab = ManualTab()
+        port = FakeSerial([speed_ack()[:-1]])
+        tab.motion_controller = controller_with(port)
+        tab._refresh_connection_controls()
+        tab.y_speed_bx.setValue(.4)
+        tab.ypp.pressed.emit()
+        for _ in range(100):
+            self.app.processEvents()
+            if not tab.has_active_motion():
+                break
+            QTest.qWait(5)
+        self.assertFalse(tab.has_active_motion())
+        self.assertFalse(tab.disconnect_M_btn.isEnabled())
+        self.assertEqual(tab.push_connect_M.text(), "Connect")
+        tab._on_motion_failed("Stage controller is not connected.")
+        tab.xpf()
+        self.assertIn("missing newline", tab.MController_status.text())
+        self.assertIn("POSITION UNKNOWN", tab.coord_display.text())
+        self.assertEqual(port.writes, ["S 195"])
+
     def test_z_controls_are_disabled(self):
         tab = ManualTab()
 

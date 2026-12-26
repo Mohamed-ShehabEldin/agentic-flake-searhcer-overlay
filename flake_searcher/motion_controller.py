@@ -1,6 +1,7 @@
 import math
 import numbers
 import threading
+import time
 from dataclasses import dataclass
 
 from PyQt5.QtCore import QThread, pyqtSignal
@@ -103,6 +104,7 @@ class MotionController:
         self.ser = None
         self.position_valid = False
         self.position_error = "Not connected"
+        self.last_failure = ""
         self._step_delay_us = DEFAULT_STEP_DELAY_US
         self._serial_factory = serial_factory or serial.Serial
         self._boot_wait_ms = boot_wait_ms
@@ -137,6 +139,7 @@ class MotionController:
                     self._step_delay_us = DEFAULT_STEP_DELAY_US
                     self.position_valid = True
                     self.position_error = ""
+                    self.last_failure = ""
                 return True
             except Exception as e:
                 self._invalidate_and_close(f"Connection failed: {e}")
@@ -214,7 +217,8 @@ class MotionController:
 
     def _require_ready_locked(self):
         if not self.is_connected():
-            self._invalidate_and_close("Stage controller disconnected; position is unknown.")
+            if self.ser is not None:
+                self._invalidate_and_close("Stage controller disconnected; position is unknown.")
             raise MotionNotConnectedError("Stage controller is not connected.")
         if not self.is_position_valid():
             raise MotionPositionUnknownError(
@@ -223,20 +227,40 @@ class MotionController:
 
     def _read_ack_locked(self, expected, timeout):
         ser = self.ser
-        raw = ser.readline()
+        # One reply per command. Read the known payload plus one terminator
+        # byte together instead of issuing a Windows read for every character.
+        body = expected.encode("ascii")
+        deadline = time.monotonic() + timeout
+        raw = ser.read(len(body) + 1)
+        if raw == body + b"\r":
+            # Arduino println writes CRLF. Allow LF to arrive in a later
+            # packet, without extending the deadline or changing port settings.
+            while time.monotonic() < deadline:
+                if ser.in_waiting:
+                    raw += ser.read(1)
+                    break
+                time.sleep(.001)
         if not raw:
             raise StageCommunicationError(
                 f"Timed out after {timeout:.1f}s waiting for: {expected}", "reply timeout"
             )
+        if raw in (body + b"\n", body + b"\r\n"):
+            if ser.in_waiting:
+                raise StageCommunicationError("Unexpected extra data after stage reply.", "unexpected reply")
+            return
+        if raw in (body, body + b"\r"):
+            ending = "CR only" if raw.endswith(b"\r") else "no terminator"
+            raise StageCommunicationError(
+                f"Incomplete reply, missing newline ({ending}, {len(raw)} bytes).", "incomplete reply"
+            )
         try:
-            response = raw.decode("utf-8").strip()
+            raw.decode("utf-8")
         except UnicodeDecodeError as e:
             raise StageCommunicationError("Stage returned a malformed response.", "malformed reply") from e
-        if not raw.endswith(b"\n") or response != expected:
-            raise StageCommunicationError(
-                f"Unexpected stage response: {response!r}; expected {expected!r}.",
-                "unexpected reply" if raw.endswith(b"\n") else "incomplete reply"
-            )
+        reason = "incomplete reply" if body.startswith(raw) else "unexpected reply"
+        raise StageCommunicationError(
+            f"{reason.capitalize()} ({len(raw)} bytes, expected {len(body)} plus line ending).", reason
+        )
 
     def _write_command_locked(self, command, expected, timeout):
         ser = self.ser
@@ -327,17 +351,20 @@ class MotionController:
             message = str(error)
         else:
             message = f"Serial communication failed: {error}"
-        print(f"[MC] {message}")
-        self._invalidate_and_close(message)
         reason = error.reason if isinstance(error, StageCommunicationError) else "serial I/O failure"
+        outcome = "Move not sent." if phase == "speed" else "Stage may have moved. Check position."
+        message = f"{phase.capitalize()}: {message} {outcome}"
+        self._invalidate_and_close(message, failure=True)
+        print(f"[MC] {message}")
         raise StageCommunicationError(message, reason, phase) from error
 
-    def _invalidate_and_close(self, reason):
+    def _invalidate_and_close(self, reason, *, failure=False):
         with self._state_lock:
             ser = self.ser
             self.ser = None
             self.position_valid = False
             self.position_error = reason
+            self.last_failure = reason if failure else ''
             self._exclusive_owner = None
         if ser:
             try:

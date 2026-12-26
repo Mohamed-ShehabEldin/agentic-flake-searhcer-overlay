@@ -243,7 +243,9 @@ class Travel(QThread):
         except StageCommunicationError as error:
             self.communication_failure = dict(phase=error.phase, reason=error.reason)
             count = sum(abs(n) for _, n in self.executed)
-            self.result = (f"Stage error during {error.phase} · {error.reason}. "
+            outcome = ("The next move was not sent." if error.phase == "speed"
+                       else "The last move may have occurred.")
+            self.result = (f"Stage error during {error.phase} · {error.reason}. {outcome} "
                            f"{count} steps acknowledged in this operation. "
                            "The app closed the port. Position unknown. Check the stage before reconnecting.")
         except (MotionError, InterruptedError):

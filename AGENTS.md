@@ -34,7 +34,9 @@ environment setup usable without a Python editor.
   compatible controller. Arduino and ESP hardware still need a compatible
   protocol. Coordinates count acknowledged steps, with no inherent conversion
   to microns, homing guarantee or obstacle sensing. Do not guess position
-  after a disconnect or failed command.
+  after a disconnect or failed command. Preserve the first failure and
+  require complete LF or CRLF replies before dispatch. See the serial
+  protocol checks in [development](docs/DEVELOPMENT.md).
 - **Find** uses `a_eye_tab.py`, `library.py` and `pipeline.py`. Keep both
   detector slots pinned. A running worker retains the detector selection it
   started with. Check objective compatibility and preserve A/B overlap.

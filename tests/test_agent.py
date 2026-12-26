@@ -68,6 +68,14 @@ class PolicyTests(unittest.TestCase):
             self.assertFalse(device.writes)
             mc.disconnect()
 
+    def test_truncated_boot_message_is_not_a_verified_connection(self):
+        device = FakeSerial([BANNER + b"\r"])
+        device.read_until = lambda marker, size: device.readline()
+        mc = verified_controller("test", lambda *a, **k: device)
+        self.assertFalse(mc.is_connected())
+        self.assertFalse(device.is_open)
+        self.assertFalse(device.writes)
+
     def test_private_cli_session(self):
         with patch.dict(os.environ, OPENAI_API_KEY="dummy", CODEX_HOME="other"):
             env = private_environment("isolated")
