@@ -58,8 +58,8 @@ def validate_options(action, opts):
         if key.endswith("steps") and (not value.isascii() or not value.isdigit()
                                       or not 1 <= int(value) <= MAX_EXTENT):
             raise ValueError(f"Choose a whole distance from 1 to {MAX_EXTENT} steps.")
-        if key.endswith("speed") and not .008 <= float(value) <= .1:
-            raise ValueError("Select a speed from 0.008 to 0.1 rev/s for supervised motion.")
+        if key.endswith("speed") and not .008 <= float(value) <= .4:
+            raise ValueError("Select a speed from 0.008 to 0.4 rev/s for supervised motion.")
 
 
 def resolve(window, action, edits, mapping=None, previous=()):
@@ -89,11 +89,11 @@ def resolve(window, action, edits, mapping=None, previous=()):
         if not isfinite(speed) or speed < .008:
             raise ValueError(f"Check Stage {axis} speed. Choose at least 0.008 rev/s.")
         compare = opts.get("compare", "yes" if base and base.compare else "no") == "yes"
-        limited = speed > .1 or bool(base and base.limited and "speed" not in opts and prefix+"speed" not in opts)
+        limited = speed > .4 or bool(base and base.limited and "speed" not in opts and prefix+"speed" not in opts)
         detect = opts.get("detect", "no") == "yes"
         if detect and compare:
             raise ValueError("Choose either a local image comparison or a detector check after motion.")
-        moves.append(Move(axis, sign*int(n), min(speed, .1), limited, compare, detect))
+        moves.append(Move(axis, sign*int(n), min(speed, .4), limited, compare, detect))
     return tuple(moves)
 
 

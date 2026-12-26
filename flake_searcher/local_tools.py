@@ -32,7 +32,7 @@ def choice(*values):
 
 
 COUNT = dict(type="integer", minimum=1, maximum=1000)
-SPEED = dict(type="number", minimum=.008, maximum=.1)
+SPEED = dict(type="number", minimum=.008, maximum=.4)
 COMMON = dict(steps=COUNT, speed=SPEED,
               explanation=dict(type="string", description="Brief answer to the operator, including whether any motion occurred."),
               compare=choice("yes", "no"), source=choice("stage", "draft"))

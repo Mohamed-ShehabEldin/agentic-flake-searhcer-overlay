@@ -78,7 +78,7 @@ The assistant may propose one action per turn, including a list of X/Y
 waypoints. Local code validates parameters, renders a preview and owns
 all stage operations. An answer to a shared image
 is advisory only. The port checker listens for the exact firmware greeting
-at 2,000,000 baud, ignoring up to 31 startup lines. This is a compatibility
+at 2,000,000 baud by default, ignoring up to 31 startup lines. This is a compatibility
 check. It cannot authenticate a board or measure its physical travel.
 
 
@@ -89,6 +89,14 @@ follow redirects. No provider keys are saved in project settings. Avoid
 debug logs or memory dumps on a shared PC. Catalog metadata varies.
 OpenAI API effort presets are conservative guesses for reasoning families.
 Codex, Claude and DeepSeek use capability information when available.
+
+## Bench serial settings
+
+Both Stage and Agent require the exact firmware greeting. The default
+remains 2,000,000 baud. A bench build compiled with STAGE_BAUD=250000
+requires FLAKE_STAGE_BAUD=250000 on the host process. Never try a second
+rate automatically. Keep the first reply error and invalidate the
+coordinate reference on failure. Tests use simulated ports.
 
 ## Stage and focus contract
 

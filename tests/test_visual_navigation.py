@@ -1,0 +1,152 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import numpy as np
+
+from flake_searcher.autoscan_tab import ScanWorker
+from flake_searcher.chip_scan import ChipPlan, FramedRoute, UncertainView
+from flake_searcher.stage_map import Axes, CornerSearch, edge_distance
+from flake_searcher.quick_scan import QuickScan
+from flake_searcher.scan_edits import local_edit
+from flake_searcher.motion_controller import MotionController, StageCommunicationError
+from test_motion_controller import FakeSerial, speed_ack
+from test_scan_sequences import FakeStage, EmptyPipeline
+
+CHIP = (142, 85, 70)
+
+
+def surface():
+    noise = np.random.default_rng(86).integers(-27, 28, (1200, 1900, 1))
+    field = np.uint8(noise + CHIP)
+    field[:200] = 12
+    field[:, :250] = 12
+    return field
+
+
+class Navigation(unittest.TestCase):
+    def test_interior_to_top_left_with_partial_backlash(self):
+        sheet = surface()
+        search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left")
+        x, y = 491, 369
+        for i in range(30):
+            frame = sheet[y:y+360, x:x+480].copy()
+            frame[120:122, 120:230] = (255, 0, 0)
+            move = search.observe(frame)
+            if not move:
+                break
+            axis, n = move
+            self.assertLessEqual(abs(n), 1000)
+            if axis == "Y":
+                self.assertGreater(n, 0)
+                y -= round(n * (.035 if i == 0 else .055))
+            else:
+                self.assertLess(n, 0)
+                self.assertGreaterEqual(edge_distance(search.plan.mask(frame), "up"), .08)
+                x += round(n * .066)
+        self.assertIsNone(move)
+        self.assertGreaterEqual(edge_distance(search.plan.mask(frame), "left"), .08)
+        self.assertGreaterEqual(edge_distance(search.plan.mask(frame), "up"), .08)
+        self.assertTrue(all(1000 < n <= 10000 for n in search.used.values()))
+
+    def test_corner_stall_and_wrong_direction_stop(self):
+        sheet = surface()
+        for y in (400, 440):
+            search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left",
+                                  limits=(800, 320))
+            self.assertEqual(search.observe(sheet[400:760, 400:880]), ("Y", 320))
+            after = sheet[y:y+360, 400:880].copy()
+            after[4, 6] = 0
+            with self.assertRaisesRegex(ValueError, "reversed|landmarks"):
+                search.observe(after)
+
+    def test_framing_backlash_and_fractional_last_increment(self):
+        sheet = surface()
+        for vertical in (True, False):
+            with self.subTest(vertical=vertical):
+                plan = ChipPlan(CHIP, dx=100, dy=-100, width=1200, height=1200,
+                                vertical=vertical, overlap=15)
+                route = FramedRoute(plan)
+                x = y = 300
+                for i in range(15):
+                    moves = route.observe(sheet[y:y+360, x:x+480])
+                    if route.keep and i:
+                        break
+                    axis, n = moves[0]
+                    self.assertEqual(axis, "Y" if vertical else "X")
+                    self.assertLessEqual(abs(n), 100)
+                    distance = round(abs(n)*(.28 if not i else .59))
+                    if vertical:
+                        y += distance
+                    else:
+                        x += distance
+                self.assertGreater(i, 3)
+                self.assertTrue(route.keep)
+                self.assertAlmostEqual((y-300)/360 if vertical else (x-300)/480, .85, delta=.012)
+
+    def test_multiple_chips_cross_gap_and_stop_at_full_base(self):
+        sheet = surface()
+        sheet[:, 600:703] = 5
+        sheet[:, 1150:] = 5
+        plan = ChipPlan(CHIP, dx=100, width=1100, height=0, overlap=15)
+        route = FramedRoute(plan)
+        x = 280
+        for _ in range(16):
+            moves = route.observe(sheet[350:710, x:x+480])
+            if not moves:
+                break
+            x += moves[0][1]
+        self.assertGreaterEqual(x, 1150)
+        self.assertTrue(route.blank)
+        self.assertEqual(route.reason, "Boundary found.")
+
+    def test_worker_saves_only_sampled_fields(self):
+        stage, sheet = FakeStage(), surface()
+        class Camera:
+            def get_screenshot(self):
+                x = 280 + stage.x
+                return sheet[350:710, x:x+480]
+        with tempfile.TemporaryDirectory() as folder, patch("flake_searcher.autoscan_tab.time.sleep"):
+            job = ScanWorker(stage, Camera(), EmptyPipeline(), "x", 11, 100, .1, 1, -10, .1,
+                             True, folder, 5, 100, 1, True, object())
+            job.route = FramedRoute(ChipPlan(CHIP, dx=100, width=1000, height=0, overlap=15))
+            job.run()
+            self.assertEqual(stage.x, 1000)
+            self.assertEqual(len(list(Path(folder).glob("*.png"))), 4)
+            self.assertGreater(job.route.checks, 10)
+            self.assertIn("limit", job.reason)
+
+    def test_no_motion_after_low_confidence_or_stall(self):
+        frame = np.full((160, 240, 3), CHIP, np.uint8)
+        route = FramedRoute(ChipPlan(CHIP, overlap=15))
+        route.observe(frame)
+        with self.assertRaises(UncertainView):
+            route.observe(frame)
+
+    def test_settings(self):
+        plan = QuickScan()
+        self.assertEqual((plan.smart, plan.framing, plan.overlap, plan.boundary, plan.vertical),
+                         (True, True, 15, "base", False))
+        self.assertEqual(local_edit(plan, "10% overlap").overlap, 10)
+        self.assertFalse(local_edit(plan, "smart framing off").framing)
+        self.assertEqual(local_edit(plan, "one chip").boundary, "edge")
+        self.assertFalse(plan.edit("regular scan").save_all)
+
+    def test_serial_byte_loss_prevents_next_command_at_either_rate(self):
+        normal = speed_ack(1562).replace(b"\n", b"\r\n")
+        for rate in ("2000000", "250000"):
+            with patch.dict(os.environ, FLAKE_STAGE_BAUD=rate):
+                # A representative deletion. The actual missing byte is unknown.
+                serial = FakeSerial([normal]*22 + [normal[:7] + normal[8:]])
+                def factory(*args, **kwargs):
+                    self.assertEqual(kwargs["baudrate"], int(rate))
+                    return serial
+                controller = MotionController("FAKE", serial_factory=factory, boot_wait_ms=0)
+                for _ in range(22):
+                    controller.set_speed(.05)
+                with self.assertRaisesRegex(StageCommunicationError, "39 bytes"):
+                    controller.move_y(10, speed=.05)
+                self.assertEqual(serial.writes, ["S 1562"]*23)
+                self.assertFalse(controller.is_position_valid())
+                self.assertFalse(serial.is_open)

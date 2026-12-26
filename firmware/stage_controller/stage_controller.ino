@@ -15,6 +15,11 @@
 #define Y_DIR 4
 #define Y_PUL 3
 
+// Alternative bench build: set STAGE_BAUD to 250000 and launch the host
+// with FLAKE_STAGE_BAUD=250000. Never change just one end.
+#ifndef STAGE_BAUD
+#define STAGE_BAUD 2000000
+#endif
 #define STEPS_PER_REV 6400  // 200 full steps * 32 microsteps
 
 // Pulse half-period in microseconds — controls speed.
@@ -46,7 +51,7 @@ void setup() {
   digitalWrite(X_ENA, HIGH);  // start disabled
   digitalWrite(Y_ENA, HIGH);
 
-  Serial.begin(2000000);
+  Serial.begin(STAGE_BAUD);
   Serial.println("Ready. Commands: 'X 200', 'Y -500' (steps), 'S 78' (speed delay µs)");
 }
 

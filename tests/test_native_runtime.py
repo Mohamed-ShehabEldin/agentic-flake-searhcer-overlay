@@ -386,29 +386,27 @@ class NativeTests(unittest.TestCase):
             self.p.dismiss()
         self.assertFalse(self.t.mc.ser.writes)
 
-    def test_enhanced_smart_scan_reaches_dialog_only_from_current_corner(self):
+    def test_smart_framing_reaches_dialog_and_preserves_corner(self):
         from flake_searcher.stage_map import Axes
         t, axes = self.begin(), self.p.axes
-        config = dict(detector="photos", mode="smart", enhanced="yes", first_axis="vertical",
+        config = dict(detector="photos", mode="smart", framing="yes", overlap="12", first_axis="vertical",
                       x_steps="23", y_steps="18", x_limit="140", y_limit="160",
                       boundary="base", empty_frames="2")
-        self.assertTrue(t.call("edit_scan", config)["isError"])
         axes.binding, axes.mapping = self.t.mc.connection_id, Axes("right", "up")
-        axes.anchor = axes.location(), "top"
-        self.assertTrue(t.call("edit_scan", config)["isError"])
         axes.anchor = axes.location(), "top left"
-        self.assertTrue(t.call("edit_scan", dict(config, x_steps="1"))["isError"])
-        self.assertTrue(t.call("edit_scan", dict(config, enhanced="maybe"))["isError"])
+        self.assertTrue(t.call("edit_scan", dict(config, overlap="51"))["isError"])
+        self.assertTrue(t.call("edit_scan", dict(config, framing="maybe"))["isError"])
         result = t.call("edit_scan", config)
         self.assertFalse(result["isError"], result)
         scan = t.drafts()["scan"]
-        self.assertTrue(scan["enhanced"])
+        self.assertTrue(scan["framing"])
+        self.assertEqual(scan["overlap"], 12)
         self.assertEqual((scan["x_direction"], scan["y_direction"]), (1, -1))
         draft = self.p.scan_chat.draft
         seen = []
 
         def review(dialog):
-            seen.append((dialog.enhanced.isChecked(), dialog.vertical.isChecked(), dialog.gap.value(),
+            seen.append((dialog.framing.isChecked() and dialog.overlap.value() == 12, dialog.vertical.isChecked(), dialog.gap.value(),
                          dialog.dx.value(), dialog.dy.value(), dialog.width_limit.value(), dialog.height_limit.value()))
             return 0
 
@@ -422,7 +420,7 @@ class NativeTests(unittest.TestCase):
             self.assertFalse(t.call("controls", dict(action=action, detail=""))["isError"])
             self.assertEqual(t.drafts()["scan"]["boundary"], boundary)
         self.assertFalse(t.call("edit_scan", dict(mode="grid"))["isError"])
-        self.assertFalse(t.drafts()["scan"]["enhanced"])
+        self.assertNotIn("framing", t.drafts()["scan"])
         self.assertIsNone(self.t.scan.worker)
         self.assertFalse(self.t.mc.ser.writes)
 

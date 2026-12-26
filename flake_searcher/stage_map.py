@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 from serial.tools import list_ports
 from .library import library_root
+from . import framing
 
 DIRECTIONS = ("left", "right", "up", "down")
 EDGES = ("top", "bottom", "left", "right")
@@ -123,12 +124,24 @@ def edge_distance(mask, side):
 
 class CornerSearch:
     """Inspect a fresh frame before each bounded single-axis movement."""
-    def __init__(self, plan, axes, corner):
+    def __init__(self, plan, axes, corner, *, increments=(1000, 1000), limits=(10000, 10000), speeds=(.1, .1)):
         if not isinstance(axes, Axes):
             raise ValueError("Choose a corner and verify both axes.")
         self.plan = plan.validate()
         self.axes, self.corner = axes, corner
         self.targets = seek_axes(corner)
+        if (len(increments) != 2 or len(limits) != 2 or
+                any(type(n) is not int or not 1 <= n <= high
+                    for pair, high in ((increments, 1000), (limits, 20000)) for n in pair)):
+            raise ValueError("Invalid corner pitch or travel limit.")
+        if len(speeds) != 2 or any(not .008 <= speed <= .4 for speed in speeds):
+            raise ValueError("Check the Stage speeds before searching.")
+        self.speeds = dict(zip("XY", speeds))
+        self.increments = dict(zip("XY", increments))
+        self.limits = dict(zip("XY", limits))
+        self.used = dict(X=0, Y=0)
+        self.pending = None
+        self.rate = {}
         self.previous = None
         self.visits = {"X": 0, "Y": 0}
 
@@ -138,6 +151,12 @@ class CornerSearch:
             raise ValueError("Chip lost. Reposition and sample bare chip again.")
         if self.previous is not None and np.array_equal(rgb, self.previous):
             raise ValueError("Identical views. Verify the camera and motor response.")
+        if self.pending:
+            axis, sign, amount = self.pending
+            distance = framing.progress(framing.sample(self.previous), framing.sample(rgb), axis, sign)
+            self.rate[axis] = distance/amount
+            if distance > .30:
+                raise ValueError("Large field shift. Reduce the search increment.")
         self.previous = rgb.copy()
         count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
         if count < 2:
@@ -153,22 +172,37 @@ class CornerSearch:
                 raise ValueError("Unclear chip outline. Review the current view.")
             if depth >= .08:
                 continue
-            if self.visits[axis] >= 20:
-                raise ValueError(f"{side.capitalize()} search limit reached.")
+            motor, _ = self.axes.command(axis, sign)
+            remaining = self.limits[motor] - self.used[motor]
+            if remaining <= 0 or self.visits[axis] >= 200:
+                raise ValueError(f"{side.capitalize()} edge not found. Search limit reached "
+                                 f"after {self.used[motor]} {motor} steps. Review clearance and limits.")
+            count = min(remaining, self.increments[motor])
+            if axis in self.rate:
+                # Approach with roughly 15% strides, taper when the edge first appears.
+                stride = .15 if not depth else max(.035, .12-depth)
+                count = min(count, max(1, round(stride/self.rate[axis])))
+            self.used[motor] += count
             self.visits[axis] += 1
-            return self.axes.command(axis, sign*5)
+            self.pending = axis, sign, count
+            return self.axes.command(axis, sign*count)
         return None
 
     def run(self, worker):
-        limit = 20 * len(self.targets)
+        limit = 200 * len(self.targets)
         for index in range(limit+1):
-            worker.halt.wait(.5)
+            worker.halt.wait(.25)
             worker.guard()
             move = self.observe(worker.read_frame())
             if move is None:
                 detail = (f"Both edges visible at the {self.corner}" if len(self.targets) == 2 else
                           f"{self.corner.capitalize()} edge visible")
                 return detail + ". Check the image before scanning."
-            worker.progress.emit(f"Finding {self.corner} · move {index+1} of {limit}")
-            worker.move(*move)
+            motor, amount = move
+            worker.progress.emit(f"Finding {self.corner} · {motor} {amount:+} · "
+                                 f"{self.used[motor]} / {self.limits[motor]} steps")
+            while amount:
+                chunk = max(-50, min(50, amount))
+                worker.move(motor, chunk)
+                amount -= chunk
         raise ValueError("Corner search limit reached.")

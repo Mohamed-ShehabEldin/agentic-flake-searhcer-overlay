@@ -95,8 +95,7 @@ class ScanLog:
                     labels.append(display_name(path)[:180])
                 except (TypeError, ValueError, OSError):
                     labels.append("Unknown detector")
-        mode = ("trial" if job.trial_frames is not None else "regular" if not job.route else
-                "enhanced" if job.route.plan.enhanced else "smart")
+        mode = ("trial" if job.trial_frames is not None else "regular" if not job.route else "smart")
         self.current = Record(now().isoformat(), mode, labels, str(folder))
         self.clock = monotonic()
 

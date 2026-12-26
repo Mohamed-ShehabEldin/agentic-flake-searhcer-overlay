@@ -52,22 +52,26 @@ def new_destination():
 class QuickScan:
     axes: Axes | None = None
     corner: str = ""
-    enhanced: bool = False
+    framing: bool = True
+    overlap: int = 15
+    save_all: bool = False
     mode: str = "base"
     boundary: str = "base"
     gap: int = 1
-    x_limit: int = 200
-    y_limit: int = 100
+    x_limit: int = 10000
+    y_limit: int = 10000
     trial_only: bool = False
     material: str = ""
     kind: str = ""
     objective: int = 0
     photos_only: bool = False
     nx: int = 2
-    dx: int = 10
+    stage_pitch: tuple[int, int] | None = None
+    initial_rates: tuple[float, float] | None = None
+    pitch_x: int | None = None
     sx: float = .1
     ny: int = 2
-    dy: int = 10
+    pitch_y: int | None = None
     sy: float = .1
     zigzag: bool = True
     vertical: bool = False
@@ -76,6 +80,20 @@ class QuickScan:
     @property
     def smart(self):
         return self.mode == "base" and not self.trial_only
+
+    @property
+    def dx(self):
+        if self.pitch_x is not None:
+            return self.pitch_x
+        default = self.stage_pitch[0] if self.stage_pitch else (1000 if self.smart else 10)
+        return min(default, self.x_limit) if self.smart else default
+
+    @property
+    def dy(self):
+        if self.pitch_y is not None:
+            return self.pitch_y
+        default = self.stage_pitch[1] if self.stage_pitch else (1000 if self.smart else 10)
+        return min(default, self.y_limit) if self.smart else default
 
     @property
     def step_x(self):
@@ -94,20 +112,25 @@ class QuickScan:
                 raise ValueError("Use 1–100 fields per axis, 1–1000 steps and 0.008–0.4 rev/s.")
         return self
 
+    def grid_defaults(self):
+        if self.initial_rates and self.mode == "base":
+            return dict(sx=self.initial_rates[0], sy=self.initial_rates[1], initial_rates=None)
+        return {}
+
     def edit(self, message):
         text = message.casefold().strip(" !?.").replace("×", "x").replace("‑", "-")
         if text in ("use defaults", "use default settings", "defaults"):
-            return replace(self, mode="base", enhanced=False, boundary="base", gap=1, x_limit=200, y_limit=100, trial_only=False, vertical=False, nx=2, ny=2, dx=10, dy=10, sx=.1, sy=.1, zigzag=True)
+            return replace(self, mode="base", framing=True, overlap=15, save_all=False, boundary="base", gap=1, x_limit=10000, y_limit=10000, trial_only=False, vertical=False, nx=2, ny=2, pitch_x=None, pitch_y=None, sx=.1, sy=.1, zigzag=True)
         if text in ("slower", "slow down", "a little slower", "slow down a bit"):
-            return replace(self, sx=max(.008, round(self.sx*.8, 3)), sy=max(.008, round(self.sy*.8, 3)))
+            return replace(self, initial_rates=None, sx=max(.008, round(self.sx*.8, 3)), sy=max(.008, round(self.sy*.8, 3)))
         if text in ("more overlap", "increase overlap"):
-            return replace(self, dx=max(1, round(self.dx*.8)), dy=max(1, round(self.dy*.8)))
+            return replace(self, pitch_x=max(1, round(self.dx*.8)), pitch_y=max(1, round(self.dy*.8)))
         if text in ("current", "current model", "use current model", "use the loaded model"):
             return replace(self, material="", kind="", objective=0, photos_only=False)
         if text in ("regular", "regular scan", "fixed grid"):
-            return replace(self, mode="grid", enhanced=False, trial_only=False)
+            return replace(self, mode="grid", trial_only=False, **self.grid_defaults())
         if text in ("smart", "smart scan", "full frame", "smart zigzag", "zigzag"):
-            return replace(self, mode="base", trial_only=False, sy=self.sx, zigzag=True)
+            return replace(self, mode="base", trial_only=False, sx=min(self.sx, self.sy), sy=min(self.sx, self.sy), zigzag=True)
         if text in ("for photos only", "photos only", "save only", "without a detector", "no detector", "just photos"):
             return replace(self, material="", kind="", objective=0, photos_only=True)
         if text in ("", "please", "review plan", "review scan", "yes",
@@ -139,6 +162,7 @@ class QuickScan:
         text = re.sub(r"\b(?:one )?hundred (?:times|x)\b", "100x", text)
         text = re.sub(r"(\d+)x\s+(?=\d+\s*(?:by|x)\s*\d)", r"\1 times ", text)
         changes = {}
+        text, photos = re.subn(r"\bphotos only\b", " ", text)
         for name, options in (("material", MATERIALS), ("kind", KINDS)):
             terms = set()
             for term, value in options.items():
@@ -165,7 +189,8 @@ class QuickScan:
 
         grid = take(r"(?<![.\w+-])(\d{1,3})\s*(?:x|by)\s*(\d{1,3})\b")
         if grid:
-            changes.update(mode="grid", enhanced=False, trial_only=False, nx=int(grid[1]), ny=int(grid[2]))
+            changes.update(self.grid_defaults())
+            changes.update(mode="grid", trial_only=False, nx=int(grid[1]), ny=int(grid[2]))
         objective = take(r"(?<![.\w+-])(\d{1,3})\s*(?:x|times)\b")
         if objective:
             if not int(objective[1]):
@@ -173,13 +198,17 @@ class QuickScan:
             changes.update(objective=int(objective[1]), photos_only=False)
         steps = take(r"(?<![.\w+-])(\d{1,4})\s*(?:motor )?steps?\b")
         if steps:
-            changes.update(dx=int(steps[1]), dy=int(steps[1]))
+            changes.update(pitch_x=int(steps[1]), pitch_y=int(steps[1]))
         speed = take(r"(?<![.\w+-])(0?\.\d{1,3}|\d+)\s*(?:rev/s|rps|revolutions? per second)\b")
         if speed:
-            changes.update(sx=float(speed[1]), sy=float(speed[1]))
+            changes.update(initial_rates=None, sx=float(speed[1]), sy=float(speed[1]))
         leftover = re.sub(r"\b(?:it|make|use|switch|change|to|at|for|the|a|an|of|and|on|with|"
                           r"please|instead|grid|objective|frames|fields|flakes?|graphene|speed|"
                           r"good|as|model|i|want|look|find|both|axes)\b", "", text)
+        if photos:
+            if photos > 1 or {"objective", "material", "kind"} & changes.keys():
+                raise ValueError("Choose either photos only or a detector.")
+            changes.update(photos_only=True, objective=0, material="", kind="")
         if leftover.strip(" ,") or not changes:
             raise UnknownEdit("I couldn't apply that change. Try “graphene gate”, “3 by 2”, "
                              "“20 steps”, “0.05 rev/s” or “100x”.")
@@ -236,8 +265,8 @@ class QuickScan:
         if self.corner in EDGES:
             orientation += "Starting partway along an edge may miss part of the chip.\n"
         if self.smart:
-            if self.enhanced:
-                orientation += "Enhanced · experimental tilt compensation\n"
+            orientation += (f"Smart Framing · {self.overlap}% overlap target\n"
+                            if self.framing else "Fixed steps per field\n")
             turn = ("at the chip edge" if self.boundary == "edge" else
                     f"after {self.gap} full non-chip frame{'s' if self.gap > 1 else ''} (<2% chip)")
             return (f"{name}\n{orientation}Zigzag · turn {turn}\n"
@@ -246,10 +275,11 @@ class QuickScan:
                     f"Alerts {alerts} · Save all frames\n"
                     f"{folder}\n"
                     "Verify the objective. Try 2 × 2 or preview the chip.")
+        saving = "all" if self.save_all or self.photos_only or self.trial_only else "flagged"
         return (f"{name}\n{orientation}{self.nx} × {self.ny} fields · {'zigzag' if self.zigzag else 'return each pass'}\n"
                 f"X {self.step_x:+}, Y {self.step_y:+} steps · {pair(self.sx, self.sy)} rev/s\n"
                 f"{units}travel from start  X {(self.nx-1)*self.step_x:+}, Y {(self.ny-1)*self.step_y:+} steps\n"
-                f"Alerts {alerts} · Save all frames\n"
+                f"Alerts {alerts} · Save {saving} frames\n"
                 f"{folder}\n"
                 "Verify the objective, live view and clearance. Confirm below or tell me what to change.")
 
@@ -292,12 +322,21 @@ class ScanConversation:
 
     def checked_corner(self, plan):
         corner = self.panel.axes.corner()
-        if plan.enhanced and (corner not in CORNERS or (plan.corner and plan.corner != corner)):
-            raise ValueError("Enhanced smart scan needs a verified current corner. Check the boundary first.")
         return corner
 
+    def fresh(self):
+        from .motion_draft import stage_settings
+        values = stage_settings(self.window)
+        axes = self.panel.axes.active()
+        x, y = [values[axes.command(a, 1)[0] if axes else a] for a in "XY"]
+        speed = min(.4, x["rev_s"], y["rev_s"])
+        return QuickScan(axes=axes, corner=self.panel.axes.corner(),
+                         stage_pitch=tuple(int(v["steps"]) if float(v["steps"]).is_integer() else 0
+                                           for v in (x, y)),
+                         initial_rates=(min(.4, x["rev_s"]), min(.4, y["rev_s"])), sx=speed, sy=speed)
+
     def proposed(self, edits):
-        updated = revise(self.draft or QuickScan(), edits)
+        updated = revise(self.draft or self.fresh(), edits)
         self.checked_corner(updated)
         return updated
 
@@ -322,15 +361,6 @@ class ScanConversation:
         phrase = text.lower().strip(" .!?")
         if self.draft and monotonic() >= self.until:
             self.clear()
-        if phrase in ("enhanced smart scan", "start an enhanced smart scan", "follow tilt",
-                      "enable tilt correction", "turn off tilt correction", "disable tilt correction"):
-            enabled = phrase not in ("turn off tilt correction", "disable tilt correction")
-            if enabled and self.panel.axes.corner() not in CORNERS:
-                self.panel.say("Enhanced scan needs a current corner. Ask me to find one first.")
-                self.panel.suggest("Find a corner")
-                return True
-            self.prepare(updated=replace((self.draft or QuickScan()).edit("smart"), enhanced=enabled))
-            return True
         if self.draft:
             if phrase in ("cancel", "cancel scan", "cancel plan", "never mind", "forget it", "no"):
                 self.clear()
@@ -356,7 +386,7 @@ class ScanConversation:
                 return True
             if phrase in ("why", "why that model", "why this model", "why 5x", "why these settings") and not self.panel.model_ready():
                 self.panel.say("A named target uses the lowest matching starter unless you specify the "
-                               "objective. The step size is a starting estimate. Try a small scan to "
+                               "objective. Fresh plans start with Stage increments and a shared speed up to the slower axis. Try a small scan to "
                                "measure image shift. Say “review plan” to continue.")
                 self.panel.suggest("Review plan", "Try a trial")
                 return True
@@ -392,9 +422,13 @@ class ScanConversation:
         return self.edit_message(phrase if request is None else request, text)
 
     def edit_message(self, command, text):
-        base = self.draft or QuickScan()
+        base = self.draft or self.fresh()
         try:
-            updated = local_edit(base, command) or base.edit(command)
+            if command in ("use defaults", "use default settings", "defaults", "stage settings"):
+                updated = replace(self.fresh(), material=base.material, kind=base.kind, objective=base.objective,
+                                  photos_only=base.photos_only, destination=base.destination)
+            else:
+                updated = local_edit(base, command) or base.edit(command)
         except ValueError as exc:
             if isinstance(exc, UnknownEdit) and self.panel.model_ready():
                 self.panel.history.append({"user": text})
@@ -414,7 +448,8 @@ class ScanConversation:
         self.until = monotonic() + 180
         self.operation = self.preview = self.token = None
         try:
-            candidate = validate_plan(updated or self.draft or QuickScan())
+            candidate = updated or self.draft or self.fresh()
+            candidate = validate_plan(candidate)
             corner = self.checked_corner(candidate)
             if candidate.corner and not corner:
                 self.panel.say("This plan began at the " + candidate.corner +
@@ -533,7 +568,7 @@ class ScanConversation:
             if not steps:
                 self.panel.say("No reliable automatic pitch change for this trial. Review the view first.")
                 return True
-            draft = replace(draft, dx=steps.get("X", draft.dx), dy=steps.get("Y", draft.dy))
+            draft = replace(draft, pitch_x=steps.get("X", draft.dx), pitch_y=steps.get("Y", draft.dy))
         if draft.corner and not self.panel.axes.corner():
             self.panel.say("Return to the scan start or find the boundary again before reusing this plan.")
             return True
@@ -563,8 +598,9 @@ class ScanConversation:
         try:
             if dialog.exec_():
                 nx, dx, sx, ny, dy, sy = [control.value() for _, control in dialog.fields]
-                updated = replace(self.draft, nx=nx, dx=dx, sx=sx, ny=ny, dy=dy, sy=sy,
+                updated = replace(self.draft, initial_rates=None, nx=nx, pitch_x=dx, sx=sx, ny=ny, pitch_y=dy, sy=sy,
                                   zigzag=dialog.zigzag.isChecked(), vertical=dialog.vertical.isChecked(),
+                                  save_all=dialog.save_all.isEnabled() and dialog.save_all.isChecked(),
                                   destination=Path(dialog.destination))
         finally:
             dialog.deleteLater()

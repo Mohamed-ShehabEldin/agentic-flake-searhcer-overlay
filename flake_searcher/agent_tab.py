@@ -328,7 +328,9 @@ class AgentTab(ProviderControls, QWidget):
         if active:
             return
         stats = scan.scan_counts
-        if stats:
+        if getattr(scan.mc(), "last_failure", "") and not scan._controller_ready():
+            text = "Stage fault · position unknown"
+        elif stats:
             limit = "limit " if stats.get("smart") else ""
             text = f"{stats['state'].capitalize()} · {stats['positions']} / {limit}{stats['total']}\n"
             text += (f"{stats['candidate_frames']} flagged" if stats['detectors'] else "No detector")
@@ -1412,10 +1414,18 @@ class AgentTab(ProviderControls, QWidget):
         if smart and action == "visit":
             self.pending = ("smart_visit", *self.pending[1:])
             button_label = "Review Smart Go…" if dx or dy else "Smart Go · compare only"
-        if action in ("left", "right", "up", "down") and self.axes.active():
-            from .agent import JOGS
-            motor, steps = self.axes.active().command(*JOGS[action])
-            button_label = f"Jog {action} · {motor} {steps:+d} steps"
+        direction = action.removeprefix("check_")
+        if direction in ("left", "right", "up", "down"):
+            from .motion_draft import resolve
+            try:
+                move, = resolve(self.host, "move_stage", (("direction", direction),), self.axes.active())
+            except ValueError as exc:
+                self.pending = None
+                self.line("App", str(exc))
+                return
+            button_label = f"Jog {direction} · {move.axis} {move.amount:+d} steps · {move.speed:g} rev/s"
+            if action != direction:
+                button_label += " + check"
         self.apply.setText(button_label)
         self.apply.show()
 

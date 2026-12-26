@@ -36,7 +36,7 @@ def example_frame():
 
 class ChipDialog(QDialog):
     def __init__(self, parent, frame, folder="", mode="base", single=False, *, connected=True, example=False,
-                 corner="", axes=None, start_corner=""):
+                 corner="", axes=None, start_corner="", expert=False):
         super().__init__(parent)
         self.corner, self.axes, self.start_corner = corner, axes, start_corner
         self.setWindowTitle(f"Find {corner}" if corner else ("Find boundary" if single else "Smart scan"))
@@ -57,6 +57,7 @@ class ChipDialog(QDialog):
         layout.addWidget(title)
         guide = QLabel("Click bare substrate, such as pink or violet silicon. Avoid flakes and the base. "
                        "This sets the colour for this scan only.")
+        self.guide, self.title = guide, title
         guide.setWordWrap(True)
         layout.addWidget(guide)
         self.image = QLabel()
@@ -64,7 +65,7 @@ class ChipDialog(QDialog):
         self.image.setCursor(Qt.CrossCursor)
         self.image.mousePressEvent = self.pick
         layout.addWidget(self.image, 0, Qt.AlignHCenter)
-        form = QFormLayout()
+        self.form = form = QFormLayout()
         form.setContentsMargins(10, 10, 10, 14)
         form.setVerticalSpacing(10)
         form.setRowWrapPolicy(QFormLayout.DontWrapRows)
@@ -72,7 +73,7 @@ class ChipDialog(QDialog):
         self.settings.setLayout(form)
         self.settings.setSizePolicy(self.settings.sizePolicy().horizontalPolicy(), QSizePolicy.Minimum)
         self.mode = QComboBox()
-        self.mode.addItems(["Turn at chip edge", "Wait for full base frame"])
+        self.mode.addItems(["One chip · turn at the edge", "Multiple chips · wait for full base"])
         self.mode.setCurrentIndex(int(mode == "base"))
         self.gap = spin(1, 5, 1)
         self.gap.setSuffix(" empty")
@@ -89,14 +90,18 @@ class ChipDialog(QDialog):
         self.vertical.setVisible(not single)
         form.addRow(self.vertical)
         form.addRow(self.mirror)
-        self.enhanced = QCheckBox("Enhanced smart scan · follow tilt (experimental)")
-        self.enhanced.setVisible(bool(not single and start_corner in CORNERS and axes))
-        form.addRow(self.enhanced)
-        self.dx, self.dy = spin(-1000, 1000, 10), spin(-1000, 1000, -10)
-        self.width_limit, self.height_limit = spin(1, 20000, 200), spin(0, 20000, 0 if single else 100)
+        self.framing = QCheckBox("Smart Framing")
+        self.framing.setChecked(True)
+        self.overlap = spin(5, 50, 15)
+        self.overlap.setSuffix("% overlap")
+        self.overlap.setVisible(expert)
+        self.framing.toggled.connect(self.overlap.setEnabled)
+        form.addRow(row(self.framing, self.overlap))
+        self.dx, self.dy = spin(-1000, 1000, 1000), spin(-1000, 1000, -1000)
+        self.width_limit, self.height_limit = spin(1, 20000, 10000), spin(0, 20000, 0 if single else 10000)
         self.dy.setEnabled(not single)
         self.height_limit.setEnabled(not single)
-        form.addRow("Pitch in steps", row(QLabel("X"), self.dx, QLabel("Y"), self.dy))
+        form.addRow("Motor increment", row(QLabel("X"), self.dx, QLabel("Y"), self.dy))
         form.addRow("Max travel", row(QLabel("X"), self.width_limit, QLabel("Y"), self.height_limit))
         self.speed = QDoubleSpinBox()
         self.speed.setDecimals(3)
@@ -145,11 +150,31 @@ class ChipDialog(QDialog):
         self.mode.currentIndexChanged.connect(self.refresh)
         self.vertical.toggled.connect(self.change_axis)
         self.mirror.toggled.connect(self.refresh)
-        self.enhanced.toggled.connect(self.refresh)
+        self.framing.toggled.connect(self.refresh)
+        self.overlap.valueChanged.connect(self.refresh)
         if axes:
             self.mirror.hide()
         if corner:
             self.mode.hide()
+            self.pitch, self.caps, self.rates = {}, {}, {}
+            bounds = QFormLayout()
+            motors = [axes.command(a, d)[0] for a, d in seek_axes(corner)]
+            for motor in "XY":
+                self.pitch[motor] = spin(1, 1000, 1000)
+                self.caps[motor] = spin(1, 20000, 10000)
+                rate = self.rates[motor] = QDoubleSpinBox()
+                rate.setDecimals(3)
+                rate.setRange(.008, .4)
+                rate.setSingleStep(.01)
+                rate.setValue(.1)
+                rate.setSuffix(" rev/s")
+                for box in (self.pitch[motor], self.caps[motor], rate):
+                    box.setVisible(motor in motors)
+                    box.valueChanged.connect(self.refresh)
+                if motor in motors:
+                    bounds.addRow(motor + " steps", row(QLabel("Increment"), self.pitch[motor],
+                                                     QLabel("Limit"), self.caps[motor], rate))
+            layout.insertLayout(layout.indexOf(self.note), bounds)
             self.destination.hide()
             self.settings.hide()
             self.review.hide()
@@ -159,8 +184,8 @@ class ChipDialog(QDialog):
             label = "corner" if corner in CORNERS else "edge"
             title.setText(f"Find the {corner} {label}")
             guide.setText(f"Click bare chip. Check the green area. {axes.describe()}. "
-                          "5 steps per move at 0.05 rev/s. Up to 100 steps per motor or 60 seconds. "
-                          "Check clearance and keep the physical stop accessible.")
+                          "Check Stage increments and speeds. Stop at the requested boundary, "
+                          "travel limit, 200 increments per axis or 180 s. Keep the physical stop in reach.")
         self.refresh()
 
     def change_axis(self, vertical):
@@ -170,6 +195,11 @@ class ChipDialog(QDialog):
 
     def review_travel(self):
         if self.connected and self.plan:
+            self.guide.hide()
+            self.title.hide()
+            self.layout().setSpacing(5)
+            self.layout().setContentsMargins(14, 8, 14, 8)
+            self.form.setVerticalSpacing(5)
             self.settings.show()
             self.adjust.setChecked(False)
             self.confirm.show()
@@ -208,7 +238,7 @@ class ChipDialog(QDialog):
         self.gap.setVisible(not self.corner and bool(self.mode.currentIndex()))
         self.plan = None
         h, w = self.frame.shape[:2]
-        scale = min(444/w, (110 if not self.settings.isHidden() else 216)/h)
+        scale = min(444/w, (92 if not self.settings.isHidden() else 150 if self.corner else 216)/h)
         view = cv2.resize(self.frame, (max(1, round(w*scale)), max(1, round(h*scale))))
         message = "Green will show where the software sees chip material."
         if self.reference:
@@ -216,16 +246,12 @@ class ChipDialog(QDialog):
                 plan = ChipPlan(self.reference, ("edge", "base")[self.mode.currentIndex()],
                                 self.dx.value(), self.dy.value(), self.width_limit.value(),
                                 self.height_limit.value(), self.tolerance.value(), self.gap.value(),
-                                self.mirror.isChecked(), self.enhanced.isChecked(), self.vertical.isChecked()).validate()
-                pitch = plan.dx if plan.vertical else plan.dy
+                                self.mirror.isChecked(), self.vertical.isChecked(),
+                                self.overlap.value() if self.framing.isChecked() and not self.corner else None).validate()
                 if self.start_corner:
                     for axis, outward in seek_axes(self.start_corner):
                         if (plan.dx if axis == "X" else plan.dy) * outward > 0:
                             raise ValueError(f"Reverse the {axis} pitch to scan into the chip from {self.start_corner}.")
-                if plan.enhanced and (plan.rows == 1 or self.start_corner not in CORNERS or not self.axes or abs(pitch) < 2
-                                      or (plan.dy < 0) != self.start_corner.startswith("top")
-                                      or (plan.dx > 0) != self.start_corner.endswith("left")):
-                    raise ValueError("Use an inward scan and at least two steps between passes.")
                 mask = plan.mask(self.frame)
                 selected = cv2.resize(mask, (view.shape[1], view.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
                 view[selected] = view[selected]*.60 + np.array([0, 95, 35])
@@ -235,26 +261,28 @@ class ChipDialog(QDialog):
                 message = (f"Green covers {mask.mean():.0%} of this view. Check it follows the chip. "
                            "Click again to change the sample.")
                 if self.corner:
-                    bounds = [self.axes.command(axis, 100*sign) for axis, sign in seek_axes(self.corner)]
+                    bounds = [(motor, sign*self.caps[motor].value()) for motor, sign in
+                              (self.axes.command(a, d) for a, d in seek_axes(self.corner))]
                     limits = ", ".join(f"{axis} {count:+}" for axis, count in bounds)
                     message = f"Motor limits from here {limits}. Check direction before starting."
                 elif not self.settings.isHidden():
-                    message = (f"{mask.mean():.0%} chip · From here X {(plan.cols-1)*plan.dx:+} and "
-                           f"Y {(plan.rows-1)*plan.dy:+} steps max. Save all frames, up to "
-                           f"{plan.cols*plan.rows}. Stop at limits even if no edge appears.")
+                    x = min(plan.width, (plan.cols-1)*abs(plan.dx)) * (1 if plan.dx > 0 else -1)
+                    y = min(plan.height, (plan.rows-1)*abs(plan.dy)) * (1 if plan.dy > 0 else -1)
+                    fields = min(plan.cols*plan.rows, 10000)
+                    message = (f"{mask.mean():.0%} chip · From here X {x:+} and "
+                           f"Y {y:+} steps max. Save all frames, up to "
+                           f"{fields}. Stop at limits even if no edge appears.")
                     if self.axes:
                         message = (route_description(self.start_corner, self.axes, plan.dx, plan.dy, plan.vertical) +
-                                   " Motor limits " + self.axes.travel((plan.cols-1)*plan.dx, (plan.rows-1)*plan.dy, plan.vertical)
-                                   + f" steps. Save all frames, up to {plan.cols*plan.rows}.")
+                                   " Motor limits " + self.axes.travel(x, y, plan.vertical)
+                                   + f" steps. Save all frames, up to {fields}.")
                     if plan.rows == 1:
                         motor, count = self.axes.command("X", plan.dx) if self.axes else ("X", plan.dx)
                         message = (f"Single pass · motor {motor} {count:+} per move. "
-                                   f"Up to {(plan.cols-1)*abs(count)} steps and {plan.cols} saved frames.")
-                    if plan.enhanced:
-                        margin = min(5, abs(pitch)//2)
-                        raw, extra = self.axes.command("X" if plan.vertical else "Y", margin if pitch < 0 else -margin)
-                        message += (f" Tilt correction can also travel {raw} {extra:+} steps behind the start. "
-                                    "Skip detection on base frames.")
+                                   f"Up to {abs(x)} steps and {fields} saved frames.")
+                    message += (f" Smart Framing · target {plan.overlap}% overlap. "
+                                "Earlier stops at boundaries. Tracking images stay in memory."
+                                if plan.overlap else " Fixed steps per field.")
             except ValueError as exc:
                 self.plan = None
                 message = str(exc)

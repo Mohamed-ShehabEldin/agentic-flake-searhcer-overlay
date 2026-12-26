@@ -7,12 +7,12 @@ from .library import STARTERS, starter_path
 from .motion_draft import MOTION_ACTIONS, MOTION_FIELDS, validate_options
 from .stage_plans import CIRCLE, N_SHAPE, SQUARE, validate_points
 
-JOGS = {"left": ("X", -10), "right": ("X", 10), "up": ("Y", 10), "down": ("Y", -10)}
+JOGS = {"left": ("X", -1), "right": ("X", 1), "up": ("Y", 1), "down": ("Y", -1)}
 CHECK_JOGS = {"check_" + direction: direction for direction in JOGS}
 TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", "trial_full": "full scan"}
 SCAN_FIELDS = ("material", "kind", "objective", "detector", "mode", "columns", "rows",
                "x_steps", "y_steps", "speed", "x_speed", "y_speed", "boundary",
-               "empty_frames", "x_limit", "y_limit", "zigzag", "first_axis", "enhanced")
+               "empty_frames", "x_limit", "y_limit", "zigzag", "first_axis", "framing", "overlap", "save_all")
 READ_TOOLS = ("read_stage", "read_scan", "read_detectors", "read_training", "read_results")
 ACTIONS = (*READ_TOOLS, "move_stage", "edge_top", "edge_bottom", "edge_left", "edge_right", "local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
            "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, "alerts_voice", "alerts_chat", "alerts_off",
@@ -55,7 +55,7 @@ read_training for review progress, read_results for recent measurements. At most
 Do not repeat a read. When told to interpret a completed action, answer with none. No automatic motion.
 To test directions or revise an axis test use calibrate_axes. For a motor-only jog use move_stage.
 For both pass edits as field/value strings: source=stage to use current Stage values, source=draft
-to amend the active draft, steps for distance (1..1000), speed for rev/s (0.008..0.1).
+to amend the active draft, steps for distance (1..1000), speed for rev/s (0.008..0.4).
 For calibration only, x_steps,y_steps,x_speed,y_speed can override each motor separately.
 For move_stage include direction=left/right/up/down (mapped if verified) or raw +X/-X/+Y/-Y.
 Optional compare=yes requests a local before/after image shift measurement. No detector required.
@@ -84,8 +84,8 @@ regions by size. Code paths include local_detector.py, dual_detector.py and pipe
 Use inspect for local detector checks of the microscope view, vision for requesting an image
 for visual advice. For an attached image, answer only, action none. Visual descriptions
 refer to that specific image. Ask for another approved frame if the field may have changed.
-Use move_stage for all directional jogs. If the distance isn't specified use context or
-ask what distance is appropriate. Never infer a large jog from a request for a small one.
+Use move_stage for all directional jogs. Inherit current Stage steps and speed. Omit steps and speed fields
+unless the operator requests changes. This also applies to scans and direction checks. Never infer a large jog from a request for a small one.
 Include detect=yes only for explicit local flake detection after moving, never for testing
 a motor. Compare and detect are distinct operations, choose one. Ask a question with none
 if the direction, observation or the intended check is unclear. Do not assume the view
@@ -120,7 +120,7 @@ for grid only. x_steps, y_steps: positive magnitudes 1..1000. speed: 0.008..0.4 
 up to three decimals, both axes. x_speed, y_speed and zigzag (yes/no) are grid only.
 first_axis: horizontal (X first) or vertical (Y first) for either scan mode. A pass
 is a row or column respectively. A verified corner determines the inward signs.
-Smart: boundary is base (full non-chip) or edge. empty_frames 1..5 implies base.
+Grid save_all yes/no defaults to flagged only with a detector. Smart framing yes/no defaults yes, overlap 5..50 defaults 15. Smart boundary is base (full non-chip) or edge. empty_frames 1..5 implies base.
 x_limit, y_limit are positive travel caps in steps, at most 20000. Never raise
 limits unless specifically requested. Ask for clarification if values are unclear.
 For undo or redo of draft edits use undo_scan or redo_scan. For a small test of an
@@ -262,6 +262,8 @@ def local_motion(message):
     if re.fullmatch(r"(slow down|slower|slow the (motor|stage|scan) down)( a (little|bit|little bit))?", text):
         return Reply("Reduce both scan speeds by 20%?", "slower")
     jog = re.fullmatch(r"(?:(?:move|jog|go)( the)?( stage| motor)? )?(a little (bit )?)?(left|right|up|down)( a (little|bit|little bit))?", text)
+    if jog and (jog[3] or jog[6]):
+        return Reply("How many steps for a small jog? Set the distance in Stage before requesting the direction.")
     if jog:
         return Reply("Check direction and clearance first.", jog[5])
     return None

@@ -226,7 +226,7 @@ class OperatorTests(unittest.TestCase):
         self.send("I can't see the shift. Use the Stage values.")
         self.reply("calibrate_axes", source="stage", observation="retry", motor="X")
         self.assertIn("+X by 1000", self.p.apply.text())
-        self.assertIn("0.1 rev/s", self.p.log.toPlainText())
+        self.assertIn("0.4 rev/s", self.p.log.toPlainText())
         self.p.heard("yes")
         self.assertEqual(self.mc.get_x(), 5)
         self.p.apply.click()
@@ -358,7 +358,7 @@ class OperatorTests(unittest.TestCase):
         for action, args in [("move_stage", {"direction":"left","steps":-5}),
                              ("move_stage", {"direction":"right","speed":"NaN"}),
                              ("calibrate_axes", {"steps":1001}),
-                             ("calibrate_axes", {"speed":.4}),
+                             ("calibrate_axes", {"speed":.401}),
                              ("calibrate_axes", {"steps":50, "x_steps":10}),
                              ("move_stage", {"direction":"Z"}),
                              ("edit_scan", {"steps":7})]:

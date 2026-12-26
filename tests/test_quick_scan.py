@@ -102,6 +102,19 @@ class QuickTests(unittest.TestCase):
         self.p.entry.setText(text)
         self.p.send()
 
+    def test_live_stage_defaults_and_requested_override(self):
+        stage = self.window.manual_tab
+        self.assertEqual(self.chat.fresh().values(), (2, 1000, .4, 2, 1000, .4))
+        stage.y_speed_bx.setValue(.17)
+        stage.x_angle_bx.setValue(613)
+        self.assertEqual(self.chat.fresh().values(), (2, 613, .17, 2, 1000, .17))
+        self.assertEqual(self.chat.proposed((("mode", "grid"),)).values(),
+                         (2, 613, .4, 2, 1000, .17))
+        self.send("regular scan for photos only at 0.17 rev/s")
+        self.assertEqual(self.chat.draft.values(), (2, 613, .17, 2, 1000, .17))
+        self.assertEqual(stage.x_speed_bx.value(), .4)
+        self.assertIsNone(self.scan.worker)
+
     def test_ask_edit_and_require_fresh_click(self):
         with patch.object(self.p, "ask") as remote:
             self.send("Can you start a scan?")
@@ -147,6 +160,8 @@ class QuickTests(unittest.TestCase):
             self.assertEqual(dialog.gap.value(), 1)
             self.assertEqual(dialog.speed.value(), .08)
             self.assertEqual((dialog.dx.value(), dialog.dy.value()), (12, -12))
+            self.assertTrue(dialog.framing.isChecked())
+            dialog.framing.setChecked(False)
             dialog.width_limit.setValue(24)
             dialog.height_limit.setValue(24)
             dialog.show()
@@ -176,7 +191,7 @@ class QuickTests(unittest.TestCase):
                           return_value=np.zeros((140, 180, 3), np.uint8)):
             self.p.apply.click()
             self.wait()
-        self.assertEqual(self.mc.get_y(), -10)
+        self.assertEqual(self.mc.get_y(), -1000)
         self.assertTrue(self.scan.trial_report["identical_views"])
         self.assertTrue(self.scan.smart_btn.isChecked())
         self.assertEqual(self.scan.boundary.currentIndex(), 1)
@@ -186,10 +201,13 @@ class QuickTests(unittest.TestCase):
         self.p.receive(Reply("Review smart scan", "trial_full"))
         self.assertTrue(self.chat.draft.smart)
         self.assertTrue(self.chat.draft.photos_only)
-        self.assertIn("Start X 0, Y -10", self.p.log.toPlainText())
+        self.assertIn("Start X 0, Y -1000", self.p.log.toPlainText())
         self.assertIsNone(self.scan.worker)
 
     def test_measured_trial_keeps_larger_grid_and_pinned_model(self):
+        for axis in "xy":
+            getattr(self.window.manual_tab, axis+"_angle_bx").setValue(10)
+            getattr(self.window.manual_tab, axis+"_speed_bx").setValue(.1)
         base = np.random.default_rng(18).integers(0, 255, (520, 630), dtype=np.uint8)
         def camera(region):
             x, y = self.mc.get_x()*4, self.mc.get_y()*5
@@ -240,7 +258,7 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(self.chat.draft.kind, "gate")
         self.p.heard("X twelve steps, Y eight steps and half speed")
         first = self.chat.draft
-        self.assertEqual(first.values(), (2, 12, .05, 2, 8, .05))
+        self.assertEqual(first.values(), (2, 12, .2, 2, 8, .2))
         self.send("wait for two empty frames and X limit 180")
         second = self.chat.draft
         self.assertEqual((second.gap, second.x_limit), (2, 180))
@@ -325,7 +343,7 @@ class QuickTests(unittest.TestCase):
             self.p.apply.click()
             self.send("turn at the edge")
             self.p.apply.click()
-        self.assertEqual(values, [(15, -6, .05, 150, 60, 3, 1), (15, -6, .05, 150, 60, 3, 0)])
+        self.assertEqual(values, [(15, -6, .2, 150, 60, 3, 1), (15, -6, .2, 150, 60, 3, 0)])
         self.assertIsNone(self.scan.worker)
 
     def test_connected_models_get_plan_and_can_only_propose_validated_edits(self):
@@ -359,7 +377,7 @@ class QuickTests(unittest.TestCase):
                     self.assertNotIn(str(self.root), query)
                     draft = json.loads(query)["current"]["scan_draft"]
                     self.assertEqual(draft["x_steps"], 13)
-                    self.assertEqual(draft["previous_values"]["x_steps"], 10)
+                    self.assertEqual(draft["previous_values"]["x_steps"], 1000)
                     self.assertIn("5×", draft["proposed_detector"])
                     p.transport._decode(json.dumps(message).encode())
                     self.assertEqual((self.chat.draft.dx, self.chat.draft.gap), (15, 3))
@@ -386,7 +404,7 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(self.chat.draft.dx, 15)
         self.assertTrue(self.chat.draft.trial_only)
         self.send("undo")
-        self.assertEqual(self.chat.draft.dx, 10)
+        self.assertEqual(self.chat.draft.dx, 1000)
         self.send("move and check")
         self.assertEqual(self.p.options, ("Left", "Right", "Up", "Down"))
         self.send("option four")
@@ -409,6 +427,6 @@ class QuickTests(unittest.TestCase):
                 revise(QuickScan(), [(field, value)])
         self.send("start a scan for graphene gate")
         original = self.chat.draft
-        self.chat.revise((("x_steps", "20"), ("y_limit", "2")))
+        self.chat.revise((("x_steps", "20"), ("x_limit", "2")))
         self.assertEqual(original, self.chat.draft)
         self.assertIsNone(self.scan.worker)

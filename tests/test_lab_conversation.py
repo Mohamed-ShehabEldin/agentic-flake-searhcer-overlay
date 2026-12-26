@@ -79,7 +79,7 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(self.mc.get_x(), 0)
             self.p.accept()
             self.wait(lambda: len(self.p.log.images) == 2 and not find.worker.isRunning())
-            self.assertEqual(self.mc.get_x(), 10)
+            self.assertEqual(self.mc.get_x(), 1000)
             self.assertEqual(grab.call_count, 2)
             self.assertIs(self.window.tab_widget.currentWidget(), self.p)
             self.send("maybe Can you do a scan?")
@@ -130,6 +130,7 @@ class ConversationTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             def approve(dialog):
                 dialog.folder = folder
+                dialog.framing.setChecked(False)
                 dialog.show()
                 self.app.processEvents()
                 QTest.mouseClick(dialog.image, Qt.LeftButton)
@@ -327,6 +328,7 @@ class ConversationTests(unittest.TestCase):
                              return_value=(None,None,dict(filtered=40, regions=1))):
             plan = ScanPlan(self.p, self.scan)
             plan.fields[0][1].setValue(10)
+            plan.fields[1][1].setValue(10)
             plan.destination = folder
             plan.run_scan()
             self.wait(lambda: len(self.scan.candidates)>=3)

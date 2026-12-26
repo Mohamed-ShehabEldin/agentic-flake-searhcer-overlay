@@ -73,14 +73,22 @@ class PlanDialog(QDialog):
             layout.addWidget(self.legend)
         layout.addLayout(form)
         self.scale = spin(1, 100, 100)
-        self.distance = spin(1, 500, 100)
+        self.distance = spin(1, 1000, 100)
         self.spacing = spin(1, 10, 1)
         self.radius = spin(2, 6, 2)
         self.speed = QDoubleSpinBox()
         self.speed.setDecimals(3)
         self.speed.setSingleStep(.005)
-        self.speed.setRange(.008, .1)
-        self.speed.setValue(.1 if destination else .01 if z else .02 if direction else .05)
+        self.speed.setRange(.008, .1 if z else .4)
+        if not z and hasattr(parent, "host"):
+            from .motion_draft import stage_settings
+            settings = stage_settings(parent.host)
+            axes = {a for a, _ in moves} or ({direction[0]} if direction else set("XY"))
+            self.speed.setValue(min(settings[a]["rev_s"] for a in axes))
+            if direction:
+                self.distance.setValue(int(settings[direction[0]]["steps"]))
+        else:
+            self.speed.setValue(.01 if z else .1)
         if points:
             form.addRow("Size (%)", self.scale)
         if direction:
@@ -243,11 +251,13 @@ class Supervisor(QObject):
             return "No recent movement to repeat. Specify a direction first."
         if action in JOGS:
             mapping = self.panel.axes.active()
-            moves = (mapping.command(*JOGS[action]) if mapping else JOGS[action],)
-            axis, steps = moves[0]
-            speed = min(.1, getattr(stage, axis.lower() + "_speed_bx").value())
-            if not .008 <= speed <= .1:
-                return "Invalid stage speed. Check Stage."
+            from .motion_draft import resolve
+            try:
+                move, = resolve(self.host, "move_stage", (("direction", action),), mapping)
+            except ValueError as exc:
+                return str(exc)
+            moves = move.chunks()
+            axis, steps, speed = move.axis, move.amount, move.speed
             extra = "Then check the captured view locally. " if check_after else ""
             if not confirm(self.panel, "Confirm one jog",
                            f"Move {axis} by {steps:+d} steps at {speed:g} rev/s?\n"
@@ -379,7 +389,7 @@ class Supervisor(QObject):
         stage.agent_running = False
         stage.set_scan_active(False)
         if job.communication_failure:
-            stage._set_controller_status(job.result, "error")
+            stage._set_controller_status(job.result + " " + getattr(job.mc, "last_failure", ""), "error")
         stage.show_coords()
         scan._set_jogging_enabled(True)
         scan.start_btn.setEnabled(True)

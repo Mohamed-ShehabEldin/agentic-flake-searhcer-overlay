@@ -151,7 +151,9 @@ exceptions. Keep the original tabs useful for manual work.
   Compare the actual GUI state and simulated controller log with each answer.
   Keep generated test conversations and account artifacts out of Git.
   Keep personal stop registration and dispatch local. A fresh direction check
-  without explicit distances uses each Stage step value (1,000 initially). Preserve
+  without explicit edits uses Stage steps and speeds (1,000 at 0.4 rev/s initially).
+  Use the same defaults for jogs and boundary previews. Shorten the final
+  increment to respect limits. Smart scans use one shared speed. Preserve
   explicit corrections, separate speeds and untouched manual settings.
   Acknowledged steps are not proof of travel. An unclear observation ends
   the check without guessing a side, advancing to Y or retrying. Explain
@@ -221,9 +223,13 @@ exceptions. Keep the original tabs useful for manual work.
   Save only a reviewed pair of perpendicular directions. Confirm reuse,
   allow retesting after changes and invalidate stale approvals. Agent
   jogs and reviewed grids, trials and smart plans respect this mapping.
-  Standalone Stage, Scan and custom paths keep raw coordinates. A found
+  Manual Stage, Regular from Scan and custom paths keep raw coordinates.
+  Smart from Scan uses a current confirmed mapping when available. A found
   corner determines inward signs. Vertical-first exchanges pass order,
-  never X/Y meaning. Enhanced tilt correction is experimental and opt-in.
+  never X/Y meaning. Review corner increments and limits per raw motor.
+  Stop on unreliable motion or loss of a single connected surface.
+  Smart Framing uses framing.py for measured overlap. Keep intermediate
+  captures in memory. Regular scans with detectors default to hits only.
   Keep signed limits visible and test both pass orders on all eight mappings.
 - **Dialogue and safety.** `stage_plans.py` and `travel_controls.py`
   supervise bounded travel, return, focus and supported Z sweeps.

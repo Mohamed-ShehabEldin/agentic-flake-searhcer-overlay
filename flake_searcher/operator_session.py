@@ -12,7 +12,7 @@ def smart_scan_checks():
         "sensor": "screen capture, no independent camera freshness sensor",
         "boundary": "color match to operator reference, base below 2% chip",
         "coverage": "horizontal or vertical first, 1–5 consecutive base frames before turning. "
-                    "Enhanced Smart Scan offers experimental tilt correction from a verified corner. "
+                    "Smart Framing measures travel from landmarks, with 15% overlap by default. "
                     "It cannot guarantee complete coverage of irregular chips.",
         "automatic_halt": ["three exactly identical images after motion before a further move",
                            "possible large clipped glare or strong uniform channel shift",
@@ -58,7 +58,7 @@ class OperatorSession:
                     task="Interpret the completed tool result. Reply only, no actions." if self.interpret
                     else "Resolve the operator's latest request using the available instruments.",
                     motion_draft=p.axes.describe_draft(),
-                    motion_limits=dict(max_steps=1000, max_rev_s=.1, operator_confirmation=True))
+                    motion_limits=dict(max_steps=1000, max_rev_s=.4, operator_confirmation=True))
         data["smart_scan_checks"] = smart_scan_checks()
         if p.axes.proposal and p.axes.proposal[0] in ("save", "reuse"):
             data["mapping_for_review"] = p.axes.proposal[1].describe()

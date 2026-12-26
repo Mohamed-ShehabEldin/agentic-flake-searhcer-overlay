@@ -1,4 +1,5 @@
 import math
+import os
 import numbers
 import threading
 import time
@@ -7,6 +8,13 @@ from dataclasses import dataclass
 from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5 import QtTest
 import serial
+
+
+def stage_baud():
+    value = os.getenv("FLAKE_STAGE_BAUD", "2000000")
+    if value not in ("2000000", "250000"):
+        raise ValueError("Use 2000000 or 250000 baud with matching firmware.")
+    return int(value)
 
 
 STEPS_PER_REV = 6400
@@ -120,7 +128,7 @@ class MotionController:
             try:
                 new_serial = self._serial_factory(
                     self.com_port,
-                    baudrate=2000000,
+                    baudrate=stage_baud(),
                     timeout=2,
                     write_timeout=2,
                 )
@@ -259,7 +267,9 @@ class MotionController:
             raise StageCommunicationError("Stage returned a malformed response.", "malformed reply") from e
         reason = "incomplete reply" if body.startswith(raw) else "unexpected reply"
         raise StageCommunicationError(
-            f"{reason.capitalize()} ({len(raw)} bytes, expected {len(body)} plus line ending).", reason
+            f"{reason.capitalize()} ({len(raw)} bytes, expected {len(body)} plus line ending, "
+            f"first difference at byte {next((i for i, (a, b) in enumerate(zip(raw, body), 1) if a != b), min(len(raw), len(body))+1)}, "
+            f"ends in LF={raw.endswith(bytes([10]))}).", reason
         )
 
     def _write_command_locked(self, command, expected, timeout):

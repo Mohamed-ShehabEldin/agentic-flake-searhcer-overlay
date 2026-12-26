@@ -159,7 +159,7 @@ class AxisGuide:
         self.pending_axis = move.axis
         note = f"Move {move.label()} at {move.speed:g} rev/s."
         if move.limited:
-            note += " Agent speed capped at 0.1 rev/s."
+            note += " Agent speed capped at 0.4 rev/s."
         if operation == "probe":
             note += " Verify clear travel with the physical stop in reach. Watch which side reveals new material."
             if move.axis == "X":
@@ -220,7 +220,7 @@ class AxisGuide:
         target = c + (" corner" if c in CORNERS else " edge")
         order = "Search vertically first, then horizontally." if c in CORNERS else "Search one axis only."
         self.propose("corner", f"Find the {target} from inside one chip. {order} "
-                     "Check each view. Up to 100 steps per axis. "
+                     "Verify motion after each increment. Review X and Y limits. "
                      "Pick bare chip and verify limits in the preview.", f"Preview {c}…", c)
 
     def ask_side(self):
@@ -347,8 +347,7 @@ class AxisGuide:
                 self.panel.say("Find an edge or corner first, or say “new scan” to start here.")
             else:
                 draft = self.panel.scan_chat.draft
-                from .quick_scan import QuickScan
-                updated = (draft or QuickScan()).edit("smart")
+                updated = (draft or self.panel.scan_chat.fresh()).edit("smart")
                 self.panel.scan_chat.prepare(updated=updated.edit(start[1]) if start[1] else updated)
             return True
         return False
@@ -419,6 +418,14 @@ class AxisGuide:
             try:
                 frame = self.host.image_frame_manager.get_screenshot()
                 dialog = ChipDialog(p, frame, corner=value, axes=axes)
+                for axis in "XY":
+                    step = getattr(self.host.manual_tab, axis.lower() + "_angle_bx").value()
+                    if not float(step).is_integer() or not 1 <= step <= 1000:
+                        dialog.deleteLater()
+                        p.say(f"Set Stage {axis} to a whole increment of 1–1,000 steps before searching.")
+                        return
+                    dialog.pitch[axis].setValue(int(step))
+                    dialog.rates[axis].setValue(getattr(self.host.manual_tab, axis.lower() + "_speed_bx").value())
             except Exception:
                 p.say("Could not preview the microscope view.")
                 return
@@ -426,11 +433,14 @@ class AxisGuide:
                 if not dialog.exec_() or not dialog.start.isEnabled() or not valid() or axes != self.active():
                     p.say("Boundary search cancelled.")
                     return
-                search = CornerSearch(dialog.plan, axes, value)
+                search = CornerSearch(dialog.plan, axes, value,
+                                      increments=tuple(dialog.pitch[a].value() for a in "XY"),
+                                      limits=tuple(dialog.caps[a].value() for a in "XY"),
+                                      speeds=tuple(dialog.rates[a].value() for a in "XY"))
             finally:
                 dialog.deleteLater()
             self.anchor = None
-            result = p.travel.start(key, lambda: state_key(self.host), (), .05, search=search)
+            result = p.travel.start(key, lambda: state_key(self.host), (), max(search.speeds.values()), search=search)
         p.say(result)
 
     def measured(self, job, area):

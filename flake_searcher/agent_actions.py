@@ -30,7 +30,7 @@ LABELS = {
 }
 LABELS.update({key: f"Move {direction} and check…" for key, direction in CHECK_JOGS.items()})
 LABELS.update({key: f"Load {label}" for key, label in STARTERS.items()})
-LABELS.update({key: f"Jog {key} · {axis} {steps:+d} steps" for key, (axis, steps) in JOGS.items()})
+LABELS.update({key: f"Review {key} jog…" for key in JOGS})
 
 
 def confirm(parent, title, text):
@@ -92,7 +92,7 @@ def snapshot(window):
         if worker.route:
             plan = worker.route.original
             details.update(boundary=plan.mode, empty_frames=plan.gap if plan.mode == "base" else None,
-                           x_limit=plan.width, y_limit=plan.height, enhanced=plan.enhanced)
+                           x_limit=plan.width, y_limit=plan.height, framing=bool(plan.overlap), overlap=plan.overlap)
         data["active_plan"] = details
     return data
 
@@ -132,6 +132,10 @@ class ScanPlan(QDialog):
                     control.setDecimals(3)
                     control.setSingleStep(0.01)
                 control.setRange(low, high)
+                if not draft and field != "multible" and hasattr(parent, "host"):
+                    initial = getattr(parent.host.manual_tab, f"{axis}_{field}").value()
+                    if field == "angle_bx":
+                        initial = int(initial)
                 control.setValue(initial)
                 control.setSuffix(suffix)
                 row.addWidget(control)
@@ -152,7 +156,12 @@ class ScanPlan(QDialog):
         pipeline = scan.a_eye_tab.pipeline
         names = ([detector_name] if detector_name else
                  [display_name(p) for p in (pipeline.active_path, pipeline.second_path) if p])
-        info = QLabel("Save all frames\n" + (" + ".join(names) or "No detector loaded"))
+        mandatory = not names or bool(draft and (draft.smart or draft.photos_only or draft.trial_only))
+        self.save_all = QCheckBox("Save all frames (off saves flagged frames only)")
+        self.save_all.setChecked(mandatory or bool(draft and draft.save_all))
+        self.save_all.setEnabled(not mandatory)
+        layout.addRow(self.save_all)
+        info = QLabel(" + ".join(names) or "No detector loaded")
         info.setTextFormat(Qt.PlainText)
         info.setWordWrap(True)
         layout.addRow(info)
@@ -217,7 +226,7 @@ class ScanPlan(QDialog):
             target.setValue(control.value())
         (self.scan.fast_y_rad if self.vertical.isChecked() else self.scan.fast_x_rad).setChecked(True)
         self.scan.zigizag_chkbx.setChecked(self.zigzag.isChecked())
-        self.scan.save_all_rad.setChecked(True)
+        (self.scan.save_all_rad if self.save_all.isChecked() else self.scan.save_relevant_rad).setChecked(True)
         self.scan.saving_folder_lineEdit.setText(self.destination)
         self.scan.start_scan()
 
@@ -253,9 +262,14 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
         choices = ports()
         if not choices:
             return "No ports detected. Check USB cable and driver, then try again."
+        from .motion_controller import stage_baud
+        try:
+            baud = stage_baud()
+        except ValueError as exc:
+            return str(exc)
         name, ok = QInputDialog.getItem(panel, "Identify controller",
             "Select the stage port. Opening it may reset the board.\n"
-            "Listen for firmware for 4 seconds without sending commands.",
+            f"Check the firmware greeting at {baud:,} baud for 4 seconds. No commands sent.",
             list(choices), 0, False)
         if not ok or not unchanged():
             return "Connection cancelled."
@@ -281,8 +295,7 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
     if action in ("visit", "origin"):
         return panel.travel.revisit(key, number, lambda: state_key(window), spoken)
     if action in ("seek_edge", "seek_base"):
-        from .quick_scan import QuickScan
-        draft = QuickScan(axes=panel.axes.active(), corner=panel.axes.corner())
+        draft = panel.scan_chat.fresh()
         return scan.smart_scan(action.split("_")[1], True, draft=draft, still_valid=unchanged)
     if action in CHECK_JOGS:
         if find.pipeline._model is None:

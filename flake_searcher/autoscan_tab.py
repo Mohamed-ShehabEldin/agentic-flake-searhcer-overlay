@@ -8,7 +8,7 @@ from threading import Lock
 from collections import deque
 from copy import copy
 
-from .chip_scan import ChipRoute, EnhancedRoute, UncertainView
+from .chip_scan import ChipRoute, FramedRoute, UncertainView
 from .scan_history import ScanLog
 from .return_map import Field
 from .motion_controller import MotionController, MotionError, MotionWorker
@@ -151,12 +151,14 @@ class ScanWorker(QThread):
 
                 direction = 1 if (not self.zigzag or slow_i % 2 == 0) else -1
 
-                for fast_j in range(self.fast_n):
+                fast_j = -1
+                while fast_j + 1 < self.fast_n:
+                    fast_j += 1
                     if self._stop:
                         break
 
                     # screenshot at current position first (no pre-move)
-                    time.sleep(SETTLE_S)
+                    time.sleep(min(.23, SETTLE_S) if isinstance(self.route, FramedRoute) else SETTLE_S)
                     if self.motion_cancelled():
                         return
                     if not mc.is_connected() or not mc.is_position_valid():
@@ -193,6 +195,15 @@ class ScanWorker(QThread):
                         done += 1
                         if fast_j < self.fast_n - 1:
                             self._move_fast(mc, direction * self.fast_angle)
+                        continue
+
+                    if isinstance(self.route, FramedRoute) and not self.route.keep:
+                        if not moves:
+                            self.reason = self.route.reason
+                            self.stop()
+                            return
+                        self._smart_move(moves)
+                        fast_j -= 1
                         continue
 
                     if self.trial_frames is not None:
@@ -256,6 +267,7 @@ class ScanWorker(QThread):
                         'slow_i': slow_i, 'fast_j': fast_j,
                         'x': x, 'y': y, 'z': z,
                         'flake_found': flake_found, 'flake_size': flake_size,
+                        'overlap': getattr(self.route, 'last_overlap', None),
                         'regions': int(regions), 'display': display, 'saved_field': field,
                         'skipped_base': bool(getattr(self.route, "blank", False) and self.pipeline._model is not None),
                     })
@@ -415,8 +427,20 @@ class AutoScan(QWidget):
         content = QVBoxLayout(self.smart_box)
         content.setSpacing(10)
         self.boundary = QComboBox()
-        self.boundary.addItems(["At the chip edge", "After a full frame of base"])
+        self.boundary.addItems(["One chip · turn at the edge", "Multiple chips · full non-chip frame"])
         content.addWidget(self.boundary)
+        from PyQt5.QtWidgets import QCheckBox, QSpinBox
+        self.framing = QCheckBox("Smart Framing")
+        self.framing.setChecked(True)
+        self.overlap = QSpinBox()
+        self.overlap.setRange(5, 50)
+        self.overlap.setSuffix("% overlap")
+        self.overlap.setValue(15)
+        self.framing.toggled.connect(self.overlap.setEnabled)
+        self.overlap.valueChanged.connect(lambda n: self.framing.setText(f"Smart Framing · {n}% overlap"))
+        self.framing.setText("Smart Framing · 15% overlap")
+        content.addWidget(self.framing)
+        content.addWidget(self.overlap)
         def paragraph(text):
             label = QLabel(text)
             label.setWordWrap(True)
@@ -429,7 +453,7 @@ class AutoScan(QWidget):
         self.boundary.currentIndexChanged.connect(explain)
         self.boundary.setCurrentIndex(1)
         paragraph("Set up a preview").setProperty("heading", True)
-        paragraph("1   Start at a corner. This tab uses raw motors. For calibrated directions use Agent.")
+        paragraph("1   Start at a corner. A corner found by Agent sets the inward directions.")
         paragraph("2   Open Preview chip and click bare substrate. Check the green area.")
         paragraph("3   Review travel limits and where to save frames before starting.")
         self.example_btn = QPushButton("Try an example without a stage")
@@ -460,6 +484,7 @@ class AutoScan(QWidget):
                                   "Set the frame counts and choose an output folder.")
 
     def update_mode(self):
+        self.overlap.setVisible(self.expert)
         smart = self.smart_btn.isChecked()
         quick = self.worker is not None and bool(self.running_plan.text())
         self.running_plan.setVisible(quick)
@@ -743,14 +768,28 @@ class AutoScan(QWidget):
             self._set_scan_status("Check microscope capture permissions.", "error")
             return self.scan_info.text()
         folder = str(draft.destination) if draft else self.saving_folder_lineEdit.text().strip()
+        guide = getattr(getattr(self.window(), "agent", None), "axes", None)
+        corner = draft.corner if draft else guide.corner() if guide else ""
+        axes = draft.axes if draft else guide.active() if guide else None
         dialog = ChipDialog(self, frame, folder, mode, single, connected=mc is not None,
-                            axes=draft.axes if draft else None, start_corner=draft.corner if draft else "")
+                            axes=axes, start_corner=corner, expert=self.expert)
+        dialog.framing.setChecked(draft.framing if draft else self.framing.isChecked())
+        dialog.overlap.setValue(draft.overlap if draft else self.overlap.value())
+        if not draft:
+            if guide:
+                first = self.window().agent.scan_chat.fresh()
+                dialog.dx.setValue(first.dx)
+                dialog.dy.setValue(-first.dy)
+                dialog.speed.setValue(first.sx)
+            if corner.endswith("right"):
+                dialog.dx.setValue(-abs(dialog.dx.value()))
+            if corner.startswith("bottom"):
+                dialog.dy.setValue(abs(dialog.dy.value()))
         if draft:
             dialog.width_limit.setValue(draft.x_limit)
             dialog.height_limit.setValue(0 if single else draft.y_limit)
             dialog.gap.setValue(draft.gap)
             dialog.vertical.setChecked(not single and draft.vertical)
-            dialog.enhanced.setChecked(bool(not single and draft.corner and draft.enhanced))
             dialog.dx.setValue(draft.step_x)
             dialog.dy.setValue(draft.step_y)
             dialog.speed.setValue(draft.sx)
@@ -761,7 +800,8 @@ class AutoScan(QWidget):
         finally:
             dialog.deleteLater()
         if (self.window().isMinimized() or self.mc() is not mc or not self._controller_ready() or mc.revision != revision
-                or self.image_frame_manager.region() != region or (still_valid and not still_valid())):
+                or self.image_frame_manager.region() != region or (still_valid and not still_valid())
+                or (not draft and guide and (axes != guide.active() or corner != guide.corner()))):
             self._set_scan_status("Stage or view changed. Review the scan again.", "warning")
             return self.scan_info.text()
         if draft:
@@ -772,8 +812,11 @@ class AutoScan(QWidget):
         else:
             self.saving_folder_lineEdit.setText(folder)
         self.boundary.setCurrentIndex(int(plan.mode == "base"))
+        self.framing.setChecked(bool(plan.overlap))
+        if plan.overlap:
+            self.overlap.setValue(plan.overlap)
         self.start_scan(smart=plan, speed=speed, detector=detector, smart_folder=folder,
-                        axes=draft.axes if draft else None)
+                        axes=axes)
         return self.scan_info.text()
 
     def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None, axes=None):
@@ -796,9 +839,10 @@ class AutoScan(QWidget):
             return
 
         fast_axis = 'x' if self.fast_x_rad.isChecked() else 'y'
-        save_all = bool(smart or draft) or self.save_all_rad.isChecked()
+        save_all = bool(smart or (draft and (draft.photos_only or draft.trial_only or draft.save_all))
+                        or not draft and self.save_all_rad.isChecked())
 
-        if not save_all and self.a_eye_tab.pipeline._model is None:
+        if not save_all and (detector if detector is not None else self.a_eye_tab.pipeline)._model is None:
             report("[AutoScan] No model loaded in Find tab — switching to save all frames.")
             save_all = True
 
@@ -818,7 +862,7 @@ class AutoScan(QWidget):
 
         route = None
         if smart:
-            route = EnhancedRoute(smart) if smart.enhanced else ChipRoute(smart)
+            route = FramedRoute(smart) if smart.overlap else ChipRoute(smart)
             fast_axis = "y" if smart.vertical else "x"
             fast_n, slow_n = route.plan.cols, route.plan.rows
             fast_angle, slow_angle = route.plan.dx, route.plan.dy
@@ -862,7 +906,7 @@ class AutoScan(QWidget):
             self.running_plan.setText(
                 f"Agent scan · {draft.nx} × {draft.ny} fields\n"
                 f"X {draft.step_x} steps · Y {draft.step_y} steps\n"
-                f"{self.detector_label.text()}\nSave all frames in {save_folder}")
+                f"{self.detector_label.text()}\nSave {'all' if save_all else 'flagged'} frames in {save_folder}")
         else:
             self.running_plan.clear()
         self.scan_controller = mc
@@ -967,6 +1011,8 @@ class AutoScan(QWidget):
         z_text = z if self._supports_axis('Z') else "unavailable"
         set_status(self.coord_display, f"X: {x}, Y: {y}, Z: {z_text}", "connected")
         flake_txt = f"flake=YES ({info['flake_size']}pts)" if info['flake_found'] else "flake=no"
+        if info.get("overlap") is not None:
+            flake_txt += f" · overlap {info['overlap']:.1%}"
         self._set_scan_status(
             f"Step {info['done']}/{info['total']}  s={info['slow_i']} f={info['fast_j']}  {flake_txt}",
             "busy",

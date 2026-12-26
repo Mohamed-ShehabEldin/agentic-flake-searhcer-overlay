@@ -11,49 +11,44 @@ A change affecting less of the image can still cause a false turn.
 Three exactly matching frames halt further smart travel. Small changes
 such as compression noise can hide a stalled camera.
 
-**Scan** opens in **Smart** mode with **After a full frame of base** selected.
-The default is one such frame. The stage zigzags between rows.
-**Regular** uses X and Y frame
-counts. **Smart** ignores those counts and turns based on the camera image.
-Try **Smart → Try an example without a stage** to practise on a simulated chip.
-It cannot start a motor. Expert mode is optional.
+## Choose a scan
 
-1. For your own image, place the overlay on the microscope view near a chip
-   corner. Keep at least 8% of the chip visible. Choose **Smart → Preview chip**.
-   With no stage connected, you can still try the preview. For movement,
-   connect and initialise the stage first, then reopen the preview.
-2. Click bare substrate once, for example a pink or violet area away from
-   flakes. This samples one colour for the scan. No training data is saved
-   and no second click on the background is required.
-   Green shading should cover the chip and leave the base clear. Adjust colour
-   tolerance. Try another patch if the base also turns green.
-3. Choose **Turn at chip edge** for one chip. The algorithm looks at the side
-   entering the view, so a dark strip behind the scan does not cause a turn.
-   Choose **Wait for full base frame** to continue across partial gaps. A frame
-   with less than 2% chip counts as empty. Select 2 or more consecutive empty
-   frames to bridge a narrow gap. A wider gap still ends that row.
-4. Choose **Review travel and saving**. Enter signed X and Y pitch in steps. Start with a small movement
-   and check which side comes into view for positive X. Tick the orientation
-   option if it reveals the left side. Negative Y often means down. Verify
-   this on your own instrument. Set Y travel to zero for a single X pass.
-   For columns, select **Vertical first**, give Y a positive travel limit
-   and check which side positive Y reveals. The orientation option now
-   applies to Y. The X and Y limits and pitch keep their original axes.
-5. Set maximum travel from the starting point, choose an output folder and
-   review the limits. Smart scan saves all frames and uses the current Find
-   detector(s) if selected. The regular fixed grid is still available.
+- **Regular** uses your speed, signed steps and field count for each axis.
+  With a detector, the default saves only flagged fields. Choose Save all
+  frames to check for missed flakes. Photos-only runs and trials save all.
+- **Smart** starts at the current field and defaults to multiple chips,
+  horizontal zigzag and Smart Framing. A current corner found in Agent sets
+  the starting directions inward. Verify signs and clearance on both axes.
+  Try the example without a stage to practise picking a chip colour.
 
-The stage captures the start, follows X, steps along Y and reverses X.
-Vertical first follows Y, steps along X and reverses Y. After reaching the
-base the stage backs up to the last chip field before changing passes.
-The start line bounds return passes. An empty pass, unresolved outward
-boundary at the travel limit, capture failure, moved overlay, time limit
-(one hour) or frame limit (10,000) ends the scan. Progress is relative to
-the maximum. Camera lag, shadows, a frozen image, changes in white balance
-or a base close in colour to the chip can make boundaries unreliable.
-Smart scanning stops before another move if three consecutive captures are
-pixel-identical after movement. Check the camera and stage. A changing timestamp
-or camera noise can hide a frozen view. Software limits are relative to the start. They cannot sense a physical stop.
+## Before starting
+
+1. Place the unobstructed overlay at the starting corner with at least 8%
+   visible substrate. Verify the actual objective, live refresh, exposure,
+   motor directions and limits. Choose Preview chip and click bare substrate.
+   Green should cover the chip and leave the base clear. Adjust tolerance
+   or try another patch if needed. The sample is temporary.
+2. **Multiple chips** turns after one whole base frame (under 2% chip).
+   A partial gap in one frame can show two chips. Increase the empty-frame
+   count to bridge short gaps along a pass. A wider gap can end it early.
+   A whole base view between passes ends the scan.
+   **One chip** turns at the entering edge and finishes the final pass
+   when the opposite edge in the other direction enters the view.
+3. Choose **Review travel and saving**. Check each signed increment, speed,
+   output folder, detector and maximum travel from the starting position.
+   Vertical first exchanges rows and columns. A zero Y limit gives one
+   horizontal pass. The stage can reverse back to the last chip field
+   after leaving a chip. Travel limits alone cannot sense a physical stop.
+4. **Smart Framing** compares landmarks after each motor increment.
+   It targets about 85% movement for 15% overlap. Expert allows 5–50%
+   overlap. The last increment may shrink. At turns and limits you can
+   get more overlap. Partial backlash can require extra increments.
+   Clear Smart Framing for fixed steps between fields.
+5. Smart saves each selected field including the starting field. Intermediate
+   tracking images stay in memory. Check that landmarks move consistently.
+   Insufficient detail, unexpected motion, camera problems, travel limits,
+   10,000 image checks or one hour can end the run before the far corner.
+   Check the final message before assuming complete coverage.
 
 ## Compare detectors
 

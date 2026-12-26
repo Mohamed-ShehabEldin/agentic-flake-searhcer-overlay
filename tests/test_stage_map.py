@@ -13,7 +13,7 @@ from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
-from flake_searcher.chip_scan import ChipPlan, ChipRoute, EnhancedRoute
+from flake_searcher.chip_scan import ChipPlan, ChipRoute
 from flake_searcher.chip_dialog import ChipDialog
 from flake_searcher.main_window import MainWindow
 from flake_searcher.stage_map import (Axes, CORNERS, EDGES, CornerSearch, DIRECTIONS, device_key,
@@ -39,7 +39,8 @@ def field(x=0, y=0):
 
 
 class DirectionTests(unittest.TestCase):
-    def test_all_four_corners_under_all_eight_orientations(self):
+    @patch("flake_searcher.framing.progress", return_value=.2)
+    def test_all_four_corners_under_all_eight_orientations(self, measured):
         for x, y in product(DIRECTIONS, repeat=2):
             if (x in ("left", "right")) == (y in ("left", "right")):
                 with self.assertRaises(ValueError):
@@ -48,7 +49,7 @@ class DirectionTests(unittest.TestCase):
             axes = Axes(x, y)
             for corner in CORNERS:
                 with self.subTest(mapping=axes, corner=corner):
-                    route = CornerSearch(ChipPlan(CHIP), axes, corner)
+                    route = CornerSearch(ChipPlan(CHIP), axes, corner, increments=(5, 5))
                     raw = {"X": 0, "Y": 0}
                     for _ in range(3):
                         dx, dy = axes.logical(raw["X"], raw["Y"])
@@ -61,13 +62,14 @@ class DirectionTests(unittest.TestCase):
                     self.assertEqual(dy, 5 if corner.startswith("top") else -5)
                     self.assertEqual(route.visits, {"X": 1, "Y": 1})
 
-    def test_single_edges_never_touch_the_other_axis(self):
+    @patch("flake_searcher.framing.progress", return_value=.2)
+    def test_single_edges_never_touch_the_other_axis(self, measured):
         for x, y in product(DIRECTIONS, repeat=2):
             if (x in ("left", "right")) == (y in ("left", "right")):
                 continue
             axes = Axes(x, y)
             for target, xy in zip(EDGES, ((0, 5), (0, -5), (-5, 0), (5, 0))):
-                route = CornerSearch(ChipPlan(CHIP), axes, target)
+                route = CornerSearch(ChipPlan(CHIP), axes, target, increments=(5, 5))
                 motor, steps = route.observe(field())
                 self.assertEqual(axes.logical(steps if motor=="X" else 0, steps if motor=="Y" else 0), xy)
                 self.assertIsNone(route.observe(field(xy[0]*4, xy[1]*4)))
@@ -85,47 +87,17 @@ class DirectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ChipPlan(CHIP, height=0, vertical=True).validate()
 
-    def test_vertical_tilt_uses_x_margin_and_reverses(self):
-        for sx, sy in product((-1, 1), repeat=2):
-            route = EnhancedRoute(ChipPlan(CHIP, vertical=True, dx=sx*4, dy=sy*13,
-                                           width=8, height=65, enhanced=True))
-            self.assertEqual(route.margin, 2)
-            self.assertEqual(route.observe(field(-20*sx)), (("Y", sy*13),))
-            self.assertEqual(route.observe(field(-30*sx)), (("Y", sy*13), ("X", sx)))
-            self.assertEqual(route.observe(field(100)), (("Y", -sy*13), ("X", sx*3)))
-            self.assertEqual(route.observe(field()), (("Y", -sy*13),))
-            self.assertEqual(route.observe(field()), (("X", sx*4),))
-
     def test_bad_feed_outside_chip_and_limit(self):
         seek = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "bottom left")
-        self.assertEqual(seek.observe(field()), ("Y", -5))
+        self.assertEqual(seek.observe(field()), ("Y", -1000))
         with self.assertRaisesRegex(ValueError, "Identical"):
             seek.observe(field())
         with self.assertRaisesRegex(ValueError, "lost"):
             seek.observe(field(100))
-        seek.visits["Y"] = 20
+        seek.used["Y"] = 10000
+        seek.pending = None
         with self.assertRaisesRegex(ValueError, "limit"):
             seek.observe(field()+1)
-
-    def test_tilt_is_bounded_and_replayed_on_reverse_rows(self):
-        for dy in (-10, 10):
-            sign = 1 if dy < 0 else -1
-            route = EnhancedRoute(ChipPlan(CHIP, dy=dy, width=100, height=20, enhanced=True))
-            self.assertEqual(route.observe(field(y=20*sign)), (("X", 10),))
-            self.assertEqual(route.observe(field(y=28*sign)), (("X", 10), ("Y", -sign)))
-            self.assertEqual(route.observe(field(y=25*sign)), (("X", 10), ("Y", -sign)))
-            self.assertEqual(route.observe(field(100)), (("X", -10), ("Y", dy+sign)))
-            self.assertTrue(route.blank)
-            self.assertEqual(route.observe(field()), (("X", -10), ("Y", sign)))
-            self.assertFalse(route.blank)
-            self.assertEqual(route.observe(field()), (("X", -10),))
-            self.assertEqual(route.observe(field()), (("Y", dy),))
-            self.assertEqual(route.observe(field()), (("X", 10),))
-            self.assertEqual(route.observe(field()), (("X", 10),))
-            self.assertEqual(route.offset, 0)
-        missing = EnhancedRoute(ChipPlan(CHIP, enhanced=True))
-        self.assertFalse(missing.observe(field()))
-        self.assertIn("edge", missing.reason)
 
     def test_profiles_follow_usb_identity_across_ports(self):
         usb = SimpleNamespace(device="COM4", serial_number="mock", vid=19, pid=37)
@@ -317,7 +289,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.p.scan_chat.draft.dy, 8)
         self.send("undo")
         self.assertTrue(self.p.scan_chat.draft.vertical)
-        self.assertEqual(self.p.scan_chat.draft.dy, 10)
+        self.assertEqual(self.p.scan_chat.draft.dy, 5)
         self.assertIsNone(self.scan.worker)
         self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
 
@@ -343,10 +315,26 @@ class SetupTests(unittest.TestCase):
             self.wait()
         self.assertEqual(fields, [(0, 0), (-12, 0), (-12, 7), (0, 7)])
 
+    def test_corner_review_uses_live_stage_speed_and_distance(self):
+        self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
+        for a in "xy":
+            getattr(self.window.manual_tab, a+"_angle_bx").setValue(1000)
+        self.window.manual_tab.y_speed_bx.setValue(.23)
+        seen = []
+        def cancel(d):
+            seen.extend((d.pitch[a].value(), d.rates[a].value()) for a in "XY")
+            return 0
+        with patch.object(ChipDialog, "exec_", new=cancel), patch.object(
+                self.window.image_frame_manager, "get_screenshot", return_value=field()):
+            self.send("Go to the top left corner")
+            self.p.apply.click()
+        self.assertEqual(seen, [(1000, .4), (1000, .23)])
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
+
     def test_mapped_jog_label_and_changes_invalidate_approval(self):
         self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("down", "left")
         self.send("move right")
-        self.assertIn("Y -10", self.p.apply.text())
+        self.assertIn("Y -5 steps · 0.4 rev/s", self.p.apply.text())
         self.p.axes.mapping = Axes("right", "up")
         with patch("flake_searcher.agent_actions.confirm") as confirm:
             self.p.apply.click()
@@ -415,7 +403,8 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(frames, [(0, 0), (12, 0), (12, 7), (0, 7)])
         self.assertEqual(check.call_args.args[1:], (7, 12))
 
-    def test_single_edge_then_vertical_smart_scan(self):
+    @patch("flake_searcher.framing.progress", return_value=.2)
+    def test_single_edge_then_vertical_smart_scan(self, measured):
         axes = self.p.axes
         axes.binding, axes.mapping = self.mc.connection_id, Axes("down", "left")
         self.send("find a vertical edge")
@@ -431,6 +420,8 @@ class SetupTests(unittest.TestCase):
             self.app.processEvents()
             QTest.mouseClick(d.image, Qt.LeftButton)
             if d.corner:
+                d.pitch["Y"].setValue(5)
+                d.caps["Y"].setValue(100)
                 self.assertIn("Y -100", d.note.text())
                 self.assertNotIn("X +100", d.note.text())
             else:
@@ -438,7 +429,7 @@ class SetupTests(unittest.TestCase):
                 d.width_limit.setValue(10)
                 d.height_limit.setValue(30)
                 d.review.click()
-                self.assertTrue(d.enhanced.isHidden())
+                d.framing.setChecked(False)
                 d.confirm.setChecked(True)
                 d.vertical.click()
                 self.assertFalse(d.start.isEnabled())
@@ -454,9 +445,10 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(axes.corner(), "right")
             self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, -5))
             self.send("start a vertical scan from there")
+            self.send("10 steps")
             self.send("photos only")
-            self.send("enhanced smart scan")
-            self.assertFalse(self.p.scan_chat.draft.enhanced)
+            self.send("smart framing off, X limit 200, Y limit 100")
+            self.assertFalse(self.p.scan_chat.draft.framing)
             self.send("review plan")
             frames.clear()
             self.p.apply.click()
@@ -471,7 +463,8 @@ class SetupTests(unittest.TestCase):
         self.send("any flakes in this column?")
         self.assertIn("Column 2", self.p.log.toPlainText())
 
-    def test_swapped_motor_corner_then_inward_smart_scan(self):
+    @patch("flake_searcher.framing.progress", return_value=.2)
+    def test_swapped_motor_corner_then_inward_smart_scan(self, measured):
         self.send("Go to the bottom right corner")
         self.probe("up", "right")
         self.send("save directions")
@@ -482,6 +475,9 @@ class SetupTests(unittest.TestCase):
             d.show()
             self.app.processEvents()
             QTest.mouseClick(d.image, Qt.LeftButton)
+            if d.corner:
+                for box in d.pitch.values():
+                    box.setValue(5)
             if not d.corner:
                 d.width_limit.setValue(20)
                 d.height_limit.setValue(10)
@@ -500,11 +496,12 @@ class SetupTests(unittest.TestCase):
         self.send("Which way will the zigzag start?")
         self.assertIn("left first, step up", self.p.log.toPlainText())
         self.send("Start a scan from there")
+        self.send("10 steps")
         self.send("photos only")
         self.assertEqual(self.p.scan_chat.draft.step_x, -10)
         self.assertEqual(self.p.scan_chat.draft.step_y, 10)
-        self.send("enhanced smart scan")
-        self.assertTrue(self.p.scan_chat.draft.enhanced)
+        self.send("smart framing off, X limit 200, Y limit 100")
+        self.assertFalse(self.p.scan_chat.draft.framing)
         frames = []
         def camera(*args):
             x, y = self.mc.get_x(), self.mc.get_y()

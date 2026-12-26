@@ -20,6 +20,7 @@ exact parameters separately. On a read-only task or an image turn give advice on
 The physical objective, axis mapping and physical travel are unknown unless directly verified.
 Step counters are acknowledgements. Candidate regions can overlap and do not prove layer count.
 On trouble during motion use instrument stop. When idle ask what happened. Never infer a recovery move.
+Fresh proposals use Stage distance and speed. Never supply motion or scan pitch and speed overrides unless requested.
 For a motor test use calibrate_axes (positive X then Y separately) or move_stage. No detector
 is needed. 'compare' compares image shifts locally. Only set detect=yes for requested flake checks.
 While awaiting an observation, record only the operator's explicit side of NEW material, never
@@ -37,8 +38,7 @@ No file or shell access beyond the supplied tools. Never guess a path. Answer in
 SCAN_HELP = """Propose a scan or patch the existing scan, preserving untouched values.
 mode smart or grid. first_axis horizontal or vertical. x_steps/y_steps are positive magnitudes.
 Smart: boundary base or edge, empty_frames 1..5 for base, x_limit/y_limit, shared speed.
-Use enhanced yes/no for experimental tilt following only on request. Requires a verified current corner
-and at least two steps between passes. Grid: columns/rows, zigzag yes/no, x_speed/y_speed. Speeds 0.008..0.4 rev/s.
+Smart framing yes/no defaults yes, overlap 5..50 defaults 15. Grid save_all yes/no defaults no. Grid: columns/rows, zigzag yes/no, x_speed/y_speed. Speeds 0.008..0.4 rev/s.
 Target: material Graphene/hBN/MoSe2/MoS2/WSe2/WS2, kind gate/thin/monolayer/few-layer/bilayer,
 objective integer magnification or auto. Alternatively detector current or photos, no target fields."""
 

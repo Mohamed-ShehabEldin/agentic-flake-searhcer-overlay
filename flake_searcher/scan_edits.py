@@ -5,9 +5,9 @@ from .agent import SCAN_FIELDS
 from .lab_guide import KINDS, MATERIALS
 from .scan_memory import NUMBERS
 
-SMART = {"boundary", "empty_frames", "x_limit", "y_limit", "enhanced"}
-GRID = {"rows", "columns", "x_speed", "y_speed", "zigzag"}
-ATTR = {"x_steps": "dx", "y_steps": "dy", "columns": "nx", "rows": "ny",
+SMART = {"boundary", "empty_frames", "x_limit", "y_limit", "framing", "overlap"}
+GRID = {"save_all", "rows", "columns", "x_speed", "y_speed", "zigzag"}
+ATTR = {"x_steps": "pitch_x", "y_steps": "pitch_y", "columns": "nx", "rows": "ny",
         "x_speed": "sx", "y_speed": "sy", "empty_frames": "gap"}
 
 
@@ -19,10 +19,10 @@ def settings(plan):
                 ("starter" if plan.material or plan.kind or plan.objective else "current"),
                 x_steps=plan.dx, y_steps=plan.dy, x_direction=-1 if plan.step_x < 0 else 1,
                 y_direction=-1 if plan.step_y < 0 else 1,
-                zigzag=plan.zigzag, enhanced=plan.enhanced,
+                zigzag=plan.zigzag, save_all=plan.smart or plan.save_all or plan.photos_only or plan.trial_only,
                 first_axis="vertical" if plan.vertical else "horizontal")
     if plan.mode == "base":
-        data.update(speed=plan.sx, boundary=plan.boundary, empty_frames=plan.gap,
+        data.update(speed=plan.sx, framing=plan.framing, overlap=plan.overlap, boundary=plan.boundary, empty_frames=plan.gap,
                     x_limit=plan.x_limit, y_limit=plan.y_limit)
     if not plan.smart:
         data.update(columns=plan.nx, rows=plan.ny)
@@ -33,8 +33,8 @@ def settings(plan):
 
 def validate_plan(plan):
     plan.validate()
-    if plan.enhanced and (plan.mode != "base" or (plan.dx if plan.vertical else plan.dy) < 2):
-        raise ValueError("Following tilt needs smart scan and at least two steps between passes.")
+    if not 5 <= plan.overlap <= 50:
+        raise ValueError("Choose 5–50% overlap.")
     if not (1 <= plan.gap <= 5 and plan.boundary in ("base", "edge")
             and 1 <= plan.x_limit <= 20000 and 1 <= plan.y_limit <= 20000):
         raise ValueError("Use 1–5 empty frames and travel limits of 1–20000 steps.")
@@ -42,7 +42,7 @@ def validate_plan(plan):
         if plan.sx != plan.sy or not plan.zigzag:
             raise ValueError("Smart scan uses zigzag rows and one speed for both axes.")
         if (plan.dx > plan.x_limit or plan.dy > plan.y_limit
-                or (plan.x_limit//plan.dx+1)*(plan.y_limit//plan.dy+1) > 10000):
+                or not plan.framing and (plan.x_limit//plan.dx+1)*(plan.y_limit//plan.dy+1) > 10000):
             raise ValueError("Check pitch and travel limits. Smart scan allows up to 10,000 fields.")
     if plan.trial_only and max(plan.nx, plan.ny) > 2:
         raise ValueError("A trial is at most two fields per axis. Review the full plan to enlarge it.")
@@ -63,9 +63,9 @@ def revise(plan, edits):
         if mode not in ("smart", "grid") or (grid and mode != "grid") or (smart and mode != "smart"):
             raise ValueError("Choose either smart boundaries or fixed grid settings.")
         if mode == "smart":
-            changes.update(mode="base", sy=plan.sx, zigzag=True)
+            changes.update(mode="base", sx=min(plan.sx, plan.sy), sy=min(plan.sx, plan.sy), zigzag=True)
         else:
-            changes.update(mode="grid", enhanced=False)
+            changes.update(plan.grid_defaults(), mode="grid")
         if ("mode" in fields or mode != settings(plan)["mode"]
                 or fields.keys() & {"columns", "rows"}):
             changes["trial_only"] = False
@@ -89,19 +89,20 @@ def revise(plan, edits):
             continue
         if name in ("material", "kind", "objective"):
             changes["photos_only"] = False
-        if name in ("material", "kind", "boundary", "zigzag", "enhanced"):
+        if name in ("material", "kind", "boundary", "zigzag", "framing", "save_all"):
             allowed = {"kind": KINDS.values(), "material": MATERIALS.values(),
-                       "enhanced": ("yes", "no"), "zigzag": ("yes", "no"), "boundary": ("base", "edge")}[name]
+                       "framing": ("yes", "no"), "save_all": ("yes", "no"), "zigzag": ("yes", "no"), "boundary": ("base", "edge")}[name]
             if value not in allowed:
                 raise ValueError("Please clarify the " + name + ".")
             if name == "material" and value != plan.material and plan.material and "kind" not in fields:
                 changes["kind"] = ""
-            changes[name] = value == "yes" if name in ("zigzag", "enhanced") else value
+            changes[name] = value == "yes" if name in ("zigzag", "framing", "save_all") else value
         elif name == "objective":
             if value != "auto" and not re.fullmatch(r"[1-9][0-9]{0,2}", value):
                 raise ValueError("Give an objective like 5x or 100x.")
             changes[name] = 0 if value == "auto" else int(value)
         elif name.endswith("speed"):
+            changes["initial_rates"] = None
             if not re.fullmatch(r"0?\.[0-9]{1,3}", value):
                 raise ValueError("Use a speed from 0.008 to 0.4 rev/s with up to three decimals.")
             if name == "speed":
@@ -135,7 +136,14 @@ def local_edit(plan, message):
         speed = re.fullmatch(r"(?:speed (?:to |at )?)?(0?\.\d+) *(?:rev/s|rps)?", part)
         steps = re.fullmatch(r"(\d+) (?:motor )?steps?", part)
         orientation = re.fullmatch(r"(?:(?:go|start|scan|run) )?(horizontal|vertical)(?:ly)?(?: first)?", part)
-        if orientation:
+        overlap = re.fullmatch(r"(?:overlap (?:to )?)?(\d{1,2})%(?: overlap)?", part)
+        if overlap:
+            commands.extend((("overlap", overlap[1]), ("framing", "yes")))
+        elif part in ("smart framing", "smart framing on", "smart framing off", "fixed steps", "fixed framing"):
+            commands.append(("framing", "yes" if part in ("smart framing", "smart framing on") else "no"))
+        elif part in ("save all frames", "save flagged frames", "save hits only"):
+            commands.append(("save_all", "yes" if part == "save all frames" else "no"))
+        elif orientation:
             commands.append(("first_axis", orientation[1]))
         elif axis or trailing:
             if axis:
@@ -153,9 +161,9 @@ def local_edit(plan, message):
             commands.append(("speed", speed[1]))
         elif steps:
             commands.extend((("x_steps", steps[1]), ("y_steps", steps[1])))
-        elif part in ("edge", "chip edge", "turn at the edge", "turn at chip edge"):
+        elif part in ("edge", "1 chip", "single chip", "chip edge", "turn at the edge", "turn at chip edge"):
             commands.append(("boundary", "edge"))
-        elif part in ("full frame", "full base frame", "full non-chip frame"):
+        elif part in ("multiple chips", "multi-chip", "full frame", "full base frame", "full non-chip frame"):
             commands.append(("boundary", "base"))
         elif part in ("half speed", "half the speed", "halve the speed", "twice as slow", "slower", "faster"):
             factor = .5 if "half" in part or "halve" in part or "twice" in part else (.8 if part == "slower" else 1.2)
@@ -164,6 +172,9 @@ def local_edit(plan, message):
             else:
                 commands.extend((k, str(round(v*factor, 3))) for k, v in (("x_speed", plan.sx), ("y_speed", plan.sy)))
         elif part in ("more overlap", "less overlap"):
+            if plan.smart and plan.framing:
+                commands.append(("overlap", str(plan.overlap + (5 if part == "more overlap" else -5))))
+                continue
             factor = .8 if part == "more overlap" else 1.2
             commands.extend((k, str(max(1, round(v*factor)))) for k, v in (("x_steps", plan.dx), ("y_steps", plan.dy)))
         elif part in ("smart", "smart scan", "smart zigzag", "regular", "regular scan", "fixed grid"):

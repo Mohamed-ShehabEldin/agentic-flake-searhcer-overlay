@@ -35,7 +35,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(guide.respond("few-layer graphene 5x", {}).action, "colour")
         self.assertEqual(guide.respond("graphene gate 5x", {}).action, "gr-good_for_gate-5x")
         self.assertEqual(guide.respond("don't move right", {}).action, "none")
-        self.assertEqual(guide.respond("move the motor a little bit up", {}).action, "up")
+        self.assertEqual(guide.respond("move the motor a little bit up", {}).action, "none")
         for key in STARTERS:
             self.assertTrue(starter_path(key).exists())
 
@@ -151,7 +151,7 @@ class AgentTests(unittest.TestCase):
         device = self.stage()
         p = self.panel
         self.send("Check axes")
-        self.assertEqual([(m.amount, m.speed) for m in p.axes.moves], [(1000, .1), (1000, .1)])
+        self.assertEqual([(m.amount, m.speed) for m in p.axes.moves], [(1000, .4), (1000, .4)])
         self.assertIn("+X by 1000 steps", p.apply.text())
         self.send("Compare views")
         self.assertTrue(all(m.compare and m.amount == 1000 for m in p.axes.moves))
@@ -272,12 +272,14 @@ class AgentTests(unittest.TestCase):
             self.send("right")
             self.panel.accept()
             self.wait_for(lambda: not self.window.manual_tab.has_active_motion())
-        self.assertEqual(self.scan.mc().get_x(), 10)
+        self.wait_for(lambda: not self.panel.travel.active)
+        self.assertEqual(self.scan.mc().get_x(), 1000)
         self.assertIn("acknowledged", self.panel.log.toPlainText())
 
     def test_followups_and_position_memory(self):
         from flake_searcher.travel_controls import PlanDialog
         self.stage()
+        self.window.manual_tab.y_angle_bx.setValue(10)
         def approve(dialog):
             dialog.approval.setChecked(True)
             dialog.distance.setValue(20)

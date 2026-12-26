@@ -21,7 +21,7 @@ A connected model may phrase or interpret them differently.
   posts the marked microscope image and region count in chat. Click the
   picture to enlarge it. “Does it have any flakes?” uses that last check.
 - “Move and check.” Answer “right”, for example. Review the proposed
-  distance, direction and clearance. The Offline guide proposes 10 steps.
+  distance, direction and clearance. The Offline guide uses Stage settings for a plain direction.
   A connected model can propose a different signed distance and speed.
   A flake check must be explicit. After the controller
   acknowledges the move the app waits half a second, then checks the new view.
@@ -134,7 +134,7 @@ already in progress may finish after Stop.
    Fresh direction checks use each **Stage** distance, initially 1,000 steps.
    Set a smaller value for limited travel. **Stage settings** reads both values
    again when editing a proposal. The supervised
-   limit is 1,000 steps and 0.1 rev/s. A limit cannot establish safe clearance.
+   limit per jog is 1,000 steps and 0.4 rev/s. A limit cannot establish safe clearance.
    **Compare views** estimates a local image shift with no flake detector.
    A motion acknowledgement records controller steps. Verify the physical
    result yourself. Approve +X first. Watch where new material
@@ -162,8 +162,11 @@ already in progress may finish after Stop.
    an edge question, **“right”** proposes a small jog. Open the preview, click bare substrate and check
    that green covers the chip. Verify the signed motor limits and
    approve. Agent seeks the top or bottom first, then the side, reading
-   a new frame before each 5-step move. Limits are 100 steps per axis
-   and 60 seconds. Loss of chip, ambiguous edges, identical successive
+   a fresh frame after each increment. Check the Stage step sizes (up to
+   1,000) and adjust each travel limit (initially 10,000 steps).
+   A search starts with each Stage speed. It allows at most 200 increments per motor and
+   a 180-second deadline. The camera must show movement in the expected
+   direction. Loss of chip, ambiguous edges, identical successive
    frames or changed capture area can stop the search. Start closer
    if a limit is reached. Check the returned image in chat. This finds
    a view containing the requested edges. It cannot pinpoint a coordinate.
@@ -179,26 +182,16 @@ already in progress may finish after Stop.
    start and check the corner again before the full scan.
 
 Mapping applies to Agent directional jogs, edge and corner searches, fixed grids,
-trials and smart plans. Manual Stage, custom paths and the standalone Scan
-tab keep their original motor coordinates. Use the
-Agent plan when scanning with a swapped or reversed motor pair.
+trials and smart plans. Manual Stage, custom paths and Regular scans launched
+from Scan use raw motor coordinates. Smart scans use the current confirmed
+mapping and corner when available. Review the signed motor limits.
 
-### Enhanced smart scan
+### Smart Framing
 
-After finding a corner say **“Enhanced smart scan”** or enable the
-experimental checkbox in **Review travel and saving**. It starts off.
-Use it only with a clear, slightly tilted edge. During the first pass
-the app measures the top or bottom border for horizontal scans, or the
-left or right border for vertical scans. It can nudge the next field
-by one step across the pass. Later passes reuse these offsets.
-The correction is limited to half the pitch between passes or five steps,
-whichever is smaller. Review the extra clearance behind the starting edge.
-The forward travel limit still applies.
-
-Enhanced mode skips detector inference on fields classified as base
-(less than 2% chip). It still visits and saves them. Colour changes or
-irregular edges can hide material. Use ordinary smart scan to check
-uncertain results. There is no automatic jump across unobserved gaps.
+[Smart scan](SMART_SCAN.md) checks the camera during travel. It groups
+increments into fields by measured motion. Select Expert to change the
+15% overlap target. Clear Smart Framing to use fixed steps per field.
+Boundary checks and travel limits still apply.
 
 ## Try four fields first
 
@@ -209,7 +202,7 @@ uncertain results. There is no automatic jump across unobserved gaps.
    Check the actual objective yourself. Say “100x” to change the suggestion.
    If a detector is missing, choose a trusted file or train one.
 2. Check the plan in chat. Smart zigzag starts at the current position
-   with X +10 and Y −10 steps at 0.1 rev/s. Say “15 steps” or “slower”,
+   with the Stage increments (up to 1,000 steps) and the slower of the two Stage speeds (up to 0.4 rev/s). Say “15 steps” or “slower”,
    or use **Edit** for different X and Y spacing or a different folder.
    **Connect stage** appears if needed. Check axis directions and clearance.
 3. **Try 2 × 2** previews four fixed fields using the proposed pitch and

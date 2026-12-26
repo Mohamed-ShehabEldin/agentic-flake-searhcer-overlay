@@ -11,6 +11,12 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+**v0.5.17 preview** · Find an edge or corner with adjustable increments and
+independent travel limits. Check the signed limits carefully before starting.
+Smart Framing targets 15% overlap using measured image shifts.
+[Compare Smart and Regular scans](docs/SMART_SCAN.md). The instructions
+below for installing v0.5.16 refer to the published release.
+
 **New in v0.5.16** · After a scan, ask “Smart Go to flake 3” to compare
 the returned view with the original photo locally. An optional fine adjustment
 requires checked axes, reliable overlap and separate approval. Physical correction
@@ -22,10 +28,10 @@ The app leaves the direction unverified without repeating the move.
 Expired connection reviews explain how to request a fresh one.
 
 Use one [in-app conversation](docs/IN_APP_AGENT.md)
-to inspect the view, find an edge, draft a smart scan, follow tilt on request
+to inspect the view, find an edge, draft a smart scan, adjust overlap
 and ask questions during a run. Shortcuts and Expert keep the conversation.
-Fresh direction checks use the X and Y step counts
-in **Stage**, initially 1,000 each. Choose smaller distances when needed.
+Fresh jogs, direction checks and corner searches use the X and Y settings
+in **Stage**, initially 1,000 steps at 0.4 rev/s. Choose smaller distances when needed.
 Check clearance before approving each axis. This does not change scan pitch
 or boundary travel limits. In v0.5.14 use **Stage settings** on the preview
 to request the current values.
@@ -153,7 +159,8 @@ it now?” for the lab computer’s clock.
 
 The app opens on **Agent** with Expert off. Choose **List models**, **Check
 view** or **Start scan**. **Check view** always uses the local detector.
-The standalone Scan tab uses raw motor axes. Use Agent for calibrated directions.
+Smart scans use the current confirmed direction mapping when available.
+Regular scans from Scan use raw motor axes.
 
 In **Agent**, say **“Check motor directions”**. Review the step count, speed and clearance for each motor separately. Report which side shows **new material**, then say “save directions”.
 After changing hardware, say **“Retest motors”**. The previous profile stays
@@ -163,7 +170,7 @@ Ask **“Find a corner”** or **“Find an edge”** and choose a side. Review 
 chip preview. Try **“Start a vertical scan from there”** and **“Which way
 will the zigzag start?”** For example, from bottom right the stage goes
 up, steps left, then comes down. Say **“Horizontal first”** to switch.
-[See boundary setup and experimental tilt correction](docs/AGENT_GUIDE.md#find-a-chip-corner).
+[See boundary setup and Smart Framing](docs/AGENT_GUIDE.md#find-a-chip-corner).
 
 ## Try Agent
 
@@ -233,7 +240,7 @@ interruptions. Background speech can be transcribed.
 
 | Try saying | What happens |
 | --- | --- |
-| “Connect”, “move a little right” | Refresh ports and select one to check the firmware greeting, or review a 10-step jog. |
+| “Connect”, “move right” | Refresh ports and select one to check the firmware greeting, or review a jog using the Stage distance and speed. |
 | “More”, “again”, “go back” | Review another movement or retrace the last acknowledged X/Y steps in reverse order. “More” after a scan slowdown proposes another reduction. |
 | “Keep moving” | Continue the last single direction for up to 5 seconds or the selected step count, whichever comes first. |
 | “Draw an N”, “trace a circle” | Preview the actual X/Y steps, even if disconnected. Change size and speed before approval. |

@@ -21,8 +21,8 @@ The **Offline guide** remains available without an account.
 Ask for a specific side or corner to preview navigation. For one pass, specify
 whether to stop at the first chip edge or continue to a whole off-chip field.
 A smart zigzag normally turns after one whole off-chip field. Increase the
-count to bridge a short gap. Ask for **Enhanced smart scan** to follow tilt
-from a verified corner, with at least two steps between passes. Check the
+count to bridge a short gap. Smart Framing targets 15% overlap.
+Use Expert to change the target or turn framing off for fixed spacing. Check the
 first direction, turn rule, limits and detector in the preview. You can undo
 and redo plan edits. This cannot reverse physical travel.
 

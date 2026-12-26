@@ -76,10 +76,10 @@ class NativeTools(InstrumentTools):
                 item["description"] = (
                     "Preview two positive motor tests. Fresh tests use each axis’s current Stage step count. "
                     "Use steps for both OR x_steps and/or y_steps only at the operator's request. "
-                    "If asked to use Stage distances, read and pass them explicitly."
+                    "Never invent numbers. Omit overrides unless the operator asked for them."
                     if item["name"] == "calibrate_axes" else
                     "Preview a single jog. Use signed motor or a verified view direction. Detection is optional."
-                ) + " Revises a matching draft. Opens port chooser if offline. Preserves speeds. No execution."
+                ) + " Fresh proposals inherit Stage distance and speed. Only override on request. Revises a matching draft. Opens port chooser if offline. Preserves speeds. No execution."
         if not self.runtime.vision:
             items = [item for item in items if item["name"] != "view"]
         if self.runtime.vision:
@@ -106,7 +106,7 @@ class NativeTools(InstrumentTools):
             spec("motion_rate", "Only for explicit speed changes. Revise one motor's speed in an existing "
                  "jog or calibration preview. Preserves distances. No execution.",
                  axis=dict(type="string", enum=["X", "Y"]),
-                 rev_per_second=dict(type="number", minimum=.008, maximum=.1)),
+                 rev_per_second=dict(type="number", minimum=.008, maximum=.4)),
             spec("preview_boundary", "Prepare local camera-guided navigation to a specified chip edge or corner. "
                  "Offers connection and axis checks if needed, then a chip preview with signed "
                  "limits. Operator reviews each step locally. No motion from this call. Ask which target if unclear.",
@@ -413,8 +413,8 @@ class NativeTools(InstrumentTools):
         if name == "motion_rate":
             axis, rate = args["axis"], args["rev_per_second"]
             if (not before or axis not in [m["motor"] for m in before["moves"]]
-                    or type(rate) not in (int, float) or not .008 <= rate <= .1):
-                return text("Provide a motor in the current preview and 0.008 to 0.1 rev/s.", True)
+                    or type(rate) not in (int, float) or not .008 <= rate <= .4):
+                return text("Provide a motor in the current preview and 0.008 to 0.4 rev/s.", True)
             if len(before["moves"]) == 1:
                 m = before["moves"][0]
                 name = "move_stage"

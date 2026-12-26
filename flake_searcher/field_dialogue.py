@@ -51,7 +51,7 @@ def field_request(message, awaiting_direction=False):
         if move:
             if not move[1]:
                 return Reply("Which direction should I move before checking? Left, right, up or down?", "ask_direction")
-            return Reply(f"Move {move[1]} by 10 steps, then check the settled view locally?", "check_" + move[1])
+            return Reply(f"Move {move[1]} using Stage settings, then check the settled view locally?", "check_" + move[1])
     return None
 
 

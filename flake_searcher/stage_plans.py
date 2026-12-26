@@ -141,12 +141,12 @@ class Travel(QThread):
             if (not self.moves or sum(abs(n) for _, n in self.moves) > (20000 if self.returning else MAX_TRAVEL)
                     or any(not self.mc.supports_axis(axis) for axis, _ in self.moves)):
                 return False
-        if not 0 < self.speed <= .1:
+        if not 0 < self.speed <= (.1 if self.sweep or any(a == "Z" for a, _ in self.moves) else .4):
             return False
         if not self.mc.acquire_exclusive(self):
             return False
         self.revision = self.mc.revision
-        self.deadline = monotonic() + (5 if self.continuous else 60)
+        self.deadline = monotonic() + (5 if self.continuous else 180 if self.search else 60)
         self.heartbeat = monotonic() + 1.5
         return True
 
@@ -182,10 +182,11 @@ class Travel(QThread):
 
     def move(self, axis, delta):
         self.guard()
-        if not self.mc.supports_axis(axis) or not 1 <= abs(delta) <= CHUNK:
+        if not self.mc.supports_axis(axis) or not 1 <= abs(delta) <= (50 if self.search else CHUNK):
             raise MotionError("Invalid step")
         command = {"X": self.mc.move_x, "Y": self.mc.move_y, "Z": self.mc.move_z}[axis]
-        command(delta, speed=self.speed, owner=self)
+        speed = min(self.speed, self.search.speeds[axis]) if self.search else self.speed
+        command(delta, speed=speed, owner=self)
         self.revision += 1
         self.executed.append((axis, delta))
 
