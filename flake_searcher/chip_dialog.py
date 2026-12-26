@@ -42,6 +42,7 @@ class ChipDialog(QDialog):
         self.corner, self.axes, self.start_corner = corner, axes, start_corner
         self.setWindowTitle(f"Find {corner}" if corner else ("Find boundary" if single else "Smart scan"))
         self.setObjectName("chipPreview")
+        self.setProperty("boundary", bool(corner))
         self.setMinimumWidth(500)
         self.connected = connected and not example
         self.frame = frame

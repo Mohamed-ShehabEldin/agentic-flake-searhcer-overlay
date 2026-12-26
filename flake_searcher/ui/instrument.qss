@@ -209,6 +209,10 @@ QFrame#control_panel QLabel[heading="true"], QLabel#method_label {
     font-size: 15px;
     font-weight: 600;
 }
+/* Native Windows font metrics can otherwise clip an entire motor label. */
+QDialog#chipPreview[boundary="true"] QWidget {
+    font-size: 14px;
+}
 QDialog#chipPreview QLabel[heading="true"], QDialog#offlineModels QLabel[heading="true"] {
     font-weight: 600;
     font-size: 20px;
