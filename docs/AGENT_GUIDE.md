@@ -170,16 +170,16 @@ stage disconnected until you know how to stop the equipment safely.
    that green covers the chip. Verify the signed motor limits and
    approve. Agent seeks the top or bottom first, then the side, reading
    a fresh frame after each increment. Edge and corner previews default to
-   3,000 steps per camera check. Editing an axis step size in Stage overrides
+   a maximum of 6,000 steps per camera check. Editing an axis step size in Stage overrides
    that default for the axis. Manual jog and direction probe defaults stay at
    1,000. The first measurement uses up to 1,000 steps on each axis. Further
    increments adapt to keep overlapping texture visible and shorten near an edge.
    If the first image looks stationary or lacks landmarks, the stage pauses
    while two fresh views are checked against the original field. Unclear or
    inconsistent results end the search. Reversed motion stops it immediately.
-   Each motor's Limit box starts at its maximum of 1,000,000 steps. That
-   number is a software ceiling. It says nothing about remaining physical
-   travel. Reduce it to the distance checked clear from the current position.
+   Each motor's Limit box starts at 1,000,000 steps. Enter any whole
+   number from 1 to 2,147,483,647 for the distance checked clear from here.
+   The limit is a ceiling. It does not measure remaining physical travel.
    The time and camera-check limits still stop the search earlier. Check the signed totals and tick
    the clearance box to enable **Find**. Editing a value clears the box.
    The supplied XY stage checks the speed at the start of each increment
@@ -192,6 +192,15 @@ stage disconnected until you know how to stop the equipment safely.
    frames or changed capture area can stop the search. Start closer
    if a limit is reached. Check the returned image in chat. This finds
    a view containing the requested edges. It cannot pinpoint a coordinate.
+
+   For a left or right edge, the app measures where chip material starts
+   on each usable row. If the middle half of these positions spans more
+   than 20% of the image width, the side is unclear. For top and bottom
+   the same rule uses columns and image height. During a corner search,
+   a tilted top or bottom can interfere with the side check. In that
+   case the app checks a strip away from the slope. Only continuous
+   chip contact at the requested side can support another increment.
+   This check alone cannot mark the corner found.
 4. Ask **“Which way will the zigzag start?”** and **“Start a scan from
    there.”** Horizontal first is the default. Say **“Vertical first”**
    to scan columns. At the top right, horizontal starts left and steps

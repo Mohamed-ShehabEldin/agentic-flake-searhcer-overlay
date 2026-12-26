@@ -122,9 +122,31 @@ def edge_distance(mask, side):
     return float(np.median(depths))
 
 
-MAX_SEARCH_INCREMENT = 3_000
-MAX_SEARCH_STEPS = 1_000_000
-DEFAULT_SEARCH_STEPS = MAX_SEARCH_STEPS
+def _continues_past_side(surface, vertical_sign, horizontal_sign):
+    """Only resolve an ambiguous side as still on chip, never as a corner."""
+    # Reflect to a top-left search. A sloping top can cut through many of
+    # the same rows used to look for the left boundary.
+    chip = surface[::vertical_sign, ::-horizontal_sign]
+    if np.any(chip.mean(axis=0) < .22):
+        return False
+    depth = chip.argmax(axis=0)
+    height = len(chip)
+    x = np.linspace(0., 1., len(depth))
+    slope, intercept = np.polyfit(x, depth, 1)
+    # Require a tilt towards this side spanning at least 10% of the height.
+    # Allow local roughness, but stop on a large notch or a second boundary.
+    residual = np.abs(depth - (slope * x + intercept))
+    if slope > -.10 * height or np.percentile(residual, 95) > .05 * height:
+        return False
+    cut = int(np.ceil(np.percentile(depth, 95) + .04 * height))
+    strip = chip[cut:]
+    return (len(strip) >= .25 * height and strip[:, 0].all()
+            and edge_distance(strip, "left") == 0.0)
+
+
+MAX_SEARCH_INCREMENT = 6_000
+MAX_SEARCH_STEPS = 2**31 - 1  # QSpinBox accepts signed integers.
+DEFAULT_SEARCH_STEPS = 1_000_000
 
 
 class CornerSearch:
@@ -216,6 +238,9 @@ class CornerSearch:
         for axis, sign in self.targets:
             side = (("left", "right") if axis == "X" else ("down", "up"))[sign > 0]
             depth = edge_distance(surface, side)
+            if (depth is None and axis == "X" and len(self.targets) == 2
+                    and _continues_past_side(surface, self.targets[0][1], sign)):
+                depth = 0.0
             if depth is None or depth > .65:
                 raise ValueError("Unclear chip outline. Review the current view.")
             if depth >= .08:
@@ -227,7 +252,7 @@ class CornerSearch:
                                  f"after {self.used[motor]} {motor} steps. Review clearance and limits.")
             count = min(remaining, self.increments[motor])
             if axis not in self.rate:
-                # Until scale is known, a full 3000 can move over half a field.
+                # Measure image scale before using a larger increment.
                 count = min(count, 1000)
             else:
                 # Keep enough of the field for registration. Slow near an edge.

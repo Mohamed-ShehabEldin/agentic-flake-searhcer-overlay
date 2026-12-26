@@ -387,7 +387,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.mc.ser.writes, ["S 195", "Y 50"])
         self.assertFalse(self.p.axes.corner())
 
-    def test_fresh_boundary_review_uses_3000_without_enlarging_manual_moves(self):
+    def test_fresh_boundary_review_uses_6000_without_enlarging_manual_moves(self):
         from flake_searcher.main_window import MainWindow
         fresh = MainWindow()
         self.addCleanup(fresh.deleteLater)
@@ -397,13 +397,13 @@ class SetupTests(unittest.TestCase):
         seen = []
         def cancel(d):
             seen.append([d.pitch[a].value() for a in "XY"])
-            self.assertEqual(d.caps["X"].maximum(), 1000000)
+            self.assertEqual(d.caps["X"].maximum(), 2**31 - 1)
             return 0
         with patch.object(ChipDialog, "exec_", new=cancel), patch.object(
                 fresh.image_frame_manager, "get_screenshot", return_value=field()):
             panel.axes.begin("top left")
             panel.apply.click()
-        self.assertEqual(seen, [[3000, 3000]])
+        self.assertEqual(seen, [[6000, 6000]])
         self.assertEqual(fresh.manual_tab.y_angle_bx.value(), 1000)
         self.assertEqual(self.mc.ser.writes, [])
 
@@ -429,6 +429,24 @@ class SetupTests(unittest.TestCase):
                 self.assertLess(d.start.geometry().bottom(), d.height())
                 self.assertFalse(d.start.isEnabled())
             d.reject()
+        self.assertEqual(self.mc.ser.writes, [])
+
+    def test_corner_limit_typed_values_preserve_signs_and_invalidate_review(self):
+        d = ChipDialog(self.p, field(), corner="top left", axes=Axes("right", "up"))
+        d.reference = CHIP
+        d.refresh()
+        d.show()
+        self.app.processEvents()
+        for motor, value in (("Y", 1), ("X", 10_000_000), ("X", 2**31 - 1)):
+            d.confirm.setChecked(True)
+            self.assertTrue(d.start.isEnabled())
+            box = d.caps[motor]
+            box.selectAll()
+            QTest.keyClicks(box, str(value))
+            self.assertEqual(box.value(), value)
+            self.assertFalse(d.start.isEnabled())
+        self.assertIn("Y +1, X -2147483647", d.note.text())
+        d.reject()
         self.assertEqual(self.mc.ser.writes, [])
 
     def test_corner_review_uses_live_stage_speed_and_distance(self):

@@ -38,7 +38,7 @@ class Navigation(unittest.TestCase):
             if not move:
                 break
             axis, n = move
-            self.assertLessEqual(abs(n), 3000)
+            self.assertLessEqual(abs(n), 6000)
             if axis == "Y":
                 self.assertGreater(n, 0)
                 y -= round(n * (.035 if i == 0 else .055))
@@ -79,7 +79,7 @@ class Navigation(unittest.TestCase):
     def test_long_search_still_checks_each_increment_and_stops_at_signed_limit(self):
         axes = Axes("up", "left")
         with self.assertRaises(ValueError):
-            CornerSearch(ChipPlan(CHIP), axes, "top left", limits=(1000001, 100))
+            CornerSearch(ChipPlan(CHIP), axes, "top left", limits=(2**31, 100))
         search = CornerSearch(ChipPlan(CHIP), axes, "top left", increments=(1000, 1000), limits=(99987, 100000))
         view = np.full((120, 160, 3), CHIP, np.uint8)
         with patch.object(framing, "progress", return_value=.11) as measured:
@@ -103,19 +103,59 @@ class Navigation(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "reversed|landmarks|No clear image motion"):
                 search.observe(after)
 
+    def test_sloping_top_does_not_masquerade_as_a_side(self):
+        y, x = np.mgrid[:100, :160]
+        for drop, ripple in ((26, 0), (36, 2)):
+            top = 48 + drop*(.5-x/159) + ripple*np.sin(x/8)
+            frame = np.where((y >= top)[:, :, None], CHIP, 12).astype(np.uint8)
+            plan = ChipPlan(CHIP)
+            self.assertIsNone(edge_distance(plan.mask(frame), "left"))
+            for vertical in ("top", "bottom"):
+                for side in ("left", "right"):
+                    with self.subTest(drop=drop, vertical=vertical, side=side):
+                        view = frame if vertical == "top" else frame[::-1]
+                        if side == "right":
+                            view = view[:, ::-1]
+                        # Rotated motor mapping, with only one step of clearance.
+                        axes = Axes("down", "left")
+                        search = CornerSearch(plan, axes, vertical+" "+side, limits=(9000, 1))
+                        self.assertEqual(search.observe(view), ("Y", 1 if side == "left" else -1))
+                        self.assertEqual(search.used, {"X": 0, "Y": 1})
+            # A single-edge request has no confirmed top to exclude.
+            with self.assertRaisesRegex(ValueError, "Unclear"):
+                CornerSearch(plan, Axes("right", "up"), "left").observe(frame)
+            # A visible second edge still completes the search immediately.
+            frame[:, :32] = 12
+            search = CornerSearch(plan, Axes("right", "up"), "top left")
+            self.assertIsNone(search.observe(frame))
+            self.assertEqual(search.used, {"X": 0, "Y": 0})
+
+    def test_uncertain_strip_and_irregular_outline_still_stop(self):
+        y, x = np.mgrid[:100, :160]
+        tilted = y >= 48 + 36*(.5-x/159)
+        for mask in (tilted & ~((x < 9) & (y > 83)),  # broken contact
+                     y >= 61 + 36*(.5-x/159),        # insufficient clear strip
+                     y >= np.where(x < 65, 64, 35),  # abrupt notch
+                     y >= 48 + 52*(.5-x/159)):       # first edge ambiguous
+            view = np.where(mask[:, :, None], CHIP, 12).astype(np.uint8)
+            search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left")
+            with self.assertRaisesRegex(ValueError, "Unclear"):
+                search.observe(view)
+            self.assertEqual(search.used, {"X": 0, "Y": 0})
+
     def test_boundary_default_and_operator_limits(self):
         search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left",
-                              limits=(1000000, 4475))
-        self.assertEqual(search.increments, {"X": 3000, "Y": 3000})
+                              limits=(2**31 - 1, 7475))
+        self.assertEqual(search.increments, {"X": 6000, "Y": 6000})
         view = np.full((120, 160, 3), CHIP, np.uint8)
-        with patch.object(framing, "progress", return_value=.05):
-            for i, amount in enumerate((1000, 3000, 475)):
+        with patch.object(framing, "progress", side_effect=(.03, .18, .01425)):
+            for i, amount in enumerate((1000, 6000, 475)):
                 view[0, 0] = i
                 self.assertEqual(search.observe(view), ("Y", amount))
             view[0, 0] = 4
             with self.assertRaisesRegex(ValueError, "limit reached"):
                 search.observe(view)
-        self.assertEqual(search.used, {"X": 0, "Y": 4475})
+        self.assertEqual(search.used, {"X": 0, "Y": 7475})
 
     def test_search_delayed_frame_requires_two_fresh_confirmations(self):
         from unittest.mock import Mock

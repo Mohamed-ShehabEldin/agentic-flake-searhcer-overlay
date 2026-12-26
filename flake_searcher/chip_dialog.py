@@ -162,7 +162,7 @@ class ChipDialog(QDialog):
             self.setMinimumWidth(620)
             self.mode.hide()
             self.pitch, self.caps, self.rates = {}, {}, {}
-            # Shared column headings leave room for seven digits and the
+            # Shared column headings leave room for ten digits and the
             # speed suffix even with large, fixed-pitch Qt fallback fonts.
             bounds = QGridLayout()
             bounds.setSpacing(6)

@@ -157,7 +157,7 @@ exceptions. Keep the original tabs useful for manual work.
   Keep generated test conversations and account artifacts out of Git.
   Keep personal stop registration and dispatch local. A fresh direction check
   without explicit edits uses Stage steps and speeds (1,000 at 0.4 rev/s initially).
-  Boundary previews default to a 3,000-step ceiling per axis, overridden by
+  Boundary previews default to a 6,000-step ceiling per axis, overridden by
   explicit Stage edits. Start with up to 1,000 steps and adapt to measured
   shift. No movement during the two-frame settling recheck. Preserve the
   finite reviewed bounds, 200-check cap per axis and 180-second deadline.
@@ -235,10 +235,13 @@ exceptions. Keep the original tabs useful for manual work.
   Smart from Scan uses a current confirmed mapping when available. A found
   corner determines inward signs. Vertical-first exchanges pass order,
   never X/Y meaning. Review corner increments and limits per raw motor.
-  Edge and corner reviews propose up to 1,000,000 steps per axis. Never
-  infer clearance from that value. Require a review from the current position.
-  Use up to 1,000 steps on the first check per axis and adapt up to the
-  reviewed increment (at most 3,000). Preserve the independent limits of
+  Edge and corner reviews default to 1,000,000 steps per axis. Accept 1 to
+  2,147,483,647 whole steps. Never infer clearance from that value. Require a
+  review from the current position. Use up to 1,000 steps on the first check
+  per axis and adapt up to the reviewed increment (at most 6,000).
+  For ambiguous side measurements only, a confirmed tilted top or bottom
+  may be excluded to test continuous substrate at the side of the image.
+  This fallback cannot confirm a corner. Preserve the independent limits of
   200 increments per motor and 180 s, and separate scan/return limits.
   Stop on unreliable motion or loss of a single connected surface.
   Smart Framing uses framing.py for measured overlap. Keep intermediate
