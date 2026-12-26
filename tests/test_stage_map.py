@@ -407,6 +407,27 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(fresh.manual_tab.y_angle_bx.value(), 1000)
         self.assertEqual(self.mc.ser.writes, [])
 
+    def test_corner_review_keeps_guide_image_and_limits_separate(self):
+        for w, h in ((320, 200), (1345, 884)):
+            d = ChipDialog(self.p, np.full((h, w, 3), CHIP, np.uint8),
+                           corner="top left", axes=Axes("right", "up"))
+            d.show()
+            self.app.processEvents()
+            for selected in (False, True):
+                if selected:
+                    d.reference = CHIP
+                    d.adjust.setChecked(True)
+                    d.refresh()
+                    self.app.processEvents()
+                for label in (d.guide, d.note):
+                    self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+                self.assertLess(d.image.geometry().bottom(), d.adjust.y())
+                self.assertGreaterEqual(d.confirm.width(), d.confirm.sizeHint().width())
+                self.assertLess(d.start.geometry().bottom(), d.height())
+                self.assertFalse(d.start.isEnabled())
+            d.reject()
+        self.assertEqual(self.mc.ser.writes, [])
+
     def test_corner_review_uses_live_stage_speed_and_distance(self):
         self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
         for a in "xy":
@@ -419,10 +440,10 @@ class SetupTests(unittest.TestCase):
             self.assertIn("if the PC fails", d.guide.text())
             d.reference = CHIP
             d.refresh()
-            self.assertIn("Y +100000, X -100000", d.note.text())
+            self.assertIn("Y +1000000, X -1000000", d.note.text())
             self.assertFalse(d.start.isEnabled())
             for a in "XY":
-                self.assertEqual(d.caps[a].value(), 100000)
+                self.assertEqual(d.caps[a].value(), 1000000)
                 d.confirm.setChecked(True)
                 self.assertTrue(d.start.isEnabled())
                 d.caps[a].setValue(1000)

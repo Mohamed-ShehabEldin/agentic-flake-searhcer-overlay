@@ -156,9 +156,13 @@ class ChipDialog(QDialog):
         if axes:
             self.mirror.hide()
         if corner:
+            layout.setSpacing(6)
+            layout.setContentsMargins(16, 10, 16, 10)
+            self.setMinimumWidth(620)
             self.mode.hide()
             self.pitch, self.caps, self.rates = {}, {}, {}
             bounds = QFormLayout()
+            bounds.setRowWrapPolicy(QFormLayout.DontWrapRows)
             motors = [axes.command(a, d)[0] for a, d in seek_axes(corner)]
             for motor in "XY":
                 self.pitch[motor] = spin(1, MAX_SEARCH_INCREMENT, MAX_SEARCH_INCREMENT)
@@ -189,16 +193,19 @@ class ChipDialog(QDialog):
             label = "corner" if corner in CORNERS else "edge"
             title.setText(f"Find the {corner} {label}")
             target = "both edges are visible together" if corner in CORNERS else "the requested edge is visible"
-            guide.setText(f"Click bare chip. Green should cover the chip. {axes.describe()}.\n"
+            guide.setText(f"Click bare chip. Check the green mask. {axes.describe()}.\n"
+                          "First move up to 1,000 steps per axis, then up to Increment. "
+                          "Set each Limit to the travel checked clear. The Nano cannot sense end stops.\n"
                           f"The stage stops automatically when {target}, tracking fails, "
-                          "or it reaches a limit (travel, 200 increments per axis or 180 s).\n"
-                          "First check up to 1,000 steps per axis, then adapt up to Increment. Other stops can end travel earlier. "
-                          "Reduce each limit to the "
-                          "distance checked clear from here. The Nano cannot sense end stops.\n"
-                          "Stop motion or Esc blocks the next command. Check how to stop the stage "
-                          "if the PC fails. USB alone is unreliable.")
-            self.confirm.setText("I checked the live view, directions, clearance and independent stop")
+                          "or a limit is reached (travel, 200 increments per axis or 180 s).\n"
+                          "Stop or Esc blocks the next command. Use the independent stop if the PC fails.")
+            self.confirm.setText("I checked live video, directions, clearance and independent stop")
         self.refresh()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.corner:
+            self.fit_content()
 
     def change_axis(self, vertical):
         self.mirror.setText("Positive Y reveals the bottom" if vertical else "Positive X reveals the left side")
@@ -276,8 +283,7 @@ class ChipDialog(QDialog):
                     bounds = [(motor, sign*self.caps[motor].value()) for motor, sign in
                               (self.axes.command(a, d) for a, d in seek_axes(self.corner))]
                     limits = ", ".join(f"{axis} {count:+}" for axis, count in bounds)
-                    message = (f"Total travel limits from here {limits}. Check the full path and live view, "
-                               f"then tick the box below to enable Find {self.corner}.")
+                    message = f"Travel limits from here {limits} steps. Verify the full path."
                 elif not self.settings.isHidden():
                     x = min(plan.width, (plan.cols-1)*abs(plan.dx)) * (1 if plan.dx > 0 else -1)
                     y = min(plan.height, (plan.rows-1)*abs(plan.dy)) * (1 if plan.dy > 0 else -1)

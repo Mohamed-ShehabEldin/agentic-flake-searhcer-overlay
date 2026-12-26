@@ -177,10 +177,10 @@ stage disconnected until you know how to stop the equipment safely.
    If the first image looks stationary or lacks landmarks, the stage pauses
    while two fresh views are checked against the original field. Unclear or
    inconsistent results end the search. Reversed motion stops it immediately.
-   Each motor starts with a 100,000-step travel ceiling. The limit box accepts
-   up to 1,000,000, but time and camera-check limits can stop it much sooner.
-   Enter only distances
-   checked clear from this position. Check the signed totals and tick
+   Each motor's Limit box starts at its maximum of 1,000,000 steps. That
+   number is a software ceiling. It says nothing about remaining physical
+   travel. Reduce it to the distance checked clear from the current position.
+   The time and camera-check limits still stop the search earlier. Check the signed totals and tick
    the clearance box to enable **Find**. Editing a value clears the box.
    The supplied XY stage checks the speed at the start of each increment
    and acknowledges movement in chunks of up to 50 steps. Stop blocks the

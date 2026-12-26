@@ -244,7 +244,7 @@ class Navigation(unittest.TestCase):
         serial = FakeSerial([speed] + [b"Y moved 50 steps.\r\n"]*9 + [speed[:-1]])
         controller = MotionController("FAKE", serial_factory=lambda *a, **kw: serial, boot_wait_ms=0)
         search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left")
-        self.assertEqual(search.limits, {"X": 100000, "Y": 100000})
+        self.assertEqual(search.limits, {"X": 1000000, "Y": 1000000})
         job = Travel(controller, (), .4, search=search)
         self.assertTrue(job.arm())
         # End the first camera increment at 450, then truncate the next speed reply.
