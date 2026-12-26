@@ -6,8 +6,7 @@ from .agent import READ_TOOLS, Reply
 from .agent_actions import state_key
 from .local_tools import TOOLS, decode_message
 from .motion_draft import MOTION_ACTIONS, resolve
-from .quick_scan import QuickScan
-from .scan_edits import revise, settings
+from .scan_edits import settings
 
 RULES = """You are the scientist's general-purpose lab partner in Flake Searcher.
 Hold a natural conversation. Investigate unfamiliar problems yourself with tools, check the
@@ -38,7 +37,8 @@ No file or shell access beyond the supplied tools. Never guess a path. Answer in
 SCAN_HELP = """Propose a scan or patch the existing scan, preserving untouched values.
 mode smart or grid. first_axis horizontal or vertical. x_steps/y_steps are positive magnitudes.
 Smart: boundary base or edge, empty_frames 1..5 for base, x_limit/y_limit, shared speed.
-Grid: columns/rows, zigzag yes/no, x_speed/y_speed. Speeds 0.008..0.4 rev/s.
+Use enhanced yes/no for experimental tilt following only on request. Requires a verified current corner
+and at least two steps between passes. Grid: columns/rows, zigzag yes/no, x_speed/y_speed. Speeds 0.008..0.4 rev/s.
 Target: material Graphene/hBN/MoSe2/MoS2/WSe2/WS2, kind gate/thin/monolayer/few-layer/bilayer,
 objective integer magnification or auto. Alternatively detector current or photos, no target fields."""
 
@@ -156,7 +156,7 @@ class SupervisedTurn:
                     raise ValueError("Check the current test and its outstanding observation.")
             return [move.public() for move in moves]
         if reply.action == "edit_scan":
-            return settings(revise(p.scan_chat.draft or QuickScan(), reply.edits))
+            return settings(p.scan_chat.proposed(reply.edits))
         if reply.action == "path":
             return dict(points=reply.points)
         return dict(number=reply.number)

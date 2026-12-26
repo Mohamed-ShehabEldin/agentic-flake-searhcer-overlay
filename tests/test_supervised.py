@@ -36,7 +36,9 @@ class SupervisedTests(unittest.TestCase):
         p.api_key = "test"
         p.host.expert.setChecked(True)
         p.catalog_ready([dict(id="fixture", effort=[], checked=True, tools=True, vision=True)])
-        p.operator_mode.trigger()
+        p._comparison = "supervised"
+        p.clear_chat()
+        p.select_efforts()
 
     def claude(self, name, **args):
         self.lab.receive(dict(stop_reason="tool_use", content=[
@@ -203,7 +205,7 @@ class SupervisedTests(unittest.TestCase):
 
     def test_cancel_stop_switch_and_clear_discard_pending_proposals(self):
         for outcome in ("cancel","stop","switch","clear"):
-            if not self.p.operator_mode.isChecked():
+            if self.p._comparison != "supervised":
                 self.configure(CLAUDE)
             self.p.notes = "private"
             self.t.send("stage")

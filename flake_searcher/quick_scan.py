@@ -97,7 +97,7 @@ class QuickScan:
     def edit(self, message):
         text = message.casefold().strip(" !?.").replace("×", "x").replace("‑", "-")
         if text in ("use defaults", "use default settings", "defaults"):
-            return replace(self, mode="base", boundary="base", gap=1, x_limit=200, y_limit=100, trial_only=False, vertical=False, nx=2, ny=2, dx=10, dy=10, sx=.1, sy=.1, zigzag=True)
+            return replace(self, mode="base", enhanced=False, boundary="base", gap=1, x_limit=200, y_limit=100, trial_only=False, vertical=False, nx=2, ny=2, dx=10, dy=10, sx=.1, sy=.1, zigzag=True)
         if text in ("slower", "slow down", "a little slower", "slow down a bit"):
             return replace(self, sx=max(.008, round(self.sx*.8, 3)), sy=max(.008, round(self.sy*.8, 3)))
         if text in ("more overlap", "increase overlap"):
@@ -105,7 +105,7 @@ class QuickScan:
         if text in ("current", "current model", "use current model", "use the loaded model"):
             return replace(self, material="", kind="", objective=0, photos_only=False)
         if text in ("regular", "regular scan", "fixed grid"):
-            return replace(self, mode="grid", trial_only=False)
+            return replace(self, mode="grid", enhanced=False, trial_only=False)
         if text in ("smart", "smart scan", "full frame", "smart zigzag", "zigzag"):
             return replace(self, mode="base", trial_only=False, sy=self.sx, zigzag=True)
         if text in ("for photos only", "photos only", "save only", "without a detector", "no detector", "just photos"):
@@ -165,7 +165,7 @@ class QuickScan:
 
         grid = take(r"(?<![.\w+-])(\d{1,3})\s*(?:x|by)\s*(\d{1,3})\b")
         if grid:
-            changes.update(mode="grid", trial_only=False, nx=int(grid[1]), ny=int(grid[2]))
+            changes.update(mode="grid", enhanced=False, trial_only=False, nx=int(grid[1]), ny=int(grid[2]))
         objective = take(r"(?<![.\w+-])(\d{1,3})\s*(?:x|times)\b")
         if objective:
             if not int(objective[1]):
@@ -290,9 +290,20 @@ class ScanConversation:
             data["proposed_detector"] = public_label(self.preview.active_path)
         return data
 
+    def checked_corner(self, plan):
+        corner = self.panel.axes.corner()
+        if plan.enhanced and (corner not in CORNERS or (plan.corner and plan.corner != corner)):
+            raise ValueError("Enhanced smart scan needs a verified current corner. Check the boundary first.")
+        return corner
+
+    def proposed(self, edits):
+        updated = revise(self.draft or QuickScan(), edits)
+        self.checked_corner(updated)
+        return updated
+
     def revise(self, edits):
         try:
-            updated = revise(self.draft or QuickScan(), edits)
+            updated = self.proposed(edits)
         except ValueError as exc:
             self.panel.say(f"{exc} Plan unchanged.")
             return
@@ -404,13 +415,12 @@ class ScanConversation:
         self.operation = self.preview = self.token = None
         try:
             candidate = validate_plan(updated or self.draft or QuickScan())
-            corner = self.panel.axes.corner()
+            corner = self.checked_corner(candidate)
             if candidate.corner and not corner:
                 self.panel.say("This plan began at the " + candidate.corner +
                                ". Return to the scan start or find the boundary again. Say “new plan” to start here.")
                 return
-            candidate = replace(candidate, axes=self.panel.axes.active(), corner=corner,
-                                enhanced=bool(candidate.mode == "base" and corner in CORNERS and candidate.enhanced))
+            candidate = replace(candidate, axes=self.panel.axes.active(), corner=corner)
             preview, name = candidate.detector(self.window.A_Eye_Tab.pipeline)
         except (ValueError, OSError) as exc:
             self.panel.say(str(exc) if isinstance(exc, ValueError) else "Could not read that detector.")

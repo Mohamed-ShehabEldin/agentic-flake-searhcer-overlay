@@ -1,81 +1,15 @@
-# A supervised search
+# Working with the microscope in one chat
 
-Agent opens first in beginner mode. Choose **List models**, **Check view** or
-**Start scan**, or type a question. The status shows whether the stage axes
-have been checked. Choose **Check axes** before the first movement. Once you
-find a corner, the travel preview rejects a pitch that points out of the chip.
+Connect a provider and select a model in **Agent**. Use the same chat for
+questions, planning, corrections and scan updates. **Shortcuts** offers
+optional controls. Hardware operations require local review. A proposed
+operation may expire. Check the stage before requesting another review.
+Use **Stop** or **Esc** to interrupt motion without waiting for a provider.
 
-Connecting a model starts the in-app agent automatically in v0.5.2.
-The shortcuts below describe the Offline guide and classic chat.
-See the [in-app runtime guide](IN_APP_AGENT.md)
-for provider requirements, approvals and experimental live voice.
-
-To keep your conversation inside a separate agent application, see
-[Link an external agent](EXTERNAL_AGENT.md). It includes a simulator.
-
-## Try the supervised agent
-
-In **Agent**, connect a provider, enable **Expert** and choose **Shortcuts → Supervised agent**.
-This starts a fresh conversation. The same menu lets you end it.
-
-Ask a question in your own words. This mode uses a continuing, isolated Codex App Server
-thread for ChatGPT and a conversation with native tools for Claude API, OpenAI API,
-DeepSeek API and tool-capable local Ollama models. There is no provider fallback.
-Each model may make several requests for one answer. Provider billing can apply.
-The assistant gets current Stage values separately from test and scan proposals.
-It can look up available starters and smart scan rules on demand. A model in the
-catalogue says nothing about which objective is on the microscope.
-
-- The assistant can inspect measurements, plan a scan, review detector or training choices,
-  and request a motion preview. The app checks each proposal before displaying it.
-  An axis test uses its own positive X and Y settings. Manual Stage jogs and scan pitches
-  are different settings. The app tracks them separately.
-- Ask for **Review** in the effort selector for a second pass before accepting a proposal.
-  This is a second answer from the same model. It can make the same mistake twice.
-  Check the signed distances, speed, physical clearance and purpose in the local preview.
-  If wrong, type the correction. New requests discard the prior approval button.
-  A controller, setting or detector change can invalidate the preview.
-- To share a microscope frame, ask for a visual inspection and approve the preview.
-  Only the approved capture is attached. Responses to that frame cannot move anything.
-  The provider may retain conversation context. End the thread before switching users.
-- Open **Supervised agent → Session notes and reports** to review a text file, summarize
-  numeric CSV columns locally or save edited notes for a later session. **Use in chat**
-  shares that text with the selected provider on subsequent turns. Check names, paths
-  and contents before sharing. Saved notes never restore physical approval or coordinates.
-  There is no background desktop access, remote shell or automatic code modification.
-- After an interrupted provider exchange, the next answer is read-only. The assistant
-  receives the failed question and the current drafts so you can check the intended changes
-  together. A failed image analysis sends no image again. Ask for the proposal once the
-  summary looks right. **Clear** drops the recovery context.
-- If the provider is confused, ask it to compare the current Stage values with the proposed
-  test and scan plan. Withhold approval and use **Clear** to start over if needed. Reopen
-  only the notes you want to share. Stop remains local even during inference.
-
-## Investigate measurements with a selected model
-
-1. In **Agent**, connect ChatGPT, Ollama, Claude API, OpenAI API or DeepSeek API.
-   Select a model with tool support. For this mode use Auto, Default or a single effort level.
-2. Enable **Expert** and choose **Shortcuts → Investigate · read only**. This opens a fresh text conversation
-   in the same panel, clears pending proposals and leaves an active scan running.
-3. Ask a scientific question. For example, “Which completed scan covered more fields
-   per minute? Did it also find more candidate regions per field?” Each **Reading**
-   shows what the selected model requested. Try a follow-up after changing a setting.
-4. **Clear** starts a fresh thread. To return to the usual controls choose
-   **Investigation · read only → End investigation**. Changing provider or model,
-   disconnecting and cancelling also end the thread. Conversation memory stays
-   within the current session and model context limits.
-
-The model can request Stage settings and acknowledged steps, detector settings,
-scan counts and plan, up to 100 recent passes, trial measurements and up to 12
-concluded runs from this session. These readings and your text go to your selected
-provider. A question can use several calls, which may incur costs. The app attaches
-no image files, personal detector names, saved journal files or output paths.
-Use a local Ollama model for local processing. The Offline guide keeps its existing controls.
-
-Investigation replies are displayed as text. There is no computer, hardware or
-camera control in this mode. Stop remains local. Check the measured values and
-the assumptions before acting on any advice. A connected controller can acknowledge
-steps without proving how far the sample moved.
+See [the in-app agent guide](IN_APP_AGENT.md) for sharing permissions,
+provider differences and saved sessions. Some examples below give exact
+phrases for the rule-based **Offline guide**. Connected models can use
+their own wording and may need clarification.
 
 ## Check and move from Agent
 
@@ -113,52 +47,9 @@ local unless you separately share an image or type a path into a message.
 
 ## Ask the selected model
 
-When a model is connected, it receives free-form typed or transcribed text.
-Use **Shortcuts → Voice and dictation** to see speech choices for the selected
-provider. Audio sharing requires a separate opt-in. A ChatGPT sign-in uses
-Codex in a separate app session. API connections use your own provider key.
-
-Choose an effort next to the selected model. A selected provider that fails
-does not silently switch to the Offline guide.
-
-- **Auto** prefers High when idle and Medium during a scan or supervised move,
-  if supported. It keeps the chosen model and never explicitly requests low
-  effort or disabled reasoning. Some models only expose one setting.
-- **Review** requests the highest available effort. A second call to the same
-  model checks the draft answer or proposal. Disagreement on an action
-  blocks it. Review can take much longer and increase usage. The model may
-  repeat a mistake. Check the actual preview before authorizing motion.
-  Stop, approved images, training advice and result interpretation do not
-  wait for a second opinion.
-- **Default** leaves thinking to the provider. Choose an explicit level
-  to keep it fixed. The waiting status shows the requested level.
-
-If an operation ends while an answer is pending, the app can request
-one read-only update. Counts in an ongoing scan are snapshots.
-Only a visible, verified proposal can be approved. A text reply alone
-cannot move the stage. The controller's counts cannot prove travel.
-The application still handles Stop, explicit local controls and confirmations.
-The model can request up to three additional instrument readings in a turn.
-After a reviewed move or detector check, it can interpret the result in a
-separate read-only response. Each provider call may incur charges or usage.
-Try asking what to change based on the last trial. The model can propose
-several settings at once.
-Check the plan and ask for changes or undo before starting.
-
-The model receives up to 12 recent conversation entries, up to ten structured
-operation events and a snapshot of
-the app. This can include the loaded detectors, requested target, overlay
-size, sampling settings, stage position and orientation, trial results,
-active travel limits, progress, elapsed time and latest pass counts.
-Magnification on a detector label does not verify the physical objective.
-Candidate regions can repeat across fields.
-
-For visual advice, choose a vision model and ask **“Ask AI about this view,
-what might explain the dark strip?”** Click **Preview image for AI** and
-check the exact capture. Only approval attaches that frame. The picture
-appears in chat and the reply can only give advice. Later questions use
-text and current readings. Share a new image to discuss a new view.
-For local detection without a model call, use **Shortcuts → Find and focus → Check view locally**.
+Keep the conversation open while inspecting a field or watching a scan.
+Check the actual readings, proposed distances and direction before accepting
+a plan. Speak or type a correction if the proposal is wrong.
 
 Select **ChatGPT**, click **Sign in** and wait for the browser
 to open. If Codex is missing on a new Windows x64 or Apple Silicon computer,
@@ -169,8 +60,7 @@ while waiting. Click Cancel to stop setup or login, and Sign out when finished.
 ChatGPT sign-in uses an isolated Codex session with shell execution disabled.
 API and local chat models use the same app actions. They can propose a
 scan, a motor test or a detector change. The app checks and executes each
-approved operation. The assistant has no continuous camera feed, access
-to unrelated desktop apps or permission to rewrite the control software.
+approved operation. Desktop assistance has separate permissions. See the [runtime guide](IN_APP_AGENT.md).
 
 ## Look up a previous scan
 
@@ -241,7 +131,8 @@ already in progress may finish after Stop.
 1. Connect the XY stage. Check the distances in **Stage** first. Say
    **“Check motor directions”** or specify a small distance with a connected
    assistant. Review the actual signed step count before approving each motor.
-   **Stage settings** reads the current distances and speeds. The supervised
+   A fresh implicit direction check in the development build proposes at most
+   five steps per axis. **Stage settings** reads the current distances and speeds. The supervised
    limit is 1,000 steps and 0.1 rev/s. A limit cannot establish safe clearance.
    **Compare views** estimates a local image shift with no flake detector.
    A motion acknowledgement records controller steps. Verify the physical
@@ -386,7 +277,8 @@ Alert images stay local and generating alerts needs no provider request.
    leaving Agent or clearing chat. Choose the same action to turn it off.
 
 Teach an extra local stop command with “when I say oh shit you stop”.
-Say the exact phrase on its own while listening. Use “list stop phrases” or
+In the development build, put the phrase first while listening or submit
+it at the start of a message. Anything after it is ignored. Use “list stop phrases” or
 “clear stop phrases”. These shortcuts last until app exit. They never remove
 the default stop commands. During a scan, the hands-free listener can still
 receive a stop while a provider is busy. Recognition, microphone and speaking

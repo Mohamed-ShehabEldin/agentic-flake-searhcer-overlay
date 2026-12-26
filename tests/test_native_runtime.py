@@ -31,7 +31,7 @@ class NativeTests(unittest.TestCase):
         p.provider.setCurrentIndex(provider)
         p.api_key = "simulated"
         p.catalog_ready([dict(id="fixture-model", effort=[], checked=True, tools=True, vision=True)])
-        self.assertTrue(p.native_mode.isChecked())
+        self.assertTrue(p.in_app)
 
     def begin(self):
         r = self.runtime
@@ -122,6 +122,133 @@ class NativeTests(unittest.TestCase):
             self.assertTrue(t.call("request_run", {})["isError"])
         self.assertEqual((self.t.mc.get_x(),self.t.mc.get_y()),(-17,0))
 
+    def test_personal_stop_before_provider_and_during_scan(self):
+        p = self.p
+        with patch.object(self.runtime, "ask") as ask:
+            self.t.send("Blue moon, I messed up.")
+            ask.assert_called_once_with("Blue moon, I messed up.")
+            ask.reset_mock()
+            self.t.send("When I say ‘blue moon’, you stop.")
+            self.t.send("when I say 'red kettle' stop")
+            self.t.send("List stop phrases")
+            ask.assert_not_called()
+            self.assertEqual(p.lab.stops, {"blue moon", "red kettle"})
+            self.t.send("How do I explain blue moon to a colleague?")
+            self.assertEqual(ask.call_count, 1)
+            with patch.object(self.t.scan, "worker", Mock()), \
+                    patch.object(self.t.scan, "stop_scan") as stop, patch.object(p, "refresh"):
+                self.t.send("Blue, MOON! I messed up.")
+                p.heard("red kettle")
+                self.t.send("Can you stop?")
+                self.assertEqual(stop.call_count, 3)
+            self.t.send("Clear stop phrases")
+            self.assertFalse(p.lab.stops)
+            self.assertEqual(ask.call_count, 1)
+        self.assertFalse(self.t.mc.ser.writes)
+
+    def test_personal_stop_reaches_scan_worker_before_provider_cancels(self):
+        from PyQt5.QtTest import QTest
+        from flake_searcher.agent_actions import ScanPlan
+        from flake_searcher.library import example_path
+
+        t, r = self.t, self.runtime
+        t.send("When I say time out you stop")
+        t.window.A_Eye_Tab.select_model(example_path("bn-thin-5x", "Colour-local"))
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("flake_searcher.autoscan_tab.SETTLE_S", .08), \
+                patch.object(t.window.image_frame_manager, "get_screenshot",
+                             return_value=np.zeros((64, 80, 3), np.uint8)), \
+                patch.object(t.window.A_Eye_Tab.pipeline, "test",
+                             return_value=(None, None, dict(filtered=40, regions=1))):
+            plan = ScanPlan(self.p, t.scan)
+            plan.fields[0][1].setValue(10)
+            plan.destination = folder
+            plan.run_scan()
+            for _ in range(300):
+                if len(t.scan.candidates) >= 2:
+                    break
+                QTest.qWait(10)
+            self.assertGreaterEqual(len(t.scan.candidates), 2)
+            tools = self.begin()
+            r.claude = False
+            with patch.object(r, "proc", Mock()), patch.object(r, "write"):
+                self.p.heard("Time out! Go back.")
+                t.wait()
+                self.assertTrue(r.cancelling)
+                self.assertEqual(t.scan.scan_counts["state"], "stopped")
+                self.assertLess(t.scan.scan_counts["positions"], 20)
+                self.assertTrue(tools.call("move_stage", dict(direction="-X", steps=10))["isError"])
+                self.assertIsNone(self.p.pending)
+                r.cancelled()
+                self.assertEqual(r.thread, "thread")
+
+    def test_voice_reading_and_realtime_stop(self):
+        self.t.send("When I say clear you stop.")
+        self.assertFalse(self.p.lab.stops)
+        self.t.send("When I say purple rhino you stop.")
+        tools = self.begin()
+        with patch.object(self.runtime, "realtime", True), patch.object(self.p, "stop_scan") as stop:
+            result = tools.call("experiment", {})["content"][0]["text"]
+            voice = json.loads(result)["voice"]
+            self.assertTrue(voice["realtime"])
+            self.assertEqual(voice["personal_stop_phrase_count"], 1)
+            self.assertNotIn("purple rhino", result)
+            for role, text in [("assistant", "Purple rhino"), ("user", "purple rhinoceros"),
+                               ("user", "What does purple rhino mean?")]:
+                self.runtime.audio_event("transcript/done", dict(role=role, text=text))
+            stop.assert_not_called()
+            self.runtime.audio_event("transcript/done", dict(role="user", text="Purple rhino! Wait."))
+            stop.assert_called_once_with()
+
+    def test_single_jog_then_axis_check_uses_independent_defaults(self):
+        tools = self.begin()
+        stage = self.t.window.manual_tab
+        stage.x_angle_bx.setValue(1000)
+        stage.y_angle_bx.setValue(3)
+        self.assertFalse(tools.call("move_stage", dict(direction="+X", steps=75))["isError"])
+        self.assertFalse(tools.call("calibrate_axes", {})["isError"])
+        self.assertEqual([m.amount for m in self.p.axes.moves], [5, 3])
+        self.assertFalse(tools.call("calibrate_axes", dict(x_steps=19))["isError"])
+        self.assertEqual([m.amount for m in self.p.axes.moves], [19, 3])
+        self.assertFalse(self.t.mc.ser.writes)
+
+    def test_spoken_stop_revokes_busy_review_without_losing_typed_draft(self):
+        p, r = self.p, self.runtime
+        self.t.send("If I say lights out you stop.")
+        tools = self.begin()
+        r.claude = False
+        tools.call("move_stage", dict(direction="+X", steps=11))
+        tools.call("request_run", {})
+        self.assertIsNotNone(tools.review_token)
+        p.entry.setText("unsent note")
+        with patch.object(r, "proc", Mock()), patch.object(r, "write"):
+            p.heard("Lights out please!")
+            self.assertTrue(r.cancelling)
+            self.assertIsNone(tools.review_token)
+            self.assertIsNone(p.pending)
+            self.assertIn("Pending review cancelled.", p.log.toPlainText())
+            self.assertEqual(p.entry.text(), "unsent note")
+            r.cancelled()
+        self.assertFalse(self.t.mc.ser.writes)
+
+    def test_boundary_probes_do_not_inherit_large_jogs_and_expiry_is_visible(self):
+        t = self.begin()
+        p = self.p
+        stage = self.t.window.manual_tab
+        stage.x_angle_bx.setValue(1000)
+        self.assertFalse(t.call("preview_boundary", dict(target="bottom right"))["isError"])
+        self.assertEqual([m.amount for m in p.axes.moves], [5, 5])
+        self.assertEqual(stage.x_angle_bx.value(), 1000)
+        self.runtime.done("Check directions.")
+        with patch("flake_searcher.agent_tab.monotonic", return_value=p.pending[2]+1):
+            p.refresh()
+            p.refresh()
+        self.assertIsNone(p.pending)
+        self.assertIn("bottom right", p.log.toPlainText().lower())
+        self.assertEqual(p.log.toPlainText().lower().count("review expired"), 1)
+        self.assertTrue(t.call("request_run", {})["isError"])
+        self.assertFalse(self.t.mc.ser.writes)
+
     def test_stop_tool_retains_context_and_locks_changes_for_rest_of_turn(self):
         tools = self.begin()
         self.assertFalse(tools.call("move_stage", dict(direction="-X",steps=17))["isError"])
@@ -165,10 +292,121 @@ class NativeTests(unittest.TestCase):
         self.assertFalse(old.call("move_stage",dict(direction="-Y",steps=5))["isError"])
         self.p.provider.setCurrentIndex(OPENAI)
         self.assertFalse(self.runtime.active)
-        self.assertFalse(self.p.native_mode.isChecked())
+        self.assertFalse(self.p.in_app)
         self.assertIsNone(self.p.pending)
         self.assertFalse(self.p.api_key)
         self.assertTrue(old.call("stage",{})["isError"])
+
+    def test_numbered_region_readings_match_returns_and_reject_stale_positions(self):
+        from flake_searcher.scan_memory import return_target
+        tools = self.begin()
+        scan = self.t.scan
+        def read(number):
+            return tools.call("candidate_field", dict(number=number))
+        self.assertTrue(read(0)["isError"])
+        scan.scan_number = 7
+        scan.scan_controller = self.t.mc
+        scan.scan_connection = self.t.mc.connection_id
+        scan.scan_start = (-5, 3, 0)
+        scan.candidates = [(5, 3, 0, 2), (15, 3, 0, 1)]
+        scan.scan_counts = dict(candidate_regions=3)
+        tools.read_only = True
+        for number in range(4):
+            result = json.loads(read(number)["content"][0]["text"])
+            self.assertEqual(result["scan"], 7)
+            self.assertEqual(result["scan_start_xy_steps"], [-5, 3])
+            self.assertEqual(result["field_xy_steps"], list(return_target(scan, number)[0]))
+            if number:
+                self.assertEqual(result["positive_field_number"], 1 if number <= 2 else 2)
+        for invalid in (-1, True, "1", 4):
+            self.assertTrue(read(invalid)["isError"])
+        scan.scan_connection = object()
+        self.assertTrue(read(2)["isError"])
+        self.assertIsNone(self.p.pending)
+        self.assertFalse(self.t.mc.ser.writes)
+
+    def test_approved_image_shortcut_stays_in_thread_for_read_only_advice(self):
+        p, r = self.p, self.runtime
+        tools = self.begin()
+        r.claude = r.busy = False
+        with patch.object(p.host.image_frame_manager, "get_screenshot",
+                          return_value=np.zeros((50, 60, 3), np.uint8)), \
+                patch.object(r, "proc", Mock()), patch.object(r, "rpc") as rpc, \
+                patch.object(p, "ask", side_effect=AssertionError), \
+                patch.object(QMessageBox, "exec_", return_value=QMessageBox.Cancel) as confirm:
+            p.shortcut("vision")
+            p.accept()
+            rpc.assert_not_called()
+            confirm.return_value = QMessageBox.Yes
+            p.shortcut("vision")
+            p.accept()
+            self.assertEqual(rpc.call_args.kwargs["threadId"], "thread")
+            self.assertTrue(rpc.call_args.kwargs["input"][1]["url"].startswith("data:image/png;base64,"))
+            self.assertTrue(tools.call("move_stage", dict(direction="+X", steps=5))["isError"])
+            r.done("Advice only.")
+            self.t.send("What about the last frame?")
+            self.assertEqual(rpc.call_count, 2)
+            self.assertEqual(rpc.call_args.kwargs["threadId"], "thread")
+            self.assertEqual(len(rpc.call_args.kwargs["input"]), 1)
+            self.assertFalse(r.observing)
+            r.done("Same thread.")
+        self.assertFalse(self.t.mc.ser.writes)
+
+    def test_all_named_boundaries_and_single_pass_offers_do_not_move(self):
+        from flake_searcher.stage_map import CORNERS, EDGES
+        t = self.begin()
+        for target in EDGES + CORNERS:
+            with self.subTest(target=target):
+                result = t.call("preview_boundary", dict(target=target))
+                self.assertFalse(result["isError"], result)
+                self.assertIn(target, result["content"][0]["text"])
+                self.p.dismiss()
+        for action in ("seek_edge", "seek_base"):
+            result = t.call("controls", dict(action=action, detail=""))
+            self.assertFalse(result["isError"], result)
+            self.assertEqual(self.p.pending[0], action)
+            self.p.dismiss()
+        self.assertFalse(self.t.mc.ser.writes)
+
+    def test_enhanced_smart_scan_reaches_dialog_only_from_current_corner(self):
+        from flake_searcher.stage_map import Axes
+        t, axes = self.begin(), self.p.axes
+        config = dict(detector="photos", mode="smart", enhanced="yes", first_axis="vertical",
+                      x_steps="23", y_steps="18", x_limit="140", y_limit="160",
+                      boundary="base", empty_frames="2")
+        self.assertTrue(t.call("edit_scan", config)["isError"])
+        axes.binding, axes.mapping = self.t.mc.connection_id, Axes("right", "up")
+        axes.anchor = axes.location(), "top"
+        self.assertTrue(t.call("edit_scan", config)["isError"])
+        axes.anchor = axes.location(), "top left"
+        self.assertTrue(t.call("edit_scan", dict(config, x_steps="1"))["isError"])
+        self.assertTrue(t.call("edit_scan", dict(config, enhanced="maybe"))["isError"])
+        result = t.call("edit_scan", config)
+        self.assertFalse(result["isError"], result)
+        scan = t.drafts()["scan"]
+        self.assertTrue(scan["enhanced"])
+        self.assertEqual((scan["x_direction"], scan["y_direction"]), (1, -1))
+        draft = self.p.scan_chat.draft
+        seen = []
+
+        def review(dialog):
+            seen.append((dialog.enhanced.isChecked(), dialog.vertical.isChecked(), dialog.gap.value(),
+                         dialog.dx.value(), dialog.dy.value(), dialog.width_limit.value(), dialog.height_limit.value()))
+            return 0
+
+        with patch.object(self.p.host.image_frame_manager, "get_screenshot",
+                          return_value=np.full((240, 300, 3), 100, np.uint8)), patch(
+                "flake_searcher.chip_dialog.ChipDialog.exec_", new=review):
+            self.t.scan.smart_scan(draft.boundary, draft=draft)
+        self.assertEqual(seen, [(True, True, 2, 23, -18, 140, 160)])
+        self.assertFalse(t.call("edit_scan", dict(boundary="edge"))["isError"])
+        for action, boundary in (("undo_scan", "base"), ("redo_scan", "edge")):
+            self.assertFalse(t.call("controls", dict(action=action, detail=""))["isError"])
+            self.assertEqual(t.drafts()["scan"]["boundary"], boundary)
+        self.assertFalse(t.call("edit_scan", dict(mode="grid"))["isError"])
+        self.assertFalse(t.drafts()["scan"]["enhanced"])
+        self.assertIsNone(self.t.scan.worker)
+        self.assertFalse(self.t.mc.ser.writes)
 
     def test_native_scan_and_reviewed_image(self):
         tools = self.begin()

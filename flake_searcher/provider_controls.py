@@ -49,14 +49,18 @@ def ask_key(parent, provider):
 class ProviderControls:
     """Behaviour shared by the chat panel and its provider-specific controls."""
 
+    @property
+    def in_app(self):
+        # Legacy transports are exercised only by the comparison tools and tests.
+        return (self._comparison is None and self.provider.currentIndex() != OFFLINE
+                and self.model.currentIndex() >= 0)
+
     def switch(self):
-        self.native_mode.setChecked(False)
+        self._comparison = None
         self.native.reset()
         self.interrupt_voice = False
         self.voice.use_realtime = True
         self.voice.route = None
-        self.operator_mode.setChecked(False)
-        self.investigate.setChecked(False)
         self.codex_lab.reset()
         self.other_lab.reset()
         self.transport.close()
@@ -78,18 +82,19 @@ class ProviderControls:
             self.account_action()
 
     def account_action(self):
-        self.native_mode.setChecked(False)
+        self._comparison = None
         self.voice.route = None
-        self.operator_mode.setChecked(False)
-        self.investigate.setChecked(False)
         provider = self.provider.currentIndex()
+        if provider == CHATGPT and self.transport.login_url:
+            self.open_login_browser(self.transport.login_url)
+            return
+        self.model.clear()
+        self.model.hide()
+        self.effort.hide()
+        self.clear_chat()
         if provider in API:
-            self.clear_chat()
             if self.api_key:
                 self.api_key = ""
-                self.model.clear()
-                self.model.hide()
-                self.effort.hide()
                 self.account.setText("Connect")
                 self.line("App", "Key removed from this session.")
                 return
@@ -99,13 +104,9 @@ class ProviderControls:
                 self.busy(True)
                 self.transport.cloud(API[provider], self.api_key)
         elif provider == OLLAMA:
-            self.clear_chat()
             self.busy(True)
             self.transport.ollama()
-        elif provider == CHATGPT and self.transport.login_url:
-            self.open_login_browser(self.transport.login_url)
         elif provider == CHATGPT:
-            self.clear_chat()
             self.busy(True)
             self.transport.codex("logout" if self.transport.signed_in else "login")
 
@@ -139,8 +140,7 @@ class ProviderControls:
         provider = self.provider.currentIndex()
         if provider == OFFLINE:
             return
-        if entries and not (self.operator_mode.isChecked() or self.investigate.isChecked()):
-            self.native_mode.setChecked(True)
+        self._comparison = None
         with QSignalBlocker(self.model):
             self.model.clear()
             for item in entries:
@@ -156,6 +156,7 @@ class ProviderControls:
             else:
                 self.line("App", "No compatible models returned. Check API access and reconnect.")
         self.model.setVisible(self.model.count() > 0)
+        self.refresh_menu()
         if entries:
             self.clear_chat()
             self.line("App", f"Selected {self.model.currentText()}.")
@@ -171,10 +172,10 @@ class ProviderControls:
         if self.provider.currentIndex() == OLLAMA and item.get("can_disable_thinking") and "on" in item.get("effort", []):
             self.effort.addItem("Direct", "off")
             self.effort.setItemData(self.effort.count()-1, "Use the same model without its thinking pass", Qt.ToolTipRole)
-        if not self.native_mode.isChecked():
+        if self._comparison:
             self.effort.addItem("Review", "review")
         self.effort.addItem("Default", "default")
-        self.effort.setVisible(self.model.count() > 0 and (not self.native_mode.isChecked()
+        self.effort.setVisible(self.model.count() > 0 and (not self.in_app
                                or self.provider.currentIndex() in (CHATGPT, OPENAI)))
         if self.provider.currentIndex() == OLLAMA and item and not item.get("checked"):
             name = item["id"]

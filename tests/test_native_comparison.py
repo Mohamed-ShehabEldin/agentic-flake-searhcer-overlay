@@ -20,7 +20,7 @@ class NativeComparisonTests(unittest.TestCase):
         p.provider.setCurrentIndex(OPENAI)
         p.api_key = "fixture"
         p.catalog_ready([dict(id="fixture", effort=[], checked=True, tools=True, vision=True)])
-        self.assertTrue(p.native_mode.isChecked())
+        self.assertTrue(p.in_app)
 
     def test_multiple_approaches_no_score(self):
         r = self.p.native

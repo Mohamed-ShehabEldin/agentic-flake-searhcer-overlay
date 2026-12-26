@@ -122,7 +122,9 @@ def replay(t, model, image, thinking, count):
     p.model.setCurrentIndex(index)
     wait_until(lambda: p.model.currentData().get("checked"), 12)
     p.host.expert.setChecked(True)
-    p.operator_mode.trigger()
+    p._comparison = "supervised"
+    p.clear_chat()
+    p.select_efforts()
     effort = p.effort.findData("on" if thinking else "off")
     if effort < 0:
         raise ValueError("Unsupported thinking setting")

@@ -83,11 +83,10 @@ class Controls(unittest.TestCase):
                     p.transport.signed_in = provider == CHATGPT
                     p.api_key = "fixture"
                     p.catalog_ready([dict(id="sample", checked=True, tools=True, effort=["high"])])
-                    self.assertTrue(p.native_mode.isChecked())
+                    self.assertTrue(p.in_app)
                     self.assertEqual(p.quick.text(), "Shortcuts")
                     self.assertTrue(p.watch_scan.isVisible() and p.saved_chats.isVisible())
-                    self.assertFalse(any(action.isVisible() for action in (
-                        p.investigate, p.operator_mode, p.native_mode, p.instrument_link.action)))
+                    self.assertFalse(p.instrument_link.action.isVisible())
                     self.assertIsNone(p.native.proc)
                     ask.reset_mock()
                     p.entry.setText("Where were we?")
@@ -95,18 +94,45 @@ class Controls(unittest.TestCase):
                     ask.assert_called_once_with("Where were we?")
                     generation = p.chat_generation
                     self.window.expert.setChecked(True)
-                    self.assertTrue(p.investigate.isVisible() and p.operator_mode.isVisible())
+                    actions = [a.text() for a in p.quick.menu().actions()]
+                    for removed in ("Switch to classic chat", "Start in-app agent",
+                                    "Supervised agent", "Investigate · read only"):
+                        self.assertNotIn(removed, actions)
+                    p.model.activated.emit(p.model.currentIndex())
+                    self.assertEqual(p.quick.text(), "Shortcuts")
+                    self.assertTrue(p.stop.isVisible())
                     self.window.expert.setChecked(False)
                     self.assertEqual(p.chat_generation, generation)
-                    self.assertTrue(p.native_mode.isChecked())
+                    self.assertTrue(p.in_app)
                     p.clear.click()
                     self.assertEqual(p.quick.text(), "Shortcuts")
             p.provider.setCurrentIndex(OFFLINE)
-            self.assertFalse(p.native_mode.isChecked())
-            self.assertEqual(p.quick.text(), "Actions")
+            self.assertFalse(p.in_app)
+            self.assertEqual(p.quick.text(), "Shortcuts")
             self.assertFalse(p.instrument_link.action.isVisible())
             self.window.expert.setChecked(True)
             self.assertTrue(p.instrument_link.action.isVisible())
+
+    def test_native_default_reselect_and_shortcuts_keep_chat_until_model_changes(self):
+        p = self.panel
+        p.provider.setCurrentIndex(CLAUDE)
+        p.api_key = "fixture"
+        p.catalog_ready([dict(id="one", vision=True), dict(id="two", vision=True)])
+        p.native.thread = "same"
+        p.entry.setText("unfinished question")
+        with patch("flake_searcher.offline_models.Downloads") as downloads:
+            p.downloads()
+            downloads.return_value.exec_.assert_called_once()
+        p.model.activated.emit(0)
+        self.assertEqual(p.entry.text(), "unfinished question")
+        self.assertEqual(p.native.thread, "same")
+        p.model.setCurrentIndex(1)
+        p.model.activated.emit(1)
+        self.assertIsNone(p.native.thread)
+        self.assertTrue(p.in_app)
+        p.account_action()
+        self.assertFalse(p.in_app)
+        self.assertFalse(p.saved_chats.isVisible())
 
     def test_no_model_does_not_silently_use_classic_chat(self):
         p = self.panel
@@ -139,7 +165,9 @@ class Controls(unittest.TestCase):
                 p.account_action()
                 p.catalog_ready([dict(id="model-id", effort=["high"])])
                 self.window.expert.setChecked(True)
-                p.native_mode.trigger()
+                p._comparison = "classic"
+                p.clear_chat()
+                p.select_efforts()
                 p.effort.setCurrentIndex(1)
                 p.entry.setText("question")
                 p.send()
@@ -157,7 +185,9 @@ class Controls(unittest.TestCase):
         with patch.object(p.transport, "codex") as ask:
             p.catalog_ready([dict(id="a"), dict(id="b", effort=["medium"])])
             self.window.expert.setChecked(True)
-            p.native_mode.trigger()
+            p._comparison = "classic"
+            p.clear_chat()
+            p.select_efforts()
             p.model.setCurrentIndex(1)
             p.effort.setCurrentIndex(1)
             p.entry.setText("discuss an image")

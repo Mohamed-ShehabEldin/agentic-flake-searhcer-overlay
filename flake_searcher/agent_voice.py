@@ -141,7 +141,7 @@ class Voice(QObject):
             online.setCheckable(True)
             online.setChecked(bool(self.route))
         realtime = None
-        if provider == "openai" and parent.native_mode.isChecked():
+        if provider == "openai" and parent.in_app:
             realtime = options.addAction("Waveform · OpenAI realtime API")
             realtime.setCheckable(True)
             realtime.setChecked(self.use_realtime)

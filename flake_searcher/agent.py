@@ -12,7 +12,7 @@ CHECK_JOGS = {"check_" + direction: direction for direction in JOGS}
 TRIAL_REQUESTS = {"trial_retry": "retry", "trial_suggestion": "try suggestion", "trial_full": "full scan"}
 SCAN_FIELDS = ("material", "kind", "objective", "detector", "mode", "columns", "rows",
                "x_steps", "y_steps", "speed", "x_speed", "y_speed", "boundary",
-               "empty_frames", "x_limit", "y_limit", "zigzag", "first_axis")
+               "empty_frames", "x_limit", "y_limit", "zigzag", "first_axis", "enhanced")
 READ_TOOLS = ("read_stage", "read_scan", "read_detectors", "read_training", "read_results")
 ACTIONS = (*READ_TOOLS, "move_stage", "edge_top", "edge_bottom", "edge_left", "edge_right", "local_clock", "lookup_scan", "calibrate_axes", "retest_axes", "scan_direction", "corner_top_left", "corner_top_right",
            "corner_bottom_left", "corner_bottom_right", "edit_scan", "undo_scan", "redo_scan", "preview_trial", *TRIAL_REQUESTS, "alerts_voice", "alerts_chat", "alerts_off",

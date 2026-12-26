@@ -342,7 +342,9 @@ class QuickTests(unittest.TestCase):
                     p.transport.signed_in = True
                     p.catalog_ready([{"id": "test", "effort": []}])
                     p.host.expert.setChecked(True)
-                    p.native_mode.trigger()  # Classic structured scan editing
+                    p._comparison = "classic"  # Classic structured scan editing
+                    p.clear_chat()
+                    p.select_efforts()
                     def answer(action, **changes):
                         body = dict(action=action, reply="Review", edits=[
                             dict(field=k, value=v) for k, v in changes.items()])

@@ -74,10 +74,12 @@ class NativeTools(InstrumentTools):
                 for key in ("speed", "x_speed", "y_speed", "source", "explanation"):
                     props.pop(key, None)
                 item["description"] = (
-                    "Preview two positive motor tests. Use steps for both OR x_steps and/or y_steps."
+                    "Preview two positive motor tests. Fresh tests default to at most five steps per axis. "
+                    "Use steps for both OR x_steps and/or y_steps only at the operator's request. "
+                    "If asked to use Stage distances, read and pass them explicitly."
                     if item["name"] == "calibrate_axes" else
                     "Preview a single jog. Use signed motor or a verified view direction. Detection is optional."
-                ) + " Revises matching draft or starts from Stage settings. Opens port chooser if offline. Preserves speeds. No execution."
+                ) + " Revises a matching draft. Opens port chooser if offline. Preserves speeds. No execution."
         if not self.runtime.vision:
             items = [item for item in items if item["name"] != "view"]
         if self.runtime.vision:
@@ -112,6 +114,10 @@ class NativeTools(InstrumentTools):
             spec("request_run", "Wait for one operator decision on the latest jog, axis probe or scan in chat. "
                  "Only for an explicit request to execute. Never retry a declined request."),
             spec("stop_motion", "Request immediate local Stop of active travel or scan."),
+            spec("candidate_field", "Look up a hit in the latest scan without moving. Use 0 for start or "
+                 "a 1-based candidate region number. Several regions can share one positive field. "
+                 "Use this before discussing numbered returns. Never infer positions from counts.",
+                 number=dict(type="integer", minimum=0)),
             spec("check_detector", "Run Find on this turn's microscope frame using the selected detectors. "
                  "Returns measured candidate counts and detector labels, without sending pixels."),
             spec("detector_catalog", "List available bundled Find detector labels for select_detector."),
@@ -129,17 +135,21 @@ class NativeTools(InstrumentTools):
             spec("watch_scan", "Offer recurring read-only observations for the running scan. "
                  "Only on explicit request. Operator chooses counts or images and can stop anytime.",
                  goal=dict(type="string", maxLength=600)),
-            spec("experiment", "Check current training, recent local inspection, orientation and controller events."),
+            spec("experiment", "Check voice and interruption settings, local stop phrase count, current training, "
+                 "recent local inspection, orientation and controller events."),
             spec("notebook", "Offer an editable text report, or ask operator to choose a text, code or CSV file. "
                  "Only text explicitly shared by the user comes back. Pass empty draft for import.",
                  draft=dict(type="string", maxLength=8000)),
             spec("controls", "Offer a local app control for operator review. Connect opens the port chooser "
-                 "and returns the actual result. Other controls are offers. Do not poll pending controls.",
+                 "and returns the actual result. Other controls are offers. Do not poll pending controls. "
+                 "For one pass use seek_edge (first edge) or seek_base (full off-chip field). "
+                 "undo_scan and redo_scan revise the scan draft only.",
                  action=dict(type="string", enum=["connect","load","second","inspect","diagnose","focus",
                      "autofocus","colour","neural","review","slower","origin","visit","alerts_voice",
-                     "alerts_chat","alerts_off","path","preview_trial","retest_axes"]),
+                     "alerts_chat","alerts_off","path","preview_trial","retest_axes","seek_base","seek_edge","undo_scan","redo_scan"]),
                  # A string keeps the tool compatible with providers without union types.
-                 detail=dict(type="string", description="Empty except visit (1-based index) or path (JSON XY pairs).")),
+                 detail=dict(type="string", description="Empty except visit (1-based candidate region number) "
+                             "or path (JSON XY pairs).")),
         ])
         return items
 
@@ -207,8 +217,18 @@ class NativeTools(InstrumentTools):
         if name == "detector_catalog":
             from .library import bundled_detectors
             return text(sorted(bundled_detectors()))
+        if name == "candidate_field":
+            from .scan_memory import candidate_reading
+            try:
+                return text(candidate_reading(p.host.autoscan_tab, args["number"]))
+            except ValueError as error:
+                return text(str(error), True)
         if name == "experiment":
             return text(dict(training=p.training_summary, orientation=p.axes.direction(),
+                             voice=dict(hands_free=p.hands_free.isChecked(), speak_replies=p.speak.isChecked(),
+                                        interrupt_during_playback=p.interrupt_voice,
+                                        realtime=self.runtime.realtime,
+                                        personal_stop_phrase_count=len(p.lab.stops)),
                              last_frame=p.session.read("read_view")["last_frame"],
                              events=[e for _, e in p.session.events]))
         if self.runtime.observing:
@@ -336,7 +356,8 @@ class NativeTools(InstrumentTools):
                 p.apply.setEnabled(False)
             return text(dict(target=target, next_local_review=p.axes.proposal[0],
                              motion=p.axes.describe_draft(), executed=False, approval_scope="one step only",
-                             instruction="Explain the pending step and wait for the operator. Do not poll."))
+                             instruction="Explain the preview. Ask about supervision, clearance on each axis and "
+                                         "physical stop access before suggesting approval. Do not poll."))
         if name == "controls":
             from .local_tools import decode_message
             action, detail = args["action"], args["detail"]
@@ -385,9 +406,8 @@ class NativeTools(InstrumentTools):
         self.owner = None
         self.motion_receipt = None
         before = p.axes.describe_draft()
-        if name in ("calibrate_axes", "move_stage") and before:
-            if (name == "move_stage") != (len(before["moves"]) == 1):
-                args = dict(args, source="stage")
+        if name == "move_stage" and before and len(before["moves"]) != 1:
+            args = dict(args, source="stage")
         if name == "motion_rate":
             axis, rate = args["axis"], args["rev_per_second"]
             if (not before or axis not in [m["motor"] for m in before["moves"]]

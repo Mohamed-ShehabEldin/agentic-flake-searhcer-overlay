@@ -115,8 +115,9 @@ exceptions. Keep the original tabs useful for manual work.
 
 - **Default in-app runtime.** Read [the runtime guide](docs/IN_APP_AGENT.md).
   Stay offline until the user connects. Use the native runtime once a model
-  is available. Keep alternate chat modes in Expert and preserve the current
-  thread when changing menu visibility.
+  is available. Keep one connected chat. Expert and Shortcuts preserve the thread.
+  Older transports are for regression comparisons only. Keep smart scan edits
+  consistent across previews and the dialog. Tilt following needs a current corner.
   Shortcuts are optional. Find counts are instrument readings. Keep one
   microscope capture per turn and stationary field. Sharing pixels requires
   review or an explicit same-chat grant for that area. Never extend it to the
@@ -136,6 +137,10 @@ exceptions. Keep the original tabs useful for manual work.
   changed evidence and declines.
   Compare the actual GUI state and simulated controller log with each answer.
   Keep generated test conversations and account artifacts out of Git.
+  Keep personal stop registration and dispatch local. A fresh direction check
+  without explicit distances proposes at most five steps per axis. Preserve
+  explicit corrections, separate speeds and untouched manual settings. Explain
+  expired inline reviews without rearming them.
 - **Supervised agent test branch.** `supervised.py` shares the provider-specific threads
   with the read-only investigation, resetting them when changing modes. Only a structured
   proposal can reach the existing validators and confirmation UI. Keep model responses,

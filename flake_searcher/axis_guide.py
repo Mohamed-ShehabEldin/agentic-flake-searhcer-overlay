@@ -113,7 +113,7 @@ class AxisGuide:
             if opts.get("motor", expected) != expected:
                 self.panel.say("The proposed axis disagrees with the current test. No motion proposed.")
                 return
-            if prior and "source" not in opts:
+            if len(prior) == 2 and "source" not in opts:
                 edits = (*edits, ("source", "draft"))
         try:
             moves = resolve(self.host, action, edits, self.active(), prior)
@@ -148,7 +148,7 @@ class AxisGuide:
         if move.limited:
             note += " Agent speed capped at 0.1 rev/s."
         if operation == "probe":
-            note += " Watch which side reveals new material."
+            note += " Verify clear travel with the physical stop in reach. Watch which side reveals new material."
             if move.axis == "X":
                 note += f" Y needs a separate approval ({self.moves[1].amount} steps)."
         elif direction and direction.islower():
@@ -157,7 +157,9 @@ class AxisGuide:
             note += " Check for flakes locally after settling."
         if move.compare:
             note += " Compare two views locally after settling."
-        note += " Check clearance. The stage stays there."
+        if operation != "probe":
+            note += " Check clearance."
+        note += " The stage stays there."
         self.propose(operation, note, f"Move {move.label()} · {move.speed:g} rev/s", move)
         if move.detect:
             self.panel.suggest("Cancel")

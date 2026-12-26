@@ -11,11 +11,11 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**New in v0.5.12** · The [in-app agent](docs/IN_APP_AGENT.md) gets the
-connection result from the port chooser, shows jog and scan decisions in chat,
-and can prepare a camera-guided chip boundary search. Enter can interrupt a
-reply with a correction. A lost controller reply ends travel and reports
-the failed command stage and acknowledged steps. Physical operation still
+**New in v0.5.13** · Use one [in-app conversation](docs/IN_APP_AGENT.md)
+to inspect the view, find an edge, draft a smart scan, follow tilt on request
+and ask questions during a run. Shortcuts and Expert keep the conversation.
+Fresh direction checks propose at most five steps per axis unless a distance
+is specified. Check clearance even for small steps. Physical operation still
 needs bench validation.
 
 Both **Find** lists show the exact filenames on disk,
@@ -38,11 +38,11 @@ detector type. Use **Examples…** to pick a bundled detector again.
 
 Open **Agent**, connect your provider and choose a model.
 **In-app agent** starts automatically. Keep that conversation open during
-scans. **Expert** reveals other chat modes. Start with the stage disconnected
+scans. Start with the stage disconnected
 and ask the agent to inspect settings without moving anything.
 
 [In-app agent, saved chats and scan updates](docs/IN_APP_AGENT.md) ·
-[Supervised assistant](docs/AGENT_GUIDE.md#try-the-supervised-agent) ·
+[Scan and voice guide](docs/AGENT_GUIDE.md) ·
 [External agent link](docs/EXTERNAL_AGENT.md)
 
 Already installed? [Open Agentic again](#open-agentic-again-on-windows) · [Update or go back](#update-or-go-back-to-an-older-version)
@@ -82,14 +82,14 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.12**. To go back,
+   the internet to see new releases. Choose **v0.5.13**. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
    Next time, use **Start Agentic Flake Searcher.cmd**.
 
 Older copies of **Check Agentic Windows.cmd** look for the old model folders.
-Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.12\deploy`
+Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.13\deploy`
 or extract the latest small launcher ZIP. The existing Start and Choose
 shortcuts still work.
 
@@ -328,8 +328,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.12/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.12/models/examples/` | All 70 bundled detectors |
+| `app/v0.5.13/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.13/models/examples/` | All 70 bundled detectors |
 | `flakes/` | 112 shared example photos grouped by material, target and magnification |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
@@ -339,8 +339,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.12` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.12/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.13` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.13/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

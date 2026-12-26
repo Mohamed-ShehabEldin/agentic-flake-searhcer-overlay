@@ -82,12 +82,14 @@ class LabTests(unittest.TestCase):
 
     def test_provider_selection_and_plain_answers_never_dispatch_actions(self):
         panel = self.p
-        self.assertFalse(panel.investigate.isVisible())
+        self.assertIsNone(panel._comparison)
         panel.provider.setCurrentIndex(CLAUDE)
         panel.api_key = "placeholder"
         panel.list_models(["test-claude"])
         panel.host.expert.setChecked(True)
-        panel.investigate.trigger()
+        panel._comparison = "readings"
+        panel.clear_chat()
+        panel.select_efforts()
         lab = panel.other_lab
         with patch.object(lab.transport, "cloud") as cloud, patch.object(panel, "resolve_choice",
                                                             side_effect=AssertionError):
@@ -109,9 +111,9 @@ class LabTests(unittest.TestCase):
             panel.provider.setCurrentIndex(CHATGPT)
             self.assertFalse(lab.messages)
             self.assertIsNone(lab.key)
-            self.assertFalse(panel.investigate.isChecked())
+            self.assertIsNone(panel._comparison)
             panel.provider.setCurrentIndex(OFFLINE)
-            self.assertFalse(panel.investigate.isVisible())
+            self.assertIsNone(panel._comparison)
 
     def test_provider_native_calls_and_boundaries(self):
         lab = self.p.other_lab
@@ -158,7 +160,9 @@ class LabTests(unittest.TestCase):
 
     def test_typed_followup_while_waiting_does_not_discard_thread(self):
         self.p.provider.setCurrentIndex(CLAUDE)
-        self.p.investigate.trigger()
+        self.p._comparison = "readings"
+        self.p.clear_chat()
+        self.p.select_efforts()
         self.p.other_lab.request = True
         self.p.entry.setText("revisit the same idea")
         self.p.entry.returnPressed.emit()
@@ -169,7 +173,9 @@ class LabTests(unittest.TestCase):
 
     def test_stop_does_not_go_to_model(self):
         self.p.provider.setCurrentIndex(CLAUDE)
-        self.p.investigate.trigger()
+        self.p._comparison = "readings"
+        self.p.clear_chat()
+        self.p.select_efforts()
         self.p.other_lab.request = True
         with patch.object(self.p, "stop_scan") as stop:
             self.t.send("stop")

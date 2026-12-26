@@ -90,7 +90,7 @@ def coach(review, agent):
         field.clear()
         agent.training_answer = done
         answer.setText("Waiting for your assistant…")
-        if agent.native_mode.isChecked():
+        if agent.in_app:
             import json
             agent.line("You", question)
             agent.native.ask("Training review. Advice only. Summary of confirmed data " +
@@ -108,7 +108,7 @@ def coach(review, agent):
     dialog.exec_()
     if agent.training_answer is done:
         agent.training_answer = None
-        if agent.native_mode.isChecked():
+        if agent.in_app:
             agent.native.cancel_reply()
         else:
             agent.cancel()

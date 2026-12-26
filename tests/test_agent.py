@@ -168,7 +168,9 @@ class AgentTests(unittest.TestCase):
         p.transport.signed_in = True
         self.window.expert.setChecked(True)
         p.list_models(['fixture'])
-        p.native_mode.trigger()  # Exercise classic controls explicitly.
+        p._comparison = "classic"  # Exercise classic controls explicitly.
+        p.clear_chat()
+        p.select_efforts()
         self.window.A_Eye_Tab.select_model(str(starter_path("bn-thin-5x")))
         with patch.object(p.transport, "codex") as ask, patch.object(p, "capture") as capture:
             p.shortcut("inspect")
@@ -319,7 +321,9 @@ class AgentTests(unittest.TestCase):
         p.transport.signed_in = True
         self.window.expert.setChecked(True)
         p.catalog_ready([dict(id="fixture", vision=True)])
-        p.native_mode.trigger()  # Exercise classic controls explicitly.
+        p._comparison = "classic"  # Exercise classic controls explicitly.
+        p.clear_chat()
+        p.select_efforts()
         image = np.zeros((64, 80, 3), np.uint8)
         with patch.object(self.window.image_frame_manager, "get_screenshot", return_value=image) as shot, \
                 patch("flake_searcher.agent_tab.QMessageBox.exec_", return_value=QMessageBox.Yes), \
@@ -353,7 +357,9 @@ class AgentTests(unittest.TestCase):
         p.transport.signed_in = True
         self.window.expert.setChecked(True)
         p.list_models(['fixture'])
-        p.native_mode.trigger()  # Exercise classic controls explicitly.
+        p._comparison = "classic"  # Exercise classic controls explicitly.
+        p.clear_chat()
+        p.select_efforts()
         with patch.object(p.transport, "codex"):
             self.send("Ask AI to find the western boundary")
             p.receive(parse_reply('{"reply":"Review","action":"edge_left"}'))

@@ -37,11 +37,15 @@ class LabGuide:
             return Reply("Extra phrases cleared. The built-in stop commands remain active.")
         match = re.fullmatch(r"(?:when|if) i say (.{2,60}?) (?:you |please |you should )?stop(?: the (?:motor|scan|stage))?", text)
         if match:
-            phrase = match[1]
-            if len(self.stops) >= 16 or phrase in ("stop listening", "confirm return", "cancel", "mute"):
+            phrase = match[1].strip("' ")
+            reserved = ("stop listening", "confirm return", "cancel", "mute", "list stop phrases",
+                        "my stop phrases", "clear stop phrases", "forget stop phrases")
+            if (len(phrase) < 2 or len(self.stops) >= 16
+                    or any(cmd == phrase or cmd.startswith(phrase + " ") for cmd in reserved)):
                 return Reply("Choose another phrase or clear stop phrases first.")
             self.stops.add(phrase)
-            return Reply(f"“{phrase}” requests a stop for this app session. Say it on its own while listening.")
+            return Reply(f"Stop phrase set for this app session. Start a message with “{phrase}” "
+                         "or say it first while listening. Use Stop or Esc for an urgent stop.")
         return None
 
     def choose_number(self, message):

@@ -30,7 +30,7 @@ class ScanObserver:
 
     def configure(self, goal=None):
         r, p, scan = self.runtime, self.panel, self.scan
-        if not scan.worker or not p.model_ready() or r.realtime or not p.native_mode.isChecked():
+        if not scan.worker or not p.model_ready() or r.realtime or not p.in_app:
             p.line("App", "Start a scan and connect a text agent first.")
             return False
         identity, worker = r.current(), scan.worker

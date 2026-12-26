@@ -11,6 +11,9 @@ def smart_scan_checks():
     return {
         "sensor": "screen capture, no independent camera freshness sensor",
         "boundary": "color match to operator reference, base below 2% chip",
+        "coverage": "horizontal or vertical first, 1–5 consecutive base frames before turning. "
+                    "Enhanced Smart Scan offers experimental tilt correction from a verified corner. "
+                    "It cannot guarantee complete coverage of irregular chips.",
         "automatic_halt": ["three exactly identical images after motion before a further move",
                            "possible large clipped glare or strong uniform channel shift",
                            "capture failure", "reviewed travel limits"],

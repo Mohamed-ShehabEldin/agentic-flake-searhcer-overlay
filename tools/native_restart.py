@@ -42,7 +42,7 @@ def trial(provider, model, key, folder):
         panel.model.setCurrentIndex(idx)
         if provider == OLLAMA:
             wait_until(lambda: (panel.model.currentData() or {}).get("checked"), 15)
-        if not panel.native_mode.isChecked():
+        if not panel.in_app:
             raise RuntimeError("Native agent did not start.")
         r = panel.native
         r.archive = Archive(r.current())

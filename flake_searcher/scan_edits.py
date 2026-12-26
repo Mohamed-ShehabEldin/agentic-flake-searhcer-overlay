@@ -5,7 +5,7 @@ from .agent import SCAN_FIELDS
 from .lab_guide import KINDS, MATERIALS
 from .scan_memory import NUMBERS
 
-SMART = {"boundary", "empty_frames", "x_limit", "y_limit"}
+SMART = {"boundary", "empty_frames", "x_limit", "y_limit", "enhanced"}
 GRID = {"rows", "columns", "x_speed", "y_speed", "zigzag"}
 ATTR = {"x_steps": "dx", "y_steps": "dy", "columns": "nx", "rows": "ny",
         "x_speed": "sx", "y_speed": "sy", "empty_frames": "gap"}
@@ -33,6 +33,8 @@ def settings(plan):
 
 def validate_plan(plan):
     plan.validate()
+    if plan.enhanced and (plan.mode != "base" or (plan.dx if plan.vertical else plan.dy) < 2):
+        raise ValueError("Following tilt needs smart scan and at least two steps between passes.")
     if not (1 <= plan.gap <= 5 and plan.boundary in ("base", "edge")
             and 1 <= plan.x_limit <= 20000 and 1 <= plan.y_limit <= 20000):
         raise ValueError("Use 1–5 empty frames and travel limits of 1–20000 steps.")
@@ -63,7 +65,7 @@ def revise(plan, edits):
         if mode == "smart":
             changes.update(mode="base", sy=plan.sx, zigzag=True)
         else:
-            changes.update(mode="grid")
+            changes.update(mode="grid", enhanced=False)
         if ("mode" in fields or mode != settings(plan)["mode"]
                 or fields.keys() & {"columns", "rows"}):
             changes["trial_only"] = False
@@ -87,14 +89,14 @@ def revise(plan, edits):
             continue
         if name in ("material", "kind", "objective"):
             changes["photos_only"] = False
-        if name in ("material", "kind", "boundary", "zigzag"):
+        if name in ("material", "kind", "boundary", "zigzag", "enhanced"):
             allowed = {"kind": KINDS.values(), "material": MATERIALS.values(),
-                       "zigzag": ("yes", "no"), "boundary": ("base", "edge")}[name]
+                       "enhanced": ("yes", "no"), "zigzag": ("yes", "no"), "boundary": ("base", "edge")}[name]
             if value not in allowed:
                 raise ValueError("Please clarify the " + name + ".")
             if name == "material" and value != plan.material and plan.material and "kind" not in fields:
                 changes["kind"] = ""
-            changes[name] = value == "yes" if name == "zigzag" else value
+            changes[name] = value == "yes" if name in ("zigzag", "enhanced") else value
         elif name == "objective":
             if value != "auto" and not re.fullmatch(r"[1-9][0-9]{0,2}", value):
                 raise ValueError("Give an objective like 5x or 100x.")

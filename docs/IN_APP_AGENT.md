@@ -13,10 +13,18 @@ Available since Agentic Flake Searcher v0.5.0. Start with the stage disconnected
    before approving anything. A reply can be wrong even when it sounds confident.
 4. Choose **Clear** for a fresh session. On a shared PC sign out of the provider and browser.
 
-**Expert** reveals alternate modes without interrupting your chat. Selecting
-**Switch to classic chat**, **Supervised agent** or **Investigate · read only**
-starts a new conversation. Save your chat first. Use **Start in-app agent**
-to return. The **Offline guide** remains available without an account.
+**Expert** and **Shortcuts** keep the same conversation. Use the same chat
+to inspect a field, ask about results or revise a scan. Selecting the same
+model again preserves the thread. Changing provider or model starts fresh.
+The **Offline guide** remains available without an account.
+
+Ask for a specific side or corner to preview navigation. For one pass, specify
+whether to stop at the first chip edge or continue to a whole off-chip field.
+A smart zigzag normally turns after one whole off-chip field. Increase the
+count to bridge a short gap. Ask for **Enhanced smart scan** to follow tilt
+from a verified corner, with at least two steps between passes. Check the
+first direction, turn rule, limits and detector in the preview. You can undo
+and redo plan edits. This cannot reverse physical travel.
 
 ## Which agent runs?
 
@@ -68,7 +76,7 @@ happen in one exchange. The runtime has a finite context.
   most 12 text pairs and 12,000 characters in memory, with limits of 2,000 characters
   per user message and 3,000 per assistant answer. It excludes unfinished requests,
   image attachments, tool calls and approvals. A reply may still mention image contents.
-  Verify current readings before continuing. Switching accounts, models or modes or
+  Verify current readings before continuing. Switching accounts or models or
   choosing **Clear** forgets this history. There is no automatic command replay.
 - For another day, choose **Shortcuts → Save conversation…** to review and save
   visible text locally. Choose **Open notes or files…**, open the file, keep the relevant
@@ -122,6 +130,10 @@ works, check the stage and request a fresh preview before taking action.
   prepare the existing local camera-guided search. Confirm directions first.
   Review the substrate and limits in the chip preview before starting.
 - The runtime can prepare and revise moves, axis tests and scan settings.
+  In the development build, an initial axis test with unspecified distances
+  proposes up to five steps per motor. Check clearance even for a small test.
+  Asking for Stage distances or revising a previous draft can propose larger
+  values. The manual controls stay unchanged. An expired review needs a new preview.
   Distance edits preserve the speed for the same motor. Speed changes use a separate
   action. Check the actual signed step count and rev/s in the app.
   A request to run shows a review in chat. Choose the labelled action or **Decline**.
@@ -141,6 +153,21 @@ works, check the stage and request a fresh preview before taking action.
 - **Stop** and **Esc** work locally. Keep the physical disconnect accessible.
   An in-flight command can finish. Never depend on a cloud response or speech for stopping.
 
+## Personal stop phrases in the development build
+
+Type **When I say red kettle, you stop**. Wait for the app to confirm,
+then use **List stop phrases** to check or **Clear stop phrases** to forget
+them. Phrases are shared across chats in this app until cleared or the app
+exits. Choose something distinctive. The phrase must start the submitted
+message or recognized utterance, as whole words. For example, “Red kettle!
+Go back” requests a stop and ignores the return instruction. Request a return
+separately after checking the position.
+
+The dictation mic only edits a draft. Hands-free mode needs a listening
+microphone. Realtime mode checks the completed user transcript, after audio
+has gone to the provider. Recognition can be late or wrong. Keep the physical
+stop accessible.
+
 ## Watch a scan
 
 Keep the same in-app conversation before, during and after a scan. The menu
@@ -152,6 +179,10 @@ start or a numbered candidate. Check and approve each return. The app uses
 the recorded field position from the most recent scan on the same connection
 with unchanged Z. Several regions can share a field and overlap can count a
 flake more than once. The start position is a corner only if you began there.
+In the development build, ask which field contains a numbered candidate
+before deciding to return. The agent can read the recorded field and start
+in controller steps without moving. For example, if the first field has two
+regions, candidate 2 is still in that field.
 
 Start the scan, return to Agent and choose **Shortcuts → Watch this scan…** or ask
 the agent to monitor it. Enter the scientific objective and approve counts or, on

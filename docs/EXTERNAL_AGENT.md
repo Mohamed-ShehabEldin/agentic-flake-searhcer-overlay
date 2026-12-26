@@ -43,8 +43,7 @@ tool trace as well as the answer. The simulator cannot confirm motion.
 1. Start with the stage disconnected. Use a trusted agent
    on this computer with local stdio MCP support. Keep its own computer permissions
    restricted. Check what it sends to its provider.
-2. Enable **Expert**. In **Agent**, use the **Offline guide** or switch to
-   classic chat. Open **Link external agent** in the bottom menu and read the disclosure. Choose
+2. Enable **Expert**. In **Agent**, use the **Offline guide**. Open **Link external agent** in the bottom menu and read the disclosure. Choose
    **Show Details** and copy the temporary command and argument list. Use these
    values for this session in your agent. Replace the simulator entry if present.
    Keep each argument separate. Keep the session address private.
@@ -76,6 +75,6 @@ The Codex CLI was exercised with simulated instruments. Other MCP clients,
 including Claude Code or a client running a local Ollama model, need their own
 compatibility checks. A model API key alone does not supply a client. A client
 may support text tools but lack images or voice. Provider costs and retention
-policies apply. The built-in supervised chat and its speech settings are separate.
+policies apply. The in-app chat and its speech settings are separate.
 
 For repeatable comparison inputs, see the [developer evaluation guide](../AGENTS.md#repeat-the-same-conversation-inside-and-outside-the-app).
