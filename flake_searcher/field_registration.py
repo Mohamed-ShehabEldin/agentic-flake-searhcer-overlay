@@ -20,13 +20,16 @@ class Shift:
                 f"({self.inliers} matching features)")
 
 
+def landmark_mask(rgb):
+    """Exclude vivid red annotation lines and their borders from local tracking."""
+    ink = cv2.inRange(rgb, (191, 0, 0), (255, 37, 37))
+    return 255 - cv2.dilate(ink, np.ones((15, 15), np.uint8))
+
+
 def features(rgb):
     if rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.dtype != np.uint8 or min(rgb.shape[:2]) < 64:
         raise ValueError("Invalid or too small a field.")
-    # Mask the bright red ImageView annotation and its edges, not reddish substrates.
-    r, g, b = cv2.split(rgb)
-    ink = (r > 190) & (g < 38) & (b < 38)
-    mask = 255 - cv2.dilate(ink.astype('uint8') * 255, np.ones((15, 15), np.uint8))
+    mask = landmark_mask(rgb)
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     scale = min(1., 1800 / max(gray.shape))
     if scale < 1:

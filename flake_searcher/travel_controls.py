@@ -371,7 +371,7 @@ class Supervisor(QObject):
             for axis, sign in search.targets:
                 motor, direction = search.axes.command(axis, sign)
                 bounds.append(f"{motor} {direction * search.limits[motor]:+d} max "
-                              f"({search.increments[motor]} steps at {search.speeds[motor]:g} rev/s)")
+                              f"(up to {search.increments[motor]} steps at {search.speeds[motor]:g} rev/s)")
             return f"Finding {search.corner}. Use Stop or Esc. Reviewed travel " + " then ".join(bounds) + "."
         return "Moving. Use Stop or Esc to interrupt."
 

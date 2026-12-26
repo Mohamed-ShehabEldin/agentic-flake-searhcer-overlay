@@ -157,8 +157,11 @@ exceptions. Keep the original tabs useful for manual work.
   Keep generated test conversations and account artifacts out of Git.
   Keep personal stop registration and dispatch local. A fresh direction check
   without explicit edits uses Stage steps and speeds (1,000 at 0.4 rev/s initially).
-  Use the same defaults for jogs and boundary previews. Shorten the final
-  increment to respect limits. Smart scans use one shared speed. Preserve
+  Boundary previews default to a 3,000-step ceiling per axis, overridden by
+  explicit Stage edits. Start with up to 1,000 steps and adapt to measured
+  shift. No movement during the two-frame settling recheck. Preserve the
+  finite reviewed bounds, 200-check cap per axis and 180-second deadline.
+  Shorten the final increment to respect limits. Smart scans use one shared speed. Preserve
   explicit corrections, separate speeds and untouched manual settings.
   Acknowledged steps are not proof of travel. An unclear observation ends
   the check without guessing a side, advancing to Y or retrying. Explain

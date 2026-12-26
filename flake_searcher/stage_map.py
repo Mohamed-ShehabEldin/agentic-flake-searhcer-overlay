@@ -122,13 +122,14 @@ def edge_distance(mask, side):
     return float(np.median(depths))
 
 
-MAX_SEARCH_STEPS = 100_000
+MAX_SEARCH_INCREMENT = 3_000
+MAX_SEARCH_STEPS = 1_000_000
 DEFAULT_SEARCH_STEPS = 100_000
 
 
 class CornerSearch:
     """Inspect a fresh frame before each bounded single-axis movement."""
-    def __init__(self, plan, axes, corner, *, increments=(1000, 1000), limits=(DEFAULT_SEARCH_STEPS,) * 2,
+    def __init__(self, plan, axes, corner, *, increments=(MAX_SEARCH_INCREMENT,) * 2, limits=(DEFAULT_SEARCH_STEPS,) * 2,
                  speeds=(.4, .4)):
         if not isinstance(axes, Axes):
             raise ValueError("Choose a corner and verify both axes.")
@@ -137,7 +138,7 @@ class CornerSearch:
         self.targets = seek_axes(corner)
         if (len(increments) != 2 or len(limits) != 2 or
                 any(type(n) is not int or not 1 <= n <= high
-                    for pair, high in ((increments, 1000), (limits, MAX_SEARCH_STEPS)) for n in pair)):
+                    for pair, high in ((increments, MAX_SEARCH_INCREMENT), (limits, MAX_SEARCH_STEPS)) for n in pair)):
             raise ValueError("Invalid corner pitch or travel limit.")
         if len(speeds) != 2 or any(not .008 <= speed <= .4 for speed in speeds):
             raise ValueError("Check the Stage speeds before searching.")
@@ -150,18 +151,60 @@ class CornerSearch:
         self.previous = None
         self.visits = {"X": 0, "Y": 0}
 
-    def observe(self, rgb):
+    def _confirm_shift(self, rgb, worker):
+        axis, sign, amount = self.pending
+
+        def measure(view):
+            if np.array_equal(view, self.previous):
+                raise framing.UnconfirmedShift("Identical views. Verify the camera and motor response.")
+            return framing.progress(self.previous, view, axis, sign)
+
+        try:
+            distance = measure(rgb)
+        except framing.UnconfirmedShift as first:
+            if worker is None:
+                raise
+            worker.progress.emit(f"Checking two fresh views after {amount} steps. Stage paused.")
+            # Retain the pre-move reference. Never send another step to resolve
+            # an ambiguous frame. A reversed or off-axis result stops immediately.
+            samples = []
+            for _ in range(2):
+                worker.halt.wait(.20)
+                worker.guard()
+                rgb = worker.read_frame()
+                worker.guard()
+                if self.plan.mask(rgb).mean() < .08:
+                    raise ValueError("Chip lost during the stationary check.")
+                if samples and np.array_equal(samples[-1][0], rgb):
+                    raise ValueError("Identical views during the stationary check.")
+                try:
+                    samples.append((rgb.copy(), measure(rgb)))
+                except framing.UnconfirmedShift as error:
+                    raise ValueError(f"{error} No further move after stationary recheck.") from first
+            distance = samples[-1][1]
+            if (abs(distance - samples[0][1]) > .003 or
+                    max(item[1] for item in samples) > .30):
+                raise ValueError("Fresh views disagree on shift. Check camera settling.")
+        if distance > .30:
+            raise ValueError(f"Large field shift ({distance:.1%}). Reduce the search increment.")
+        self.rate[axis] = distance / amount
+        return rgb
+
+    def observe(self, rgb, worker=None):
         mask = self.plan.mask(rgb)
         if mask.mean() < .08:
             raise ValueError("Chip lost. Reposition and sample bare chip again.")
-        if self.previous is not None and np.array_equal(rgb, self.previous):
-            raise ValueError("Identical views. Verify the camera and motor response.")
         if self.pending:
             axis, sign, amount = self.pending
-            distance = framing.progress(self.previous, rgb, axis, sign)
-            self.rate[axis] = distance/amount
-            if distance > .30:
-                raise ValueError("Large field shift. Reduce the search increment.")
+            try:
+                confirmed = self._confirm_shift(rgb, worker)
+            except ValueError as error:
+                motor, delta = self.axes.command(axis, sign * amount)
+                raise ValueError(f"After {motor} {delta:+} steps: {error}") from error
+            if confirmed is not rgb:
+                rgb, mask = confirmed, self.plan.mask(confirmed)
+        elif self.previous is not None and np.array_equal(rgb, self.previous):
+            raise ValueError("Identical views. Verify the camera and motor response.")
         self.previous = rgb.copy()
         count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
         if count < 2:
@@ -183,9 +226,13 @@ class CornerSearch:
                 raise ValueError(f"{side.capitalize()} edge not found. Search limit reached "
                                  f"after {self.used[motor]} {motor} steps. Review clearance and limits.")
             count = min(remaining, self.increments[motor])
-            if axis in self.rate:
-                # Approach with roughly 15% strides, taper when the edge first appears.
-                stride = .15 if not depth else max(.035, .12-depth)
+            if axis not in self.rate:
+                # Until scale is known, a full 3000 can move over half a field.
+                count = min(count, 1000)
+            else:
+                # Keep enough of the field for registration. Slow near an edge.
+                target = .18 if self.visits[axis] == 1 else .23
+                stride = target if not depth else max(.035, .12-depth)
                 count = min(count, max(1, round(stride/self.rate[axis])))
             self.used[motor] += count
             self.visits[axis] += 1
@@ -198,7 +245,7 @@ class CornerSearch:
         for index in range(limit+1):
             worker.halt.wait(.25)
             worker.guard()
-            move = self.observe(worker.read_frame())
+            move = self.observe(worker.read_frame(), worker)
             if move is None:
                 detail = (f"Both edges visible at the {self.corner}" if len(self.targets) == 2 else
                           f"{self.corner.capitalize()} edge visible")

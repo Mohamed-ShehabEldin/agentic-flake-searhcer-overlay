@@ -38,7 +38,7 @@ class Navigation(unittest.TestCase):
             if not move:
                 break
             axis, n = move
-            self.assertLessEqual(abs(n), 1000)
+            self.assertLessEqual(abs(n), 3000)
             if axis == "Y":
                 self.assertGreater(n, 0)
                 y -= round(n * (.035 if i == 0 else .055))
@@ -79,8 +79,8 @@ class Navigation(unittest.TestCase):
     def test_long_search_still_checks_each_increment_and_stops_at_signed_limit(self):
         axes = Axes("up", "left")
         with self.assertRaises(ValueError):
-            CornerSearch(ChipPlan(CHIP), axes, "top left", limits=(100001, 100))
-        search = CornerSearch(ChipPlan(CHIP), axes, "top left", limits=(99987, 100000))
+            CornerSearch(ChipPlan(CHIP), axes, "top left", limits=(1000001, 100))
+        search = CornerSearch(ChipPlan(CHIP), axes, "top left", increments=(1000, 1000), limits=(99987, 100000))
         view = np.full((120, 160, 3), CHIP, np.uint8)
         with patch.object(framing, "progress", return_value=.11) as measured:
             for i in range(100):
@@ -100,8 +100,70 @@ class Navigation(unittest.TestCase):
             self.assertEqual(search.observe(sheet[400:760, 400:880]), ("Y", 320))
             after = sheet[y:y+360, 400:880].copy()
             after[4, 6] = 0
-            with self.assertRaisesRegex(ValueError, "reversed|landmarks"):
+            with self.assertRaisesRegex(ValueError, "reversed|landmarks|No clear image motion"):
                 search.observe(after)
+
+    def test_boundary_default_and_operator_limits(self):
+        search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left",
+                              limits=(1000000, 4475))
+        self.assertEqual(search.increments, {"X": 3000, "Y": 3000})
+        view = np.full((120, 160, 3), CHIP, np.uint8)
+        with patch.object(framing, "progress", return_value=.05):
+            for i, amount in enumerate((1000, 3000, 475)):
+                view[0, 0] = i
+                self.assertEqual(search.observe(view), ("Y", amount))
+            view[0, 0] = 4
+            with self.assertRaisesRegex(ValueError, "limit reached"):
+                search.observe(view)
+        self.assertEqual(search.used, {"X": 0, "Y": 4475})
+
+    def test_search_delayed_frame_requires_two_fresh_confirmations(self):
+        from unittest.mock import Mock
+        sheet = surface()
+        first = sheet[410:770, 400:880].copy()
+        for change in ("settled", "identical", "disagrees", "reverse", "cancel"):
+            worker = Mock()
+            search = CornerSearch(ChipPlan(CHIP), Axes("right", "up"), "top left")
+            self.assertEqual(search.observe(first), ("Y", 1000))
+            after = sheet[350:710, 400:880].copy()
+            repeat = after.copy()
+            repeat[0, 0] = 0
+            if change == "disagrees":
+                repeat = sheet[339:699, 400:880].copy()
+            if change == "identical":
+                repeat = after.copy()
+            worker.read_frame.side_effect = (after, repeat)
+            if change == "cancel":
+                worker.guard.side_effect = InterruptedError()
+            if change == "settled":
+                self.assertEqual(search.observe(first, worker)[0], "Y")
+                self.assertEqual(worker.read_frame.call_count, 2)
+            else:
+                if change == "reverse":
+                    with self.assertRaisesRegex(ValueError, "reversed"):
+                        search.observe(sheet[470:830, 400:880], worker)
+                    worker.read_frame.assert_not_called()
+                elif change == "cancel":
+                    with self.assertRaises(InterruptedError):
+                        search.observe(first, worker)
+                    worker.read_frame.assert_not_called()
+                else:
+                    with self.assertRaisesRegex(ValueError, "disagree|Identical"):
+                        search.observe(first, worker)
+                self.assertEqual(search.used, {"X": 0, "Y": 1000})
+            worker.move.assert_not_called()
+
+    def test_periodic_field_and_static_markup_cannot_establish_motion(self):
+        import cv2
+        tile = np.random.default_rng(4).integers(80, 144, (48, 48, 3), dtype=np.uint8)
+        frame = np.tile(tile, (8, 10, 1))
+        shifted = np.roll(frame, 48, axis=0)
+        for rgb in (frame, shifted):
+            cv2.rectangle(rgb, (75, 130), (380, 320), (255, 0, 0), 3)
+        shifted[0, 0] = 75
+        with self.assertRaises(ValueError):
+            framing.progress(frame, shifted, "Y", 1)
+        self.assertEqual(framing.field_registration.landmark_mask(frame)[130, 90], 0)
 
     def test_framing_backlash_and_fractional_last_increment(self):
         sheet = surface()

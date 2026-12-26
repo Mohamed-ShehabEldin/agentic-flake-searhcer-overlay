@@ -6,7 +6,11 @@ from . import field_registration
 from .trial import displacement
 
 
-class InsufficientFeatures(ValueError):
+class UnconfirmedShift(ValueError):
+    """No useful displacement yet. A fresh image may settle the question."""
+
+
+class InsufficientFeatures(UnconfirmedShift):
     """No trustworthy vector. A visible substrate strip may still be measurable."""
 
 
@@ -23,7 +27,10 @@ def progress(before, after, axis, sign):
     """Positive logical X reveals right. Positive Y reveals top."""
     if before.shape != after.shape:
         raise ValueError("Capture size changed. Check the overlay.")
-    vector = displacement(sample(before), sample(after))
+    a, b = sample(before), sample(after)
+    masks = [cv2.resize(field_registration.landmark_mask(frame), a.shape[::-1],
+                        interpolation=cv2.INTER_NEAREST) for frame in (before, after)]
+    vector = displacement(a, b, *masks)
     if vector is None:
         # Use the same pair at higher resolution. A measured zero, reversed
         # or off-axis vector must never fall through to a second opinion.
@@ -37,8 +44,12 @@ def progress(before, after, axis, sign):
     dx, dy = vector
     along, across = (-dx, dy) if axis == "X" else (dy, dx)
     distance = float(along * np.sign(sign))
-    if not np.isfinite(vector).all() or distance < .003:
-        raise ValueError("Missing or reversed image motion. Check the feed and motor directions.")
+    if not np.isfinite(vector).all():
+        raise ValueError("Invalid image displacement.")
+    if distance <= -.003:
+        raise ValueError(f"Image motion reversed ({abs(distance):.2%} of the field). Check motor directions.")
     if distance > .45 or abs(across) > max(.015, distance*.4):
-        raise ValueError("Unexpected image motion. Check direction and reduce the step size.")
+        raise ValueError(f"Unexpected image motion ({distance:.2%} along, {across:.2%} across). Check direction and step size.")
+    if distance < .003:
+        raise UnconfirmedShift(f"No clear image motion ({distance:+.2%} of the field, minimum 0.30%).")
     return distance

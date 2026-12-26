@@ -169,9 +169,17 @@ stage disconnected until you know how to stop the equipment safely.
    an edge question, **“right”** proposes a small jog. Open the preview, click bare substrate and check
    that green covers the chip. Verify the signed motor limits and
    approve. Agent seeks the top or bottom first, then the side, reading
-   a fresh frame after each increment. Check the Stage step sizes (up to
-   1,000). The goal is the visible boundary. The initial 100,000 steps per
-   motor is a search ceiling, not a distance measurement. Enter only distances
+   a fresh frame after each increment. Edge and corner previews default to
+   3,000 steps per camera check. Editing an axis step size in Stage overrides
+   that default for the axis. Manual jog and direction probe defaults stay at
+   1,000. The first measurement uses up to 1,000 steps on each axis. Further
+   increments adapt to keep overlapping texture visible and shorten near an edge.
+   If the first image looks stationary or lacks landmarks, the stage pauses
+   while two fresh views are checked against the original field. Unclear or
+   inconsistent results end the search. Reversed motion stops it immediately.
+   Each motor starts with a 100,000-step travel ceiling. The limit box accepts
+   up to 1,000,000, but time and camera-check limits can stop it much sooner.
+   Enter only distances
    checked clear from this position. Check the signed totals and tick
    the clearance box to enable **Find**. Editing a value clears the box.
    The supplied XY stage checks the speed at the start of each increment

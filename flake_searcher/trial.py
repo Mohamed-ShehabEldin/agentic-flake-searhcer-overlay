@@ -11,13 +11,13 @@ def thumbnail(bgr):
     return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
 
 
-def displacement(a, b):
+def displacement(a, b, mask_a=None, mask_b=None):
     """Estimate translation from mutually distinctive features, in frame fractions."""
     if a.shape != b.shape or min(a.shape) < 80:
         return None
     orb = cv2.ORB_create(nfeatures=650, fastThreshold=9)
-    first, desc_a = orb.detectAndCompute(a, None)
-    second, desc_b = orb.detectAndCompute(b, None)
+    first, desc_a = orb.detectAndCompute(a, mask_a)
+    second, desc_b = orb.detectAndCompute(b, mask_b)
     if desc_a is None or desc_b is None or min(len(desc_a), len(desc_b)) < 12:
         return None
     matches = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(desc_a, desc_b, k=2)

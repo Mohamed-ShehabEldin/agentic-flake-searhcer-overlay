@@ -387,6 +387,26 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.mc.ser.writes, ["S 195", "Y 50"])
         self.assertFalse(self.p.axes.corner())
 
+    def test_fresh_boundary_review_uses_3000_without_enlarging_manual_moves(self):
+        from flake_searcher.main_window import MainWindow
+        fresh = MainWindow()
+        self.addCleanup(fresh.deleteLater)
+        fresh.manual_tab.motion_controller = self.mc
+        panel = fresh.agent
+        panel.axes.binding, panel.axes.mapping = self.mc.connection_id, Axes("right", "up")
+        seen = []
+        def cancel(d):
+            seen.append([d.pitch[a].value() for a in "XY"])
+            self.assertEqual(d.caps["X"].maximum(), 1000000)
+            return 0
+        with patch.object(ChipDialog, "exec_", new=cancel), patch.object(
+                fresh.image_frame_manager, "get_screenshot", return_value=field()):
+            panel.axes.begin("top left")
+            panel.apply.click()
+        self.assertEqual(seen, [[3000, 3000]])
+        self.assertEqual(fresh.manual_tab.y_angle_bx.value(), 1000)
+        self.assertEqual(self.mc.ser.writes, [])
+
     def test_corner_review_uses_live_stage_speed_and_distance(self):
         self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
         for a in "xy":

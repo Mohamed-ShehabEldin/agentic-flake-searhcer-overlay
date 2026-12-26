@@ -10,7 +10,7 @@ from .trial import thumbnail
 from .chip_dialog import ChipDialog
 from .scan_memory import normalize
 from .stage_map import (Axes, CORNERS, EDGES, CornerSearch, device_key, route_description,
-                        saved_mapping, save_mapping)
+                        saved_mapping, save_mapping, MAX_SEARCH_INCREMENT)
 
 
 def unclear_observation(message):
@@ -419,10 +419,11 @@ class AxisGuide:
                 frame = self.host.image_frame_manager.get_screenshot()
                 dialog = ChipDialog(p, frame, corner=value, axes=axes)
                 for axis in "XY":
-                    step = getattr(self.host.manual_tab, axis.lower() + "_angle_bx").value()
-                    if not float(step).is_integer() or not 1 <= step <= 1000:
+                    box = getattr(self.host.manual_tab, axis.lower() + "_angle_bx")
+                    step = box.value() if box.property("stepEdited") else MAX_SEARCH_INCREMENT
+                    if not float(step).is_integer() or not 1 <= step <= MAX_SEARCH_INCREMENT:
                         dialog.deleteLater()
-                        p.say(f"Set Stage {axis} to a whole increment of 1–1,000 steps before searching.")
+                        p.say(f"Set Stage {axis} to a whole increment of 1–{MAX_SEARCH_INCREMENT:,} steps before searching.")
                         return
                     dialog.pitch[axis].setValue(int(step))
                     dialog.rates[axis].setValue(getattr(self.host.manual_tab, axis.lower() + "_speed_bx").value())

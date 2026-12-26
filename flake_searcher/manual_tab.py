@@ -33,6 +33,12 @@ class ManualTab(QWidget):
         self.push_connect_M.clicked.connect(self.connect_M_device)
         self.disconnect_M_btn.clicked.connect(self.disconnect_M_device)
 
+        # Boundary searches have their own default until an operator sets a
+        # Stage pitch. This keeps manual Step and direction probes independent.
+        for box in (self.x_angle_bx, self.y_angle_bx):
+            box.valueChanged.connect(lambda _, b=box: b.setProperty("stepEdited", True))
+            box.editingFinished.connect(lambda b=box: b.setProperty("stepEdited", True))
+
         # single-step buttons
         self.xp.pressed.connect(self.xpf)
         self.xm.pressed.connect(self.xmf)

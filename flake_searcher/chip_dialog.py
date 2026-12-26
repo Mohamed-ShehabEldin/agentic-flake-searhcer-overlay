@@ -6,7 +6,8 @@ from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (QSizePolicy, QGroupBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QFileDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
 from .chip_scan import ChipPlan
-from .stage_map import CORNERS, DEFAULT_SEARCH_STEPS, MAX_SEARCH_STEPS, route_description, seek_axes
+from .stage_map import (CORNERS, DEFAULT_SEARCH_STEPS, MAX_SEARCH_STEPS,
+                        MAX_SEARCH_INCREMENT, route_description, seek_axes)
 
 
 def spin(low, high, value):
@@ -160,7 +161,7 @@ class ChipDialog(QDialog):
             bounds = QFormLayout()
             motors = [axes.command(a, d)[0] for a, d in seek_axes(corner)]
             for motor in "XY":
-                self.pitch[motor] = spin(1, 1000, 1000)
+                self.pitch[motor] = spin(1, MAX_SEARCH_INCREMENT, MAX_SEARCH_INCREMENT)
                 self.pitch[motor].setToolTip("Most steps between camera checks. The last step can be smaller.")
                 self.caps[motor] = spin(1, MAX_SEARCH_STEPS, DEFAULT_SEARCH_STEPS)
                 self.caps[motor].setToolTip(
@@ -191,7 +192,8 @@ class ChipDialog(QDialog):
             guide.setText(f"Click bare chip. Green should cover the chip. {axes.describe()}.\n"
                           f"The stage stops automatically when {target}, tracking fails, "
                           "or it reaches a limit (travel, 200 increments per axis or 180 s).\n"
-                          "Increment sets the maximum steps between images. Reduce each limit to the "
+                          "First check up to 1,000 steps per axis, then adapt up to Increment. Other stops can end travel earlier. "
+                          "Reduce each limit to the "
                           "distance checked clear from here. The Nano cannot sense end stops.\n"
                           "Stop motion or Esc blocks the next command. Check how to stop the stage "
                           "if the PC fails. USB alone is unreliable.")
