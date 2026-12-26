@@ -142,8 +142,14 @@ def main():
         assert panel.options == ("Monolayer", "Few-layer", "Gate")
         assert panel.option_buttons[2].isVisible()
         panel.option_buttons[2].click()
+        stage = window.manual_tab
+        defaults = (2, stage.x_angle_bx.value(), stage.x_speed_bx.value(),
+                    2, stage.y_angle_bx.value(), stage.y_speed_bx.value())
+        assert defaults == (2, 1000, .4, 2, 1000, .4)
+        assert panel.scan_chat.draft.values() == defaults
+        assert panel.scan_chat.draft.framing and panel.scan_chat.draft.overlap == 15
         panel.heard("X twelve steps, Y eight steps and half speed")
-        assert panel.scan_chat.draft.values() == (2, 12, .05, 2, 8, .05)
+        assert panel.scan_chat.draft.values() == (2, 12, .2, 2, 8, .2)
         panel.entry.setText("undo")
         panel.send()
         app.processEvents()
@@ -161,7 +167,8 @@ def main():
         app.processEvents()
         print("Beginner panel and independent small capture geometry passed.", flush=True)
         panel.trial_btn.click()
-        assert panel.scan_chat.draft.trial_only and panel.scan_chat.draft.step_y == -10
+        assert panel.scan_chat.draft.trial_only and panel.scan_chat.draft.step_y == -1000
+        assert panel.scan_chat.draft.values() == defaults
         assert scan.worker is None
         panel.clear_chat()
         print("Smart zigzag defaults and a disconnected trial preview passed.", flush=True)
