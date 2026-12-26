@@ -42,7 +42,9 @@ environment setup usable without a Python editor.
   position, backlash, successful return or an unbroken electrical connection.
   Optional Smart Go uses original scan photos and two local live frames.
   Keep photo hashes, paths and descriptors local. Never infer a motor correction
-  from a single return. Preserve separate review, fresh recheck and no retry.
+  from a single return. Require separate review and fresh recheck per adjustment.
+  Stop within one pixel, after three adjustments or 200 cumulative steps, on
+  a stale review or without measured improvement. Never replay a failed move.
   See field_registration.py, return_map.py and smart_go.py.
 - **Find** uses `a_eye_tab.py`, `library.py` and `pipeline.py`. Keep both
   detector slots pinned. A running worker retains the detector selection it

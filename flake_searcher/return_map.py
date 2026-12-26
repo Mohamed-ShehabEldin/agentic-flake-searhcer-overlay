@@ -96,7 +96,7 @@ def calibration(pairs, axes, shape):
 
 
 def correction(matrix, shift, shape, remaining):
-    """One bounded, deliberately partial step towards the reference. No retry."""
+    """Propose one partial adjustment within the remaining correction budget."""
     offset = shift.vector()
     if np.linalg.norm(offset) <= 1:
         return None

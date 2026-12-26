@@ -25,7 +25,19 @@ class Check:
     number: int
     field: Field
     remaining: int
-    adjusted: bool = False
+    adjustments: int = 0
+    prior_error: float = float("inf")
+
+    def next_check(self, steps, error):
+        cost = sum(map(abs, steps))
+        budget = min(200, self.remaining)
+        if not 0 < cost <= budget or self.adjustments >= 3:
+            raise ValueError("Smart Go correction budget exhausted.")
+        return Check(self.number, self.field, budget-cost, self.adjustments+1, error)
+
+    def can_refine(self, error):
+        return (self.adjustments < 3 and self.remaining > 0
+                and np.isfinite(error) and 1 < error < self.prior_error - .5)
 
 
 class Results(QObject):
@@ -46,7 +58,7 @@ class Analysis(QRunnable):
         try:
             original = check.field.load()
             shift = measure(original, *self.frames)
-            if not check.adjusted and np.linalg.norm(shift.vector()) > 1:
+            if check.can_refine(np.linalg.norm(shift.vector())):
                 approved = self.ticket[-1]
                 # Calibration uses immutable scan photos. Reuse the reviewed transform
                 # so a pending motion need only wait for the fresh optical check.
@@ -128,7 +140,7 @@ class SmartGo(QObject):
             p.announce("Smart Go inconclusive. " + reason + " No correction.")
             p.session.record("smart_go", candidate=check.number, status="inconclusive")
             return
-        p.session.record("smart_go", candidate=check.number, after_adjustment=check.adjusted,
+        p.session.record("smart_go", candidate=check.number, after_adjustment=bool(check.adjustments),
                          right_px=round(shift.dx, 2), down_px=round(shift.dy, 2), inliers=shift.inliers)
         detail = f"Smart Go · candidate {check.number}. Features shifted {shift.describe()}."
         if approved:
@@ -139,16 +151,19 @@ class SmartGo(QObject):
             from .agent_actions import state_key
             from .travel_controls import chunks
             result = self.travel.start(key, lambda: state_key(p.host), chunks(*steps), speed,
-                                       smart=Check(check.number, check.field, 0, True))
+                                       smart=check.next_check(steps, np.linalg.norm(shift.vector())))
             p.announce(result)
         elif np.linalg.norm(shift.vector()) <= 1:
             p.announce(detail + " Within 1 image pixel. Check the flake. No adjustment.")
-        elif check.adjusted:
-            p.announce(detail + " Residual offset remains. No further adjustment.")
+        elif not check.can_refine(np.linalg.norm(shift.vector())):
+            stop = ("Correction limit reached." if check.adjustments >= 3 or check.remaining <= 0
+                    else "No reliable improvement.")
+            p.announce(detail + " Residual offset remains. " + stop + " No further adjustment.")
         elif steps is None:
             p.announce(detail + " " + reason + " No correction.")
         else:
-            p.announce(detail + " Review one partial correction, X first, then Y.")
+            p.announce(detail + f" Review correction {check.adjustments+1} of 3, X first, then Y. "
+                       f"{min(200, check.remaining)} total correction steps left.")
             p.pending = ("smart_adjust", key, monotonic()+60, (check, shift, steps, matrix), check.number)
             p.apply.setText(f"Review correction · X {steps[0]:+}, Y {steps[1]:+}…")
             p.apply.show()
@@ -163,7 +178,7 @@ class SmartGo(QObject):
             return
         plan = PlanDialog(p, moves=chunks(*steps), destination=(
             f"Smart Go · candidate {check.number}. X {steps[0]:+} then Y {steps[1]:+} steps. "
-            "Check live video and unchanged optics. One adjustment only. "
+            f"Adjustment {check.adjustments+1} of 3. Check live video and unchanged optics. This approval covers only this adjustment. "
             "The view will be checked again before and after motion. "))
         generation, serial = p.chat_generation, self.travel.cancel_count
         if (not plan.exec_() or not plan.run.isEnabled() or expiry <= monotonic()

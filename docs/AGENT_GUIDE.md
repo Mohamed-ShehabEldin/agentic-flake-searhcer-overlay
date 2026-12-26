@@ -293,10 +293,13 @@ fields. Smart Go needs at least two reliable pairs per axis. If the view looks
 different or the calibration is weak, it stops after displaying what it could
 measure. A reconnect invalidates the return.
 
-A separate on-screen review shows the proposed X then Y steps. This is a
-partial correction, limited to 200 steps total and the remaining return
-budget. Stop or Esc cancels a pending recheck. If approved, the app measures
-again before moving and checks the result afterwards. It never retries.
+Each correction gets its own review showing X then Y steps. The app measures
+again before moving and checks the result afterwards. It can offer another
+correction if the error dropped by more than half a pixel. It stops within
+one pixel, after three corrections or 200 cumulative correction steps,
+or when the remaining return budget runs out. Changed measurements before
+dispatch, weak matches or missing progress stop adjustment. Stop or Esc
+cancels a pending recheck. No motion is retried automatically.
 The physical correction is experimental. A frozen camera with compression
 noise or repeating patterns can mislead the check. Never rely on it for
 clearance, absolute position or unattended movement.

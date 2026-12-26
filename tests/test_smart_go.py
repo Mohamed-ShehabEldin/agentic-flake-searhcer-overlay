@@ -84,6 +84,20 @@ class RegistrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fields[-1].load()
 
+    def test_refinements_require_improvement_and_share_budget(self):
+        from flake_searcher.smart_go import Check
+        a = Check(1, None, 20000).next_check((70, -40), 20)
+        self.assertEqual(a.remaining, 90)
+        self.assertFalse(a.can_refine(19.6))
+        self.assertFalse(a.can_refine(21))
+        self.assertTrue(a.can_refine(5))
+        with self.assertRaises(ValueError):
+            a.next_check((46, 45), 5)
+        b = a.next_check((-5, 10), 5).next_check((3, 1), 3)
+        self.assertFalse(b.can_refine(2))
+        with self.assertRaises(ValueError):
+            b.next_check((1, 0), 2)
+
     def test_no_unbounded_motion(self):
         shape = (600, 800, 3)
         self.assertIsNone(correction(np.eye(2), Shift(.2, -.3, 50), shape, 500))
@@ -166,7 +180,7 @@ class WorkflowTests(unittest.TestCase):
         with patch.object(PlanDialog, "exec_", approve_dialog):
             self.p.apply.click()
 
-    def test_return_measure_adjust_once_and_verify(self):
+    def test_return_measure_refine_each_review_and_verify(self):
         self.ask(2)
         self.approve()
         self.wait()
@@ -177,8 +191,35 @@ class WorkflowTests(unittest.TestCase):
         self.approve()
         self.wait()
         self.assertEqual(self.xy(), (-16, 24))
+        self.assertEqual(self.p.pending[0], "smart_adjust")
+        self.assertEqual(self.p.pending[3][0].remaining, 160)
+        self.approve()
+        self.wait()
+        self.assertLessEqual(np.linalg.norm(np.array(self.xy()) * [-.4, .4] + [-8, -12]), 1)
         self.assertIsNone(self.p.pending)
-        self.assertIn("Residual offset remains", self.p.log.toPlainText())
+        self.assertIn("Within 1 image pixel", self.p.log.toPlainText())
+
+    def test_unresponsive_stage_never_authorizes_a_followup(self):
+        self.ask(2)
+        self.approve()
+        self.wait()
+        self.assertEqual(self.p.pending[0], "smart_adjust")
+        self.approve()
+        self.wait()
+        self.assertEqual(self.p.pending[0], "smart_adjust")
+        self.approve()
+        x, y = self.p.travel.smart.ticket[-1][1]
+        # Compensate for the mock controller's changes only after actual dispatch.
+        original = self.p.travel.start
+        def stalled(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.dx += x * .4
+            self.dy -= y * .4
+            return result
+        with patch.object(self.p.travel, "start", side_effect=stalled):
+            self.wait()
+        self.assertIsNone(self.p.pending)
+        self.assertIn("No reliable improvement", self.p.log.toPlainText())
 
     def test_matching_counts_stop_or_stale_review(self):
         self.ask(7)
