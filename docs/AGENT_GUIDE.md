@@ -131,7 +131,7 @@ already in progress may finish after Stop.
 1. Connect the XY stage. Check the distances in **Stage** first. Say
    **“Check motor directions”** or specify a small distance with a connected
    assistant. Review the actual signed step count before approving each motor.
-   A fresh implicit direction check in the development build proposes at most
+   A fresh implicit direction check proposes at most
    five steps per axis. **Stage settings** reads the current distances and speeds. The supervised
    limit is 1,000 steps and 0.1 rev/s. A limit cannot establish safe clearance.
    **Compare views** estimates a local image shift with no flake detector.
