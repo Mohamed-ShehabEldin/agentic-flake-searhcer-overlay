@@ -115,6 +115,7 @@ class MotionController:
         self.position_error = "Not connected"
         self.last_failure = ""
         self._step_delay_us = DEFAULT_STEP_DELAY_US
+        self._continuation = None
         self._serial_factory = serial_factory or serial.Serial
         self._boot_wait_ms = boot_wait_ms
         self._transaction_lock = threading.Lock()
@@ -189,6 +190,7 @@ class MotionController:
         with self._state_lock:
             if self._exclusive_owner is owner:
                 self._exclusive_owner = None
+                self._continuation = None
 
     def _validate_owner_locked(self, owner):
         with self._state_lock:
@@ -302,6 +304,7 @@ class MotionController:
             self._validate_owner_locked(owner)
             self._require_ready_locked()
             try:
+                self._continuation = None
                 return self._set_speed_locked(revs_per_sec)
             except (InvalidMotionCommandError, MotionBusyError):
                 raise
@@ -325,7 +328,22 @@ class MotionController:
             self._require_ready_locked()
             try:
                 phase = "speed"
-                self._set_speed_locked(speed, short_timeout)
+                # Only the supplied XY sketch retains the reviewed delay across
+                # chunks of one camera increment. Never carry it across frames.
+                group = getattr(owner, "search_increment", None)
+                eligible = (group is not None and owner is self._exclusive_owner
+                            and self.capabilities.supported_axes == frozenset("XY")
+                            and 1 <= abs(steps) <= 50)
+                key = (group, self.connection_id, axis, steps > 0, delay)
+                previous, self._continuation = self._continuation, None
+                continuing = (eligible and previous is not None and previous[0] == key
+                              and previous[1] == self.revision and time.monotonic() < previous[2])
+                if not continuing:
+                    if eligible and self.ser.in_waiting:
+                        raise StageCommunicationError("Unsolicited data before search command.", "unexpected reply")
+                    self._set_speed_locked(speed, short_timeout)
+                if eligible and self.ser.in_waiting:
+                    raise StageCommunicationError("Unsolicited data before search move.", "unexpected reply")
                 # A stop can arrive while the speed acknowledgement is in flight.
                 cancelled = getattr(owner, "motion_cancelled", None)
                 if callable(cancelled) and cancelled():
@@ -340,6 +358,8 @@ class MotionController:
 
             with self._state_lock:
                 self.revision += 1
+                if eligible and self._exclusive_owner is owner and self.position_valid:
+                    self._continuation = (key, self.revision, time.monotonic() + .1)
                 if axis == "X":
                     self.absolute_x += steps
                     return self.absolute_x
@@ -381,6 +401,7 @@ class MotionController:
             self.position_error = reason
             self.last_failure = reason if failure else ''
             self._exclusive_owner = None
+            self._continuation = None
         if ser:
             try:
                 ser.close()

@@ -344,7 +344,7 @@ class SetupTests(unittest.TestCase):
             self.wait()
         self.assertEqual(self.p.axes.corner(), "top left")
         self.assertEqual((self.mc.get_x(), self.mc.get_y()), (-1000, 1000))
-        self.assertEqual(self.mc.ser.writes, ["S 195", "Y 50"] * 20 + ["S 195", "X -50"] * 20)
+        self.assertEqual(self.mc.ser.writes, ["S 195"] + ["Y 50"] * 20 + ["S 195"] + ["X -50"] * 20)
         self.assertIn("X +1000 then Y -1000", self.p.log.toPlainText())
 
     def test_corner_stop_during_first_command_blocks_next_chunk(self):

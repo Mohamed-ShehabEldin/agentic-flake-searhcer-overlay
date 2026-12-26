@@ -125,6 +125,17 @@ Require complete newline-terminated replies, never repeat an uncertain
 command, and show only the command phase, failure category and acknowledged
 counts to the agent. Keep driver text and raw responses local.
 
+The supplied XY sketch keeps its pulse delay until another speed command
+or a reset. During exclusive corner and edge searches, send and verify
+speed at the start of every camera increment. Consecutive chunks of up
+to 50 steps on that same signed axis may reuse it for less than 100 ms
+after the last acknowledgement. Recheck on a speed change, pause, new
+increment or ownership change. Check for unsolicited bytes before dispatch
+and halt on a queued startup greeting. A silent reset with a lost greeting
+cannot be ruled out. Check cancellation and require the full move reply
+for every chunk. XYZ controllers and other operations retain per-move
+speed commands.
+
 A speed reply in the supplied XY sketch reports whole revolutions per second
 using integer division. At 0.4 rev/s the delay is 195 microseconds and the
 text includes ~0 rev/s. Check the complete payload and LF or CRLF before

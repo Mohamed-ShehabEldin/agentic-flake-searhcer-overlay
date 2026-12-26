@@ -206,8 +206,12 @@ class CornerSearch:
             motor, amount = move
             worker.progress.emit(f"Finding {self.corner} · {motor} {amount:+} · "
                                  f"{self.used[motor]} / {self.limits[motor]} steps")
-            while amount:
-                chunk = max(-50, min(50, amount))
-                worker.move(motor, chunk)
-                amount -= chunk
+            worker.search_increment = object()
+            try:
+                while amount:
+                    chunk = max(-50, min(50, amount))
+                    worker.move(motor, chunk)
+                    amount -= chunk
+            finally:
+                worker.search_increment = None
         raise ValueError("Corner search limit reached.")

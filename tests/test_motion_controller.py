@@ -96,6 +96,82 @@ def controller_with(fake, capabilities=None):
 
 
 class MotionControllerTests(unittest.TestCase):
+    def test_search_speed_is_scoped_to_one_contiguous_signed_increment(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        fake = DynamicSerial()
+        mc = controller_with(fake)
+        owner = SimpleNamespace(search_increment=object())
+        self.assertTrue(mc.acquire_exclusive(owner))
+        with patch("flake_searcher.motion_controller.time.monotonic", return_value=5) as clock:
+            mc.move_y(50, .4, owner)
+            mc.move_y(50, .4, owner)
+            mc.move_y(50, .1, owner)
+            mc.move_y(-50, .1, owner)
+            mc.move_x(-50, .1, owner)
+            owner.search_increment = object()
+            mc.move_x(-50, .1, owner)
+            clock.return_value = 6
+            mc.move_x(-50, .1, owner)
+            mc.release_exclusive(owner)
+            self.assertTrue(mc.acquire_exclusive(owner))
+            mc.move_x(-50, .1, owner)
+        self.assertEqual(fake.writes, ["S 195", "Y 50", "Y 50", "S 781", "Y 50",
+                                       "S 781", "Y -50"] + ["S 781", "X -50"] * 4)
+
+    def test_search_reset_banner_before_next_chunk_closes_port(self):
+        from types import SimpleNamespace
+        from flake_searcher.agent_port import BANNER
+        fake = DynamicSerial()
+        mc = controller_with(fake)
+        owner = SimpleNamespace(search_increment=object())
+        self.assertTrue(mc.acquire_exclusive(owner))
+        mc.move_y(50, .4, owner)
+        fake.tail = BANNER + b"\r\n"
+        with self.assertRaisesRegex(StageCommunicationError, "Unsolicited"):
+            mc.move_y(50, .4, owner)
+        self.assertEqual(fake.writes, ["S 195", "Y 50"])
+        self.assertFalse(mc.is_position_valid())
+        self.assertFalse(fake.is_open)
+
+    def test_search_stop_between_chunks_prevents_dispatch(self):
+        from types import SimpleNamespace
+        fake = DynamicSerial()
+        mc = controller_with(fake)
+        owner = SimpleNamespace(search_increment=object(), motion_cancelled=lambda: False)
+        self.assertTrue(mc.acquire_exclusive(owner))
+        mc.move_y(50, .4, owner)
+        owner.motion_cancelled = lambda: True
+        with self.assertRaises(MotionBusyError):
+            mc.move_y(50, .4, owner)
+        self.assertEqual(fake.writes, ["S 195", "Y 50"])
+        self.assertEqual(mc.get_y(), 50)
+
+    def test_xyz_does_not_assume_speed_retention(self):
+        from types import SimpleNamespace
+        fake = DynamicSerial()
+        mc = controller_with(fake, StageCapabilities(frozenset("XYZ")))
+        owner = SimpleNamespace(search_increment=object())
+        self.assertTrue(mc.acquire_exclusive(owner))
+        mc.move_y(50, .4, owner)
+        mc.move_y(50, .4, owner)
+        self.assertEqual(fake.writes, ["S 195", "Y 50"] * 2)
+
+    def test_search_missing_motion_ack_after_450_steps_no_retry(self):
+        from types import SimpleNamespace
+        fake = FakeSerial([speed_ack()] + [b"Y moved 50 steps.\n"] * 9 + [b"Y moved 50 step"])
+        mc = controller_with(fake)
+        owner = SimpleNamespace(search_increment=object())
+        self.assertTrue(mc.acquire_exclusive(owner))
+        for _ in range(9):
+            mc.move_y(50, .4, owner)
+        with self.assertRaisesRegex(StageCommunicationError, "may have moved"):
+            mc.move_y(50, .4, owner)
+        self.assertEqual(fake.writes, ["S 195"] + ["Y 50"] * 10)
+        self.assertEqual(mc.get_y(), 450)
+        self.assertFalse(mc.is_position_valid())
+        self.assertFalse(fake.is_open)
+
     def test_identical_speed_text_without_lf_stops_before_motion_and_preserves_diagnosis(self):
         for ending in (b"", b"\r"):
             with self.subTest(ending=ending):

@@ -174,7 +174,9 @@ stage disconnected until you know how to stop the equipment safely.
    motor is a search ceiling, not a distance measurement. Enter only distances
    checked clear from this position. Check the signed totals and tick
    the clearance box to enable **Find**. Editing a value clears the box.
-   A search starts with each Stage speed. It allows at most 200 increments per motor and
+   The supplied XY stage checks the speed at the start of each increment
+   and acknowledges movement in chunks of up to 50 steps. Stop blocks the
+   next chunk. A search allows at most 200 increments per motor and
    a 180-second deadline. The camera must show movement in the expected
    direction. If the fast matcher cannot estimate a shift, the app checks
    the same pair with the Smart Go matcher. It sends no extra motion to

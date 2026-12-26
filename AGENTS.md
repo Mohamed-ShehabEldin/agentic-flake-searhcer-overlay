@@ -35,7 +35,10 @@ environment setup usable without a Python editor.
   protocol. Coordinates count acknowledged steps, with no inherent conversion
   to microns, homing guarantee or obstacle sensing. Do not guess position
   after a disconnect or failed command. Preserve the first failure and
-  require complete LF or CRLF replies before dispatch. See the serial
+  require complete LF or CRLF replies before dispatch. During XY edge and
+  corner searches, share the acknowledged delay only within one camera
+  increment. Retain Stop and acknowledgement checks for each chunk of
+  up to 50 steps. See the serial
   protocol checks in [development](docs/DEVELOPMENT.md). Stage readings compare
   connection tokens locally against the most recent Agent travel and scan.
   Expose only the comparisons. A matching reference cannot prove physical
