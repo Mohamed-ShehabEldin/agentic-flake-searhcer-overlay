@@ -254,9 +254,11 @@ exceptions. Keep the original tabs useful for manual work.
   Never navigate to an old session's coordinates. Voice return requires
   explicit arming for this run. Dictation fills a draft. Hands-free mode
   sends final speech. System and Local English worker previews arrive on
-  stderr. Keep them out of drafts, history and action handling. Only a
+  stderr. Only an explicit Use draft click may copy tentative dictation
+  into the editor. Keep previews out of history and action handling. Only a
   successful current worker's stdout supplies final text. Stop, cancel,
-  disconnect and changed setup must invalidate stale requests. `training_guide.py` advises from review counts.
+  disconnect and changed setup must invalidate stale requests.
+  `training_guide.py` advises from review counts.
 - **Local state.** The home folder `Agentic Flake Searcher` contains personal
   reviews, `models/`, scan outputs by default, `stage-directions.json` and
   `scan-history.jsonl`. Clearing chat leaves saved runs and calibration

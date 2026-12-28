@@ -116,6 +116,7 @@ class Voice(QObject):
         super().__init__(parent)
         self.listener = None
         self.overlap = False
+        self.draft = False
         self.use_realtime = True
         self.building = False
         self.last_error = ""
@@ -316,12 +317,13 @@ class Voice(QObject):
         except (ImportError, RuntimeError):
             return False
 
-    def listen(self, overlap=False):
+    def listen(self, overlap=False, *, draft=False):
         if not overlap:
             self.stop()
         elif self.listener:
             return
         self.overlap = overlap
+        self.draft = draft
         self._events = b""
         self.input_hint = ""
         self.building = False
@@ -394,12 +396,17 @@ class Voice(QObject):
             return
         self.ready(self.listener)
         text = bytes(self.listener.readAllStandardOutput()).decode("utf-8", "replace") if code == 0 else ""
-        self.stop(keep_playback=self.overlap and not text and not code)
+        # A timed-out or rejected dictation can still be reviewed by hand.
+        # Cancellation, stale workers and hands-free turns never retain it.
+        keep_preview = self.draft and not text.strip() and (job is None or code == 0)
+        self.stop(keep_playback=self.overlap and not text and not code, keep_preview=keep_preview)
         if self.building and not code:
-            self.listen()
+            self.listen(draft=self.draft)
             return
         if code:
-            if self.route:
+            if job is None:
+                self.last_error = "Speech timed out before a final result. Try a shorter phrase and pause."
+            elif self.route:
                 self.last_error = audio_error(code) or "Provider dictation failed. Check microphone, audio model and provider access."
             elif self.speaker is not None:
                 self.last_error = "Local dictation failed. Check microphone access or select System voice."
@@ -423,10 +430,11 @@ class Voice(QObject):
         else:
             self.transcript.emit(text.strip())
 
-    def stop(self, keep_playback=False):
+    def stop(self, keep_playback=False, *, keep_preview=False):
         self.limit.stop()
         self._events = b""
-        self.preview.emit("")
+        if not keep_preview:
+            self.preview.emit("")
         if not keep_playback:
             self.silence()
         if self.listener:

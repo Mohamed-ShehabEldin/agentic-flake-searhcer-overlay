@@ -374,7 +374,10 @@ download installed selects Voice 1.
 With **System voice and dictation** on Windows or Mac, tentative words appear
 above the message box as the recognizer supplies them. Local English refreshes
 this preview in short intervals when the decoder can keep up. These words can
-change. Previews clear on cancellation and never trigger an action. Clip-based
+change. During mic dictation, **Use draft** stops listening and copies the
+preview for editing. If the recognizer times out or rejects the phrase, this
+button can still recover the tentative words. Tap the mic again to retry.
+Hands-free never sends tentative words. Cancellation clears them. Clip-based
 providers transcribe after recording. Realtime shows incoming user transcript
 updates when available.
 

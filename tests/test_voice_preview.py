@@ -44,6 +44,7 @@ class SpeechUI(unittest.TestCase):
                 p.talk.click()
         job = Mock()
         self.voice.listener = job
+        self.voice.draft = not hands_free
         self.voice.input_hint = ""
         job.readAllStandardError.return_value = b""
         job.readAllStandardOutput.return_value = b""
@@ -92,6 +93,7 @@ class SpeechUI(unittest.TestCase):
             self.voice.ready(job)
             self.voice.ready(job)
             self.assertEqual(p.caption.text(), "confirm return")
+            self.assertTrue(p.use_draft.isHidden())
             send.assert_not_called()
             self.assertFalse(p.entry.text())
             job.readAllStandardOutput.return_value = b"list models"
@@ -119,7 +121,7 @@ class SpeechUI(unittest.TestCase):
         for marker, message in [(b"quiet", "No input"), (b"noise", "Sound detected"),
                                 (b"uncertain", "Speech detected")]:
             job = self.worker()
-            job.readAllStandardError.return_value = partial("scan") + marker + b"\n"
+            job.readAllStandardError.return_value = marker + b"\n"
             self.voice.finish(job, 0)
             self.assertIn(message, self.p.log.toPlainText().splitlines()[-1])
             self.assertFalse(self.p.entry.text())
@@ -130,6 +132,30 @@ class SpeechUI(unittest.TestCase):
             stop.assert_not_called()
             send.assert_not_called()
             self.assertIn("Speech detected", self.p.hint.text())
+
+    def test_use_draft_requires_click_and_never_sends(self):
+        p = self.p
+        with patch.object(p, "send") as send, patch.object(p, "stop_scan") as stop:
+            for case in ("active", "uncertain", "timeout"):
+                p.entry.clear()
+                job = self.worker()
+                job.readAllStandardError.side_effect = [partial("stop"), b"uncertain\n"]
+                self.voice.ready(job)
+                if case == "uncertain":
+                    self.voice.finish(job, 0)
+                elif case == "timeout":
+                    self.voice.finish()
+                    self.assertIn("timed out", self.voice.last_error)
+                self.assertFalse(p.use_draft.isHidden())
+                self.assertFalse(p.entry.text())
+                p.use_draft.click()
+                self.assertEqual(p.entry.text(), "stop")
+                self.assertTrue(p.use_draft.isHidden() and p.caption.isHidden())
+                job.readAllStandardOutput.return_value = b"stale"
+                self.voice.finish(job, 0)
+                self.assertEqual(p.entry.text(), "stop")
+            send.assert_not_called()
+            stop.assert_not_called()
 
     def test_windows_failure_reasons(self):
         for code, hint in [(20, "speech language"), (21, "desktop microphone access"),

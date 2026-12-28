@@ -146,8 +146,8 @@ class AgentTab(ProviderControls, QWidget):
         self.trial_btn.setToolTip("Preview a small trial before the full scan")
         self.trial_btn.clicked.connect(self.scan_chat.trial)
         self.row(self.apply, self.decline, self.trial_btn, self.edit_scan)
-        # A separate read-only field keeps tentative speech out of drafts,
-        # history, action parsing and the Enter/Send path.
+        # Revisions stay separate from Send and action parsing. A manual
+        # dictation can be copied to the editor with an explicit click.
         self.caption = QLineEdit()
         self.caption.setAccessibleName("Live speech preview")
         self.caption.setReadOnly(True)
@@ -155,7 +155,11 @@ class AgentTab(ProviderControls, QWidget):
         self.caption.setMinimumWidth(0)
         self.caption.setStyleSheet("QLineEdit {background:#ecf7f8; color:#125966; border:1px solid #8acdd1; padding:5px}")
         self.caption.hide()
-        self.layout_box.addWidget(self.caption)
+        self.use_draft = QPushButton("Use draft")
+        self.use_draft.setToolTip("Finish dictation and copy the current words for editing without sending")
+        self.use_draft.hide()
+        self.use_draft.clicked.connect(self.keep_dictation)
+        self.row(self.caption, self.use_draft)
         self.voice.preview.connect(self.preview_speech)
         self.entry = QLineEdit()
         self.entry.setMaxLength(2000)
@@ -303,6 +307,17 @@ class AgentTab(ProviderControls, QWidget):
     def preview_speech(self, text):
         self.caption.setText(" ".join(text.split())[-2000:])
         self.caption.setVisible(bool(self.caption.text()))
+        self.use_draft.setVisible(bool(self.caption.text()) and self.dictating)
+
+    def keep_dictation(self):
+        if self.use_draft.isHidden() or self.hands_free.isChecked() or self.native.realtime:
+            return
+        words = self.caption.text()
+        self.voice.stop()
+        self.reset_mic()
+        self.entry.insert(words)
+        self.entry.setFocus()
+        self.voice_status("Tentative words · review before sending")
 
     def voice_status(self, message):
         self.hint.setText(message)
@@ -558,8 +573,7 @@ class AgentTab(ProviderControls, QWidget):
             if not self.native.start_voice():
                 self.hands_free.setChecked(False)
             return
-        if self.voice.listener:
-            self.voice.stop()
+        self.voice.stop()
         self.reset_mic()
         self.talk.setEnabled(False)
         self.speak.setChecked(True)
@@ -620,7 +634,7 @@ class AgentTab(ProviderControls, QWidget):
             self.reset_mic()
             return
         self.dictating = True
-        self.voice.listen()
+        self.voice.listen(draft=True)
 
     def requests_stop(self, text):
         # A registered phrase must lead the message. Do not run an instruction
@@ -636,6 +650,8 @@ class AgentTab(ProviderControls, QWidget):
             if text:
                 self.entry.insert(text)
                 self.entry.setFocus()
+            elif self.caption.text():
+                self.voice_status("Unconfirmed · use draft to edit or tap the mic to retry")
             else:
                 self.line("App", self.voice.input_hint or "No speech heard. Try the mic again.")
             return
@@ -971,7 +987,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def send(self):
         text = self.entry.text().strip()
-        if self.voice.listener:
+        if self.voice.listener or not self.use_draft.isHidden():
             self.voice.stop()
             self.reset_mic()
         if self.requests_stop(text):
