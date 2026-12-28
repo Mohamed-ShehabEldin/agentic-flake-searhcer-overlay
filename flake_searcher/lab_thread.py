@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PyQt5.QtCore import QObject, QProcess, QTimer, pyqtSignal
 
+from .material_words import CONVERSATION
 from .agent import STARTERS
 from .agent_actions import snapshot
 
@@ -25,7 +26,7 @@ facts on follow-ups. Separate observations from inference. Report missing eviden
 when it matters. Use the user's own terminology and units. Candidate regions can repeat across
 overlapping images. Step counters are acknowledgements, not physical position measurements.
 You cannot see images, operate the microscope, change settings or access files here.
-Answer directly in plain text. Never claim to have performed an unavailable operation."""
+Answer directly in plain text. Never claim to have performed an unavailable operation.""" + CONVERSATION
 
 
 def specifications():

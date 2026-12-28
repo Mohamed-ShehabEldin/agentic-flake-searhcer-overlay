@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import json
 import re
 
+from .material_words import CONVERSATION
 from .library import STARTERS, starter_path
 from .motion_draft import MOTION_ACTIONS, MOTION_FIELDS, validate_options
 from .stage_plans import CIRCLE, N_SHAPE, SQUARE, validate_points
@@ -156,7 +157,7 @@ Without a loaded detector do not speculate that one ran. Gate is a use, not a la
 count. A gate starter does not select few-layer graphene. Explain any missing combination.
 Separate the Stage motion controller from a sensor: commanded counters are not encoders.
 If a result is absent say so. Never guess material, exposure or serial device identity.
-Do not propose actions for hypothetical, negative or ambiguous requests."""
+Do not propose actions for hypothetical, negative or ambiguous requests.""" + CONVERSATION
 
 
 @dataclass(frozen=True)

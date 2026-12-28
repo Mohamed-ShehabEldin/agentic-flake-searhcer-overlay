@@ -11,6 +11,7 @@ from time import monotonic
 from PyQt5.QtCore import QObject, QProcess, QTimer, Qt
 from PyQt5.QtNetwork import QTcpSocket
 
+from .material_words import CONVERSATION
 from . import agent_transport, native_archive
 from .agent_api import MODEL_ID
 from .instrument_mcp import dispatch
@@ -46,7 +47,7 @@ new material on the opposite side. Check experiment for recent motor and operato
 A controller acknowledgement cannot prove physical travel. For unclear or absent shifts, leave
 direction unverified. Never infer a side, retry or advance to the next axis on that evidence.
 Ask which side revealed new material only if a shift was observed. If a test fails, ask what
-was observed, treat it as provisional, and do not diagnose a USB fault from a lost reply alone."""
+was observed, treat it as provisional, and do not diagnose a USB fault from a lost reply alone.""" + CONVERSATION
 
 
 def executable(name):

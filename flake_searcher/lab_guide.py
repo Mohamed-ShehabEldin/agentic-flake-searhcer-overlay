@@ -107,8 +107,18 @@ class LabGuide:
         if material and len({v for k,v in MATERIALS.items() if re.search(r"\b"+k+r"\b", text)}) > 1:
             self.reset()
             return Reply("Which material should we start with?")
-        if material and material != self.material:
+        if not material and kind and re.match(
+                r"^(?:please )?(?:find|search for|look for) (?:a |the )?"
+                r"(?:monolayer|bilayer|few layer|single layer|thin)\b", text):
             self.reset()
+            self.kind = kind
+            self.until = monotonic() + 180
+            return Reply(f"What material did you mean for the {kind} search?")
+        if material and material != self.material:
+            # Carry a layer request only into the immediate material clarification.
+            previous = self.kind if not self.material and text in MATERIALS else None
+            self.reset()
+            self.kind = previous
             self.material = material
         objective = re.fullmatch(r"(\d{1,3})\s*x?", text) or re.search(r"\b(\d{1,3})\s*x\b", text)
         if not self.material or not (material or kind or objective):

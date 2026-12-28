@@ -257,8 +257,9 @@ exceptions. Keep the original tabs useful for manual work.
   stderr. Only an explicit Use draft click may copy tentative dictation
   into the editor. Keep previews out of history and action handling. Only a
   successful current worker's stdout supplies final text. Material names
-  live in `material_words.py`. Keep ambiguous voice targets in review without
-  silently selecting a material or sending a message. Stop, cancel,
+  live in `material_words.py`. Preserve transcripts in the editor and model
+  conversation. Resolve names only in the detector lookup or other explicit
+  tool context. Ask before acting on an ambiguous target. Stop, cancel,
   disconnect and changed setup must invalidate stale requests.
   `training_guide.py` advises from review counts.
 - **Local state.** The home folder `Agentic Flake Searcher` contains personal

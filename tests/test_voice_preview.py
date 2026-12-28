@@ -157,49 +157,38 @@ class SpeechUI(unittest.TestCase):
             send.assert_not_called()
             stop.assert_not_called()
 
-    def test_material_repair_requires_a_choice_and_only_edits_the_draft(self):
-        from PyQt5.QtWidgets import QPushButton
-        p = self.p
-        phrase = "Find monolayer, dancing in the light."
-        with patch.object(p, "send") as send:
-            for draft in (True, False):
-                p.entry.clear()
-                p.dictating = draft
-                p.heard(phrase)
-                self.assertEqual(p.entry.text(), phrase)
-                self.assertTrue(p.material_choices.isVisible())
-                choices = {b.text(): b for b in p.material_choices.findChildren(QPushButton)}
-                self.assertEqual(len(choices), 6)
-                choices["WSe2"].click()
-                self.assertEqual(p.entry.text(), "Find monolayer WSe2")
-                self.assertTrue(p.material_choices.isHidden())
-                p.entry.clear()
-                p.heard(phrase)
-                p.entry.setText("manual correction")
-                choices["WS2"].click()
-                self.assertEqual(p.entry.text(), "manual correction")
-            send.assert_not_called()
+    def test_draft_is_verbatim_even_if_it_looks_like_a_search(self):
+        for phrase in ("Find monolayer tungsten diselenide.", "Dancing in the light.",
+                       "Find monolayer, dancing in the light.", "Find monolayer WS2 or WSe2"):
+            self.p.entry.clear()
+            self.p.dictating = True
+            self.p.heard(phrase)
+            self.assertEqual(self.p.entry.text(), phrase)
+
+    def test_offline_guide_clarifies_only_a_requested_search(self):
+        from flake_searcher.lab_guide import LabGuide
+        guide = LabGuide()
+        self.assertIsNone(guide.models("Dancing in the light."))
+        self.assertIsNone(guide.models("What does monolayer mean?"))
+        self.assertIsNone(guide.models("Don't find monolayer tungsten diselenide"))
+        with patch("flake_searcher.lab_guide.model_files", return_value=[]):
+            reply = guide.models("Find monolayer, dancing in the light.")
+            self.assertEqual(reply.action, "none")
+            self.assertIn("What material", reply.text)
+            self.assertIsNone(guide.material)
+            guide.models("Tungsten diselenide.")
+            self.assertEqual(guide.target, "WSe2 monolayer")
 
     def test_recognized_material_and_spelled_formula(self):
         from flake_searcher.lab_guide import LabGuide
-        from flake_searcher.material_words import speech_target
         for words, formula in (("tungsten diselenide", "WSe2"), ("tungsten diselnide", "WSe2"),
                                ("tungsten disulfide", "WS2"), ("W S E two", "WSe2"),
                                ("molybdenum diselenide", "MoSe2"), ("Mo S 2", "MoS2"),
                                ("molybdenum disulphide", "MoS2")):
-            text = "Find monolayer " + words + " at 20x."
-            self.assertEqual(speech_target(text), f"Find monolayer {formula} at 20x")
             guide = LabGuide()
             with patch("flake_searcher.lab_guide.model_files", return_value=[]):
-                guide.models(text)
+                guide.models("Find monolayer " + words + " at 20x.")
             self.assertEqual(guide.target, f"{formula} monolayer 20x")
-        for text in ("Stop", "Do not find monolayer tungsten diselenide",
-                     "Compare tungsten diselenide and tungsten disulfide",
-                     "Find monolayer WSe2 or WS2", "Find monolayer WS2 then move"):
-            self.assertIsNone(speech_target(text))
-        self.p.dictating = True
-        self.p.heard("Find monolayer tungsten diselenide")
-        self.assertEqual(self.p.entry.text(), "Find monolayer WSe2")
 
     def test_windows_failure_reasons(self):
         for code, hint in [(20, "speech language"), (21, "desktop microphone access"),

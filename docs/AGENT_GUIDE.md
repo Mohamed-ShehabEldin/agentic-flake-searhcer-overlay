@@ -383,10 +383,11 @@ updates when available.
 
 For a material search, try “Find monolayer tungsten diselenide” or
 “Find monolayer W S E two”. The offline guide accepts both as WSe2.
-If dictation recognizes the layer but misses the material, the buttons above
-the editor let you choose a formula. A choice only edits the draft. Review it
-before sending. A WSe2 detector without a monolayer label does not confirm
-thickness or automatically satisfy a monolayer search.
+Dictation keeps the words the recognizer returned. For open conversation,
+select a chat provider. The model receives your message without a material
+substitution and can ask what you meant. In Offline guide, if a layer search
+is unclear, reply with the material name or formula. A WSe2 detector without
+a monolayer label does not confirm thickness or satisfy a monolayer search.
 
 On Windows, System voice uses the default recording device. If the browser
 works but the app misses you, check **Settings → System → Sound → Input**

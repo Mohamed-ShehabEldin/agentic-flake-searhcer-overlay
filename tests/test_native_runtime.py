@@ -41,6 +41,14 @@ class NativeTests(unittest.TestCase):
         r.thread, r.turn = "thread", "turn"
         return r.tools
 
+    def test_hands_free_conversation_preserves_the_final_words(self):
+        with patch.object(self.runtime, "ask") as ask:
+            for text in ("Dancing in the light.", "Find monolayer, dancing in the light.",
+                         "Find monolayer tungsten diselenide", "I meant my poem, not a flake"):
+                self.p.heard(text)
+                ask.assert_called_once_with(text)
+                ask.reset_mock()
+
     def test_raw_followup_and_claude_sdk_mcp_roundtrip(self):
         r = self.runtime
         self.begin()

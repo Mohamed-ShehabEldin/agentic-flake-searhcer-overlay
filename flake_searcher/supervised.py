@@ -2,6 +2,7 @@
 from dataclasses import replace
 import json
 
+from .material_words import CONVERSATION
 from .agent import READ_TOOLS, Reply
 from .agent_actions import state_key
 from .local_tools import TOOLS, decode_message
@@ -33,7 +34,7 @@ Use inspect for local detection, diagnose for a finer check, vision for a single
 Use lookup_scan for local history and folder links, visit for a current-run region and origin for start.
 Use notebook to request an editable experiment report or to ask the operator for notes,
 source code or CSV measurements. Never claim a file is saved unless the operator confirms.
-No file or shell access beyond the supplied tools. Never guess a path. Answer in the user's language."""
+No file or shell access beyond the supplied tools. Never guess a path. Answer in the user's language.""" + CONVERSATION
 
 SCAN_HELP = """Propose a scan or patch the existing scan, preserving untouched values.
 mode smart or grid. first_axis horizontal or vertical. x_steps/y_steps are positive magnitudes.
