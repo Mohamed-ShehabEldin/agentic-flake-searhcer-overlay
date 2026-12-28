@@ -128,6 +128,9 @@ def record():
 
 
 def _record(worker):
+    # Start loading as soon as the user taps the mic, in parallel with
+    # device setup. Don't queue a partial behind a slow model load.
+    model = worker.submit(speech_model)
     import base64
     import sounddevice as sd
     import numpy as np
@@ -137,7 +140,7 @@ def _record(worker):
     frames = []
     silence = 0
     peak = 0
-    model = pending = None
+    pending = None
 
     def preview(samples):
         words = transcribe(samples, rate, model.result())
@@ -158,7 +161,6 @@ def _record(worker):
                 if level > .012:
                     frames.extend(leading)
                     print("sound", file=sys.stderr, flush=True)
-                    model = worker.submit(speech_model)
                 elif index > 160:
                     print("noise" if peak > .001 else "quiet", file=sys.stderr, flush=True)
                     return ""
@@ -167,7 +169,8 @@ def _record(worker):
                 silence = silence+1 if level < .008 else 0
                 if silence >= 16:
                     break
-                if not silence and len(frames) % 24 == 0 and (pending is None or pending.done()):
+                if (not silence and len(frames) % 24 == 0 and model.done()
+                        and (pending is None or pending.done())):
                     pending = worker.submit(preview, np.concatenate(frames))
     if not frames:
         return ""

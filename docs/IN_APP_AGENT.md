@@ -198,7 +198,13 @@ the chat ends sampling. For every detection, use the separate local Flake alerts
 
 ## Voice
 
-The mic dictates into the input box. The waveform starts conversation.
+The mic dictates into the input box. With ChatGPT in a temporary session, the waveform
+opens a one-use browser page on loopback. **Start live voice** requests a WebRTC
+session through Codex and sends microphone audio to OpenAI after connection and
+browser permission. The browser handles echo cancellation and playback. Codex
+handles sign-in, session negotiation, transcript events and app tool requests.
+This experimental path depends on account access. No API key is borrowed or inferred.
+Use End or tap the waveform again to finish. Voice never authorizes motion.
 [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation) lists available audio engines.
 With headphones, optional interruption mode listens during playback and cuts it
 when speech is recognized. In a native text turn, an interruption cancels the
@@ -212,8 +218,7 @@ voice menu independently enables the experimental realtime path through Codex. O
 sent to OpenAI and understand separate billing. The realtime service controls its
 audio model. The selected text model does not determine the voice. Tap the waveform
 again or leave the tab to stop. Ending live audio ends that session. Movement still
-requires on-screen review. In our browser-login test Codex required an API key
-for realtime. A live OpenAI API trial was blocked by billing. DeepSeek synthesized
+requires on-screen review. The earlier WebSocket transport required an API key in our browser-login test. A live OpenAI API trial was blocked by billing. DeepSeek synthesized
 and transcribed a short synthetic clip. The Claude API path uses local or system audio.
 
 ## Evidence and limits

@@ -138,7 +138,7 @@ class Voice(QObject):
         if provider == "claude":
             return None, "Claude API · use local or system speech"
         if index == CHATGPT:
-            return None, "ChatGPT sign-in · use local or system speech"
+            return None, "White mic · local or system dictation"
         if provider and parent.model_ready() and (not self.local_only or provider == "ollama"):
             return provider, parent.provider.currentText() + " · voice and dictation"
         return None, ""
@@ -202,8 +202,10 @@ class Voice(QObject):
             online.setCheckable(True)
             online.setChecked(bool(self.route))
         realtime = None
-        if provider == "openai" and parent.in_app:
-            realtime = options.addAction("Waveform · OpenAI realtime API")
+        from .provider_controls import CHATGPT
+        chat = parent.provider.currentIndex() == CHATGPT
+        if (provider == "openai" or chat) and parent.in_app:
+            realtime = options.addAction("Waveform · ChatGPT live voice" if chat else "Waveform · OpenAI realtime API")
             realtime.setCheckable(True)
             realtime.setChecked(self.use_realtime)
         overlap = options.addAction("Allow voice interruptions · headphones")
@@ -221,8 +223,9 @@ class Voice(QObject):
         self.stop()
         if chosen == realtime:
             self.use_realtime = realtime.isChecked()
-            parent.line("App", "The waveform will ask before starting billable realtime audio."
-                        if self.use_realtime else "The waveform will use the selected voice and dictation.")
+            parent.line("App", ("The waveform opens a browser page. Choose Start live voice there to share audio."
+                                if chat else "The waveform will ask before starting billable realtime audio.")
+                        if self.use_realtime else "The waveform will send each completed transcript as text and read replies aloud.")
             return
         if chosen == overlap:
             parent.interrupt_voice = overlap.isChecked()
@@ -233,7 +236,8 @@ class Voice(QObject):
             self.select_route(parent, provider)
             return
         self.route = None
-        self.use_realtime = False
+        if not chat:
+            self.use_realtime = False
         if chosen == system:
             self.speaker = None
             parent.say("System voice and dictation selected.")

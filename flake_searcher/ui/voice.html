@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agentic · Live voice</title>
+<style>
+* {box-sizing:border-box}
+body {background:#f1f6f9;color:#112934;margin:0;font:17px/1.5 system-ui,sans-serif}
+main {max-width:34rem;margin:8vh auto;padding:2rem}
+header {color:#076976;font-weight:650;letter-spacing:.05em}
+h1 {font-size:1.8rem;line-height:1.25;margin:1rem 0}
+button {font:inherit;font-weight:600;border:0;border-radius:.65rem;padding:.7rem 1.3rem;background:#006c79;color:white;cursor:pointer}
+button:disabled {opacity:.5;cursor:default}
+#end {background:#853529}
+small {display:block;margin:1.2rem 0;color:#465968}
+#words {overflow-wrap:anywhere;max-height:40vh;overflow:auto}
+</style>
+<main>
+<header>AGENTIC &nbsp; / &nbsp; LIVE VOICE</header>
+<h1 id="status" role="status">Connecting to Agentic…</h1>
+<p id="info">Start to send microphone audio continuously to OpenAI through your signed-in ChatGPT session. Anyone nearby may be heard. Account access and usage limits apply. The reply voice is AI generated.</p>
+<button id="start" disabled>Start live voice</button>
+<button id="end">End</button>
+<p id="words"></p>
+<small>Keep this tab open. You can return to Agent and interrupt by speaking. Use Agentic’s Stop button for stage motion. Ending the call only stops voice.</small>
+<audio autoplay></audio>
+</main>
+<script>
+"use strict";
+const token = location.hash.slice(1);
+history.replaceState(null,"","/");
+const statusLine = document.querySelector("h1"), info = document.querySelector("#info"),
+      start = document.querySelector("#start"), end = document.querySelector("#end"),
+      audio = document.querySelector("audio"), words = document.querySelector("#words");
+let pc,stream,closed=false,channel,role="",socket;
+function finish(reason,code="end"){
+  if(closed) return;
+  closed=true;
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  if(pc) pc.close();
+  audio.srcObject=null;
+  if(socket) {
+    if(socket.readyState===1) socket.send(code);
+    socket.close();
+  }
+  start.hidden=end.hidden=info.hidden=true;
+  words.textContent="";
+  statusLine.textContent=reason;
+}
+end.onclick=()=>finish("Voice ended. You can close this tab.");
+window.addEventListener("pagehide",()=>finish("Voice ended."));
+function caption(e){
+  let m;
+  try {m=JSON.parse(e.data)} catch {return}
+  if(m.type==="input_audio_buffer.speech_started"){
+    words.textContent="";role="";return;
+  }
+  if(!/^(conversation\.item\.input_audio_transcription|response\.(output_)?audio_transcript)\.(delta|done|completed)$/.test(m.type)) return;
+  const speaker=m.type.startsWith("conversation")?"You":"Assistant";
+  if(speaker!==role) words.textContent="";
+  role=speaker;
+  words.textContent=(m.transcript || (words.textContent+(m.delta||""))).slice(-2000);
+  words.scrollTop=words.scrollHeight;
+}
+start.onclick=async()=>{
+  start.hidden=true;
+  info.hidden=true;
+  statusLine.textContent="Checking live voice access…";
+  try {
+    pc=new RTCPeerConnection();
+    pc.ontrack=e=>{audio.srcObject=new MediaStream([e.track])};
+    pc.onconnectionstatechange=()=>{
+      if(["failed","disconnected","closed"].includes(pc.connectionState))
+        finish("Voice connection lost. Check Agentic.","failed");
+    };
+    pc.addTransceiver("audio",{direction:"sendrecv"});
+    channel=pc.createDataChannel("oai-events");
+    channel.onmessage=caption;
+    const offer=await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    if(!closed) socket.send(offer.sdp);
+  } catch {finish("WebRTC unavailable. Try a current browser.","failed")}
+};
+async function receive(e){
+  if(closed) return;
+  if(e.data==="ready"){
+    statusLine.textContent="Talk with ChatGPT";
+    start.disabled=false;
+    return;
+  }
+  try {
+    const answer=JSON.parse(e.data);
+    await pc.setRemoteDescription({type:"answer",sdp:answer.sdp});
+    if(closed) return;
+    statusLine.textContent="Allow microphone access in this tab";
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
+    if(closed){stream.getTracks().forEach(t=>t.stop());return}
+    const mic=stream.getAudioTracks()[0];
+    mic.onended=()=>finish("Microphone disconnected.","failed");
+    await pc.getSenders()[0].replaceTrack(mic);
+    if(closed) return;
+    statusLine.textContent="Microphone on · connecting…";
+    if(pc.connectionState!=="connected"){
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(reject,12000);
+        pc.addEventListener("connectionstatechange",()=>{
+          if(pc.connectionState==="connected"){clearTimeout(timer);resolve()}
+        });
+      });
+    }
+    if(closed) return;
+    audio.play().catch(()=>finish("Playback blocked. Allow audio in this tab.","failed"));
+    socket.send("live");
+    statusLine.textContent="Live · microphone on";
+  } catch (error) {
+    finish(error?.name==="NotAllowedError" ? "Allow microphone access in your browser, then try again." :
+      "Couldn’t connect audio. Check your device and network.","failed");
+  }
+}
+if(token && window.RTCPeerConnection && navigator.mediaDevices){
+  socket=new WebSocket("__BRIDGE__");
+  socket.onopen=()=>socket.send(token);
+  socket.onmessage=receive;
+  socket.onclose=()=>finish("Voice ended. Check Agentic for details.");
+}else finish("Open live voice from Agentic in a supported browser.");
+</script>
+</html>

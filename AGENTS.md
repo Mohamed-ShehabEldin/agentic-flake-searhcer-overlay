@@ -252,8 +252,11 @@ exceptions. Keep the original tabs useful for manual work.
   `scan_memory.py`, `scan_history.py`, `field_dialogue.py` and
   `scan_alerts.py` separate current-run positions from historical metadata.
   Never navigate to an old session's coordinates. Voice return requires
-  explicit arming for this run. Dictation fills a draft. Hands-free mode
-  sends final speech. System and Local English worker previews arrive on
+  explicit arming for this run. Dictation fills a draft. ChatGPT waveform
+  uses the experimental Codex WebRTC transport through browser_voice.py and
+  ui/voice.html. Require explicit browser Start for each call. Keep credentials
+  in the isolated runtime. No automatic fallback to sending text on failure.
+  Legacy hands-free sends final speech. System and Local English worker previews arrive on
   stderr. Only an explicit Use draft click may copy tentative dictation
   into the editor. Keep previews out of history and action handling. Only a
   successful current worker's stdout supplies final text. Material names

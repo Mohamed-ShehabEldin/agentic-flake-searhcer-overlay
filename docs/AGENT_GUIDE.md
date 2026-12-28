@@ -351,7 +351,7 @@ audio route. Only enable cloud audio on a PC where you have permission to share 
 
 | Chat connection | Available voice and dictation |
 | --- | --- |
-| ChatGPT sign-in | System or local neural speech. No OpenAI API billing key is inferred. |
+| ChatGPT sign-in | Experimental live voice in your browser. System or local neural speech for drafts. |
 | Claude API | System or local neural speech. This app has no native Claude speech endpoint. |
 | OpenAI API | Optional gpt-4o-mini-transcribe and gpt-4o-mini-tts through your API key |
 | DeepSeek API | Optional DeepSeek ASR and TTS through your API key |
@@ -396,8 +396,17 @@ Watch the status line below Shortcuts. If speech is detected but unclear,
 check the installed speech language. Windows results below 55% confidence
 are discarded. A missing level reading is inconclusive.
 
-The mic fills a draft. The waveform sends recognized text and listens again
-when the reply ends by default. Choose **Allow voice interruptions · headphones**
+The white mic fills a draft. For a live conversation, sign in with **ChatGPT** in a
+temporary chat. Click the **dark waveform** and choose **Start live voice** on the
+browser page if everyone nearby agrees to share audio with OpenAI. Allow microphone
+access and wait for **Live · microphone on**. Speak normally and interrupt as needed.
+Keep the browser tab open. Use **End**, tap the waveform again or leave Agent to end
+the call. Ending voice alone does not stop a moving stage. Access depends on the
+account and runtime. A failed call never starts sending text automatically.
+
+To use the older hands-free mode, turn off **Waveform · ChatGPT live voice** in
+**Voice and dictation**. That mode sends each completed transcript as text and
+listens again after playback. Choose **Allow voice interruptions · headphones**
 to listen during playback. Recognition can take time and speaker echo can trigger it.
 In [in-app mode with OpenAI API](IN_APP_AGENT.md#voice) the waveform can instead
 start an experimental realtime conversation with separate audio consent.
