@@ -256,7 +256,10 @@ exceptions. Keep the original tabs useful for manual work.
   uses the experimental Codex WebRTC transport through browser_voice.py and
   ui/voice.html. Require explicit browser Start for each call. Keep credentials
   in the isolated runtime. No automatic fallback to sending text on failure.
-  Legacy hands-free sends final speech. System and Local English worker previews arrive on
+  Browser speech is a separate opt-in on the same page. Recognition may use
+  the browser vendor's service. Send only final utterances to the text model,
+  keep synthesis local and retain the realtime restrictions on tools. Keep
+  diagnostics to allowlisted error classes. Legacy hands-free sends final speech. System and Local English worker previews arrive on
   stderr. Only an explicit Use draft click may copy tentative dictation
   into the editor. Keep previews out of history and action handling. Only a
   successful current worker's stdout supplies final text. Material names

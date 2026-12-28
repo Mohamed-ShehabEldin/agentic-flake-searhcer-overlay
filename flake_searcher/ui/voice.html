@@ -21,6 +21,11 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <p id="info">Start to send microphone audio continuously to OpenAI through your signed-in ChatGPT session. Anyone nearby may be heard. Account access and usage limits apply. The reply voice is AI generated.</p>
 <button id="start" disabled>Start live voice</button>
 <button id="end">End</button>
+<section id="alt" hidden>
+<h2>Browser speech</h2>
+<p>Use this if live audio fails. Your browser may send audio to its speech service, such as Google. Completed phrases go to ChatGPT as text. A local computer voice reads replies. Use headphones to interrupt without echo.</p>
+<button id="browser" disabled>Start browser speech</button>
+</section>
 <p id="words"></p>
 <small>Keep this tab open. You can return to Agent and interrupt by speaking. Use Agentic’s Stop button for stage motion. Ending the call only stops voice.</small>
 <audio autoplay></audio>
@@ -33,9 +38,102 @@ const statusLine = document.querySelector("h1"), info = document.querySelector("
       start = document.querySelector("#start"), end = document.querySelector("#end"),
       audio = document.querySelector("audio"), words = document.querySelector("#words");
 let pc,stream,closed=false,channel,role="",socket;
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+const alt=document.querySelector("#alt"),browser=document.querySelector("#browser");
+let speech,buffer="",lastTurn=0,ignoreReply=false,speaking=false,submitTimer,utterance="";
+function cancelSpeech(){
+  if(!speech) return;
+  speechSynthesis.cancel();
+  speaking=false;
+  buffer="";
+  ignoreReply=true;
+}
+function speak(text){
+  text=text.replace(/[#*_~^]+/g,"").trim();
+  if(!text || closed || ignoreReply) return;
+  const voice=speechSynthesis.getVoices().find(v=>v.localService && /^en[-_]/i.test(v.lang));
+  if(!voice){
+    statusLine.textContent="Microphone on · no local English voice. Read the reply below.";
+    return;
+  }
+  const sentence=new SpeechSynthesisUtterance(text);
+  sentence.voice=voice;
+  sentence.rate=1.05;
+  sentence.onend=()=>{speaking=speechSynthesis.speaking};
+  speaking=true;
+  speechSynthesis.speak(sentence);
+}
+function reply(m){
+  if(m.turn!==lastTurn){
+    if(!Number.isInteger(m.turn)||m.turn<lastTurn) return;
+    lastTurn=m.turn;
+    buffer="";
+    ignoreReply=false;
+    words.textContent="";
+  }
+  if(ignoreReply) return;
+  if(m.delta){
+    words.textContent+=m.delta;
+    buffer+=m.delta;
+    const ends=buffer.match(/^([\s\S]*?[.!?])(?:\s+|$)/);
+    if(ends && ends[1].length>10 && !/\d\.$/.test(ends[1])){
+      speak(ends[1]);
+      buffer=buffer.slice(ends[0].length);
+    }
+  }
+  if(m.done){
+    speak(words.textContent ? buffer : m.done);
+    words.textContent=m.done;
+    buffer="";
+  }
+  words.scrollTop=words.scrollHeight;
+}
+browser.onclick=()=>{
+  if(closed||speech||pc) return;
+  alt.hidden=start.hidden=info.hidden=true;
+  statusLine.textContent="Allow browser speech access";
+  speech=new Recognition();
+  speech.lang="en-US";
+  speech.continuous=true;
+  speech.interimResults=true;
+  speech.onstart=()=>{
+    if(closed) return;
+    socket.send("browser");
+    statusLine.textContent="Browser speech · microphone on";
+  };
+  speech.onresult=e=>{
+    if(closed) return;
+    let draft="";
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const segment=e.results[i];
+      if(segment.isFinal) utterance=(utterance+" "+segment[0].transcript).trim();
+      else draft+=segment[0].transcript;
+    }
+    if(!utterance&&!draft) return;
+    if(!ignoreReply||speaking) cancelSpeech();
+    clearTimeout(submitTimer);
+    words.textContent=(utterance+" "+draft).trim();
+    socket.send("draft "+words.textContent);
+    if(utterance&&!draft.trim()) submitTimer=setTimeout(()=>{
+      if(closed) return;
+      socket.send("final "+utterance);
+      utterance="";
+    },260);
+  };
+  speech.onerror=e=>finish("Browser speech stopped ("+e.error+"). Check microphone access and network.","failed");
+  speech.onend=()=>finish("Browser listening ended. Open the waveform for another conversation.");
+  try {speech.start()} catch {finish("Browser speech could not start.","failed")}
+};
 function finish(reason,code="end"){
   if(closed) return;
   closed=true;
+  alt.hidden=true;
+  clearTimeout(submitTimer);
+  if(speech){
+    cancelSpeech();
+    speech.onerror=speech.onend=null;
+    speech.abort();
+  }
   if(stream) stream.getTracks().forEach(t=>t.stop());
   if(pc) pc.close();
   audio.srcObject=null;
@@ -63,7 +161,8 @@ function caption(e){
   words.scrollTop=words.scrollHeight;
 }
 start.onclick=async()=>{
-  start.hidden=true;
+  if(closed||pc||speech) return;
+  alt.hidden=start.hidden=true;
   info.hidden=true;
   statusLine.textContent="Checking live voice access…";
   try {
@@ -86,10 +185,16 @@ async function receive(e){
   if(e.data==="ready"){
     statusLine.textContent="Talk with ChatGPT";
     start.disabled=false;
+    if(Recognition && window.speechSynthesis){
+      speechSynthesis.getVoices();
+      alt.hidden=false;
+      browser.disabled=false;
+    }
     return;
   }
   try {
     const answer=JSON.parse(e.data);
+    if(speech){reply(answer);return}
     await pc.setRemoteDescription({type:"answer",sdp:answer.sdp});
     if(closed) return;
     statusLine.textContent="Allow microphone access in this tab";
@@ -121,7 +226,7 @@ if(token && window.RTCPeerConnection && navigator.mediaDevices){
   socket=new WebSocket("__BRIDGE__");
   socket.onopen=()=>socket.send(token);
   socket.onmessage=receive;
-  socket.onclose=()=>finish("Voice ended. Check Agentic for details.");
+  socket.onclose=()=>finish("Voice ended. Check Agentic for details. To try Browser speech, reopen the waveform in Agent.");
 }else finish("Open live voice from Agentic in a supported browser.");
 </script>
 </html>

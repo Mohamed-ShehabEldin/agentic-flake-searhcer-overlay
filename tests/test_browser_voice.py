@@ -25,6 +25,7 @@ class LiveVoiceTest(unittest.TestCase):
         self.r = p.native
         self.r.thread = "fixture"
         self.r.active = True
+        self.r.claude = False
         self.r.identity = self.r.current()
         self.r.proc = Mock()
         self.rpc = stack.enter_context(patch.object(self.r, "rpc"))
@@ -88,6 +89,7 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertEqual(self.rpc.call_args.args, (6, "thread/realtime/start"))
         params = self.rpc.call_args.kwargs
         self.assertEqual(params["transport"], dict(type="webrtc", sdp=offer))
+        self.assertEqual(params["version"], "v3")
         self.assertIn("tungsten diselenide", params["prompt"])
         self.assertFalse(params["includeStartupContext"])
         r.audio_event("sdp", {"sdp":"answer"})
@@ -98,9 +100,10 @@ class LiveVoiceTest(unittest.TestCase):
         sock.sendTextMessage("live")
         self.wait(lambda: b.live)
         self.assertFalse(r.busy)
-        r.audio_event("transcript/delta", dict(role="user", delta="hello"))
+        r.audio_event("item/started", dict(item=dict(type="transcriptSegment", role="user", id="abc")))
+        r.audio_event("item/transcript/delta", dict(itemId="abc", delta="hello"))
         self.assertEqual(p.caption.text(), "hello")
-        r.audio_event("transcript/done", dict(role="user", text="hello world"))
+        r.audio_event("item/completed", dict(item=dict(type="transcriptSegment", role="user", text="hello world")))
         r.audio_event("transcript/done", dict(role="assistant", text="Hi"))
         self.assertIn("hello world", p.log.toPlainText())
         self.assertEqual(p.entry.text(), "unsent draft")
@@ -123,3 +126,51 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertFalse(self.r.realtime)
         self.listen.assert_not_called()
         self.mic.assert_not_called()
+
+    def test_browser_speech_only_final_interrupt_and_end(self):
+        p, r = self.p, self.r
+        p.entry.setText("keep this draft")
+        p.hands_free.click()
+        b = r.browser_voice
+        b.page = page = Mock()
+        b.receive(page, "browser")
+        self.assertTrue(r.browser_speech)
+        b.receive(page, "draft stop")
+        self.assertEqual(p.caption.text(), "stop")
+        self.rpc.assert_not_called()
+        b.receive(page, "final Please explain monolayer tungsten diselenide")
+        self.assertEqual(self.rpc.call_args.args, (3, "turn/start"))
+        self.assertEqual(self.rpc.call_args.kwargs["input"][0]["text"], "Please explain monolayer tungsten diselenide")
+        r.from_codex(dict(id=3,result=dict(turn=dict(id="first"))))
+        r.from_codex(dict(method="item/agentMessage/delta",
+                          params=dict(threadId="fixture", turnId="first", delta="It is a material.")))
+        self.assertIn("It is a material.",page.sendTextMessage.call_args.args[0])
+        r.tools = Mock()
+        b.receive(page, "final Actually tell me a joke")
+        self.assertEqual(self.rpc.call_args.args, (5, "turn/interrupt"))
+        r.from_codex(dict(method="turn/completed",params=dict(threadId="fixture", turn=dict(id="first",status="interrupted"))))
+        self.assertEqual(self.rpc.call_args.args, (3, "turn/start"))
+        self.assertEqual(self.rpc.call_args.kwargs["input"][0]["text"], "Actually tell me a joke")
+        r.from_codex(dict(id=3,result=dict(turn=dict(id="second"))))
+        r.tools.review_token = None
+        r.done("A joke.")
+        self.assertIn("A joke.",page.sendTextMessage.call_args.args[0])
+        self.assertEqual(p.entry.text(),"keep this draft")
+        b.receive(page, "end")
+        self.assertFalse(p.hands_free.isChecked())
+        self.assertEqual(self.rpc.call_count,3)
+        self.mic.assert_not_called()
+        self.listen.assert_not_called()
+        self.speak.assert_not_called()
+
+    def test_failure_redacts_details_and_reports_phase(self):
+        p, r = self.p, self.r
+        p.hands_free.click()
+        r.audio_event("error", {"message": "unexpected status 403 Forbidden: secret-session-value"})
+        log = p.log.toPlainText()
+        self.assertIn("during call setup",log)
+        self.assertIn("HTTP 403",log)
+        self.assertNotIn("secret-session-value",log)
+        self.assertFalse(r.realtime)
+        self.rpc.assert_called_once()
+        self.listen.assert_not_called()

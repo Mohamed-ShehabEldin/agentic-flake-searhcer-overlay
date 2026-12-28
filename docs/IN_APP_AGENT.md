@@ -203,7 +203,11 @@ opens a one-use browser page on loopback. **Start live voice** requests a WebRTC
 session through Codex and sends microphone audio to OpenAI after connection and
 browser permission. The browser handles echo cancellation and playback. Codex
 handles sign-in, session negotiation, transcript events and app tool requests.
-This experimental path depends on account access. No API key is borrowed or inferred.
+This experimental path uses Codex WebRTC v3 and depends on account access.
+No API key is borrowed or inferred. The separate **Start browser speech** option
+uses browser recognition, which may send audio to the browser provider. It sends
+final phrases to the signed-in text model and streams replies to a local voice.
+Switching requires an explicit choice. No microphone is activated on page load.
 Use End or tap the waveform again to finish. Voice never authorizes motion.
 [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation) lists available audio engines.
 With headphones, optional interruption mode listens during playback and cuts it

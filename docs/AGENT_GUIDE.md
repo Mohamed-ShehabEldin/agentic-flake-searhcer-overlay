@@ -404,6 +404,14 @@ Keep the browser tab open. Use **End**, tap the waveform again or leave Agent to
 the call. Ending voice alone does not stop a moving stage. Access depends on the
 account and runtime. A failed call never starts sending text automatically.
 
+If live audio fails, reopen the waveform and choose **Start browser speech**
+in a supported browser. This separate option may share microphone audio with the
+browser's speech service, such as Google. Confirm that everyone nearby agrees.
+It sends completed English phrases to your selected ChatGPT text model, displays
+tentative words as you speak and uses a local English computer voice for replies.
+It can take longer than direct audio. Headphones reduce echo when you interrupt.
+If the browser ends recognition, the microphone stays off until you start again.
+
 To use the older hands-free mode, turn off **Waveform · ChatGPT live voice** in
 **Voice and dictation**. That mode sends each completed transcript as text and
 listens again after playback. Choose **Allow voice interruptions · headphones**

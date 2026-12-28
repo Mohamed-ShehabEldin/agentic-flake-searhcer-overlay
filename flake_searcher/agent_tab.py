@@ -441,7 +441,7 @@ class AgentTab(ProviderControls, QWidget):
                       "Your agent can read settings and run Find on this PC for counts. "
                       "Sharing images or files and moving the stage require approval.")
             if provider == CHATGPT and self.voice.use_realtime:
-                self.line("App", "For live voice, click the dark waveform, then Start live voice in your browser. "
+                self.line("App", "Click the dark waveform for live voice or Browser speech. "
                           "The white mic fills an editable draft.")
             self.reset_mic()
             return

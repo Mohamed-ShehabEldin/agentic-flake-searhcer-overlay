@@ -1,11 +1,46 @@
-"""One-call WebRTC signaling for signed-in Codex. The browser handles media."""
+"""One-call voice signaling for signed-in Codex. The browser handles media."""
 import json
 from pathlib import Path
+import re
 import secrets
+
 
 from PyQt5.QtCore import QObject, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtNetwork import QHostAddress, QTcpServer
+
+
+def failure_message(bridge, kind, detail):
+    # Classify only. A service response can contain a session URL or credentials.
+    phase = ("during audio" if bridge.live else "after the audio answer" if bridge.answer
+             else "during call setup")
+    message = str(detail).lower()
+    status = re.search(r"\b(?:http(?:/\d(?:\.\d)?)?|status(?: code)?)[\s:=]+([45]\d\d)\b", message)
+    code = int(status[1]) if status else 0
+    if "websocket" in message or "sideband" in message:
+        reason = "The live event connection failed."
+    elif "api key" in message or "api_key" in message:
+        reason = "The service requested an API key. No key was supplied."
+    elif code == 401:
+        reason = "The voice service rejected authentication."
+    elif code == 403 or "not authorized" in message:
+        reason = "The voice service denied this request."
+    elif code == 429 or "rate_limit" in message:
+        reason = "The voice service reported a usage limit."
+    elif code >= 500:
+        reason = "The voice service or a gateway returned a server error."
+    elif "model" in message and any(x in message for x in ("unsupported","not found","not available")):
+        reason = "The live model is unavailable."
+    elif "sdp" in message:
+        reason = "The audio offer was rejected."
+    elif code in (400, 404, 422):
+        reason = "The voice endpoint rejected the live request."
+    elif any(x in message for x in ("timeout", "connection failed", "timed out", "dns", "tls")):
+        reason = "The voice connection failed or timed out."
+    else:
+        reason = "The session closed." if kind == "closed" else "No specific cause was reported."
+    suffix = f" (HTTP {code})" if code else ""
+    return f"ChatGPT live audio unavailable {phase}{suffix}. {reason} Reopen the waveform for Browser speech."
 
 
 class BrowserVoice(QObject):
@@ -21,6 +56,9 @@ class BrowserVoice(QObject):
         self.token = secrets.token_urlsafe(32)
         self.page = self.offer = self.answer = None
         self.sent = False
+        self.speech = False
+        self.correction = None
+        self.utterance = 0
         self.started = self.live = self.closed = False
 
     def open(self):
@@ -91,17 +129,61 @@ class BrowserVoice(QObject):
         r = self.runtime
         if data == "end":
             r.end_voice()
+        elif r.current() != r.identity or not r.panel.hands_free.isChecked():
+            r.end_voice()
+        elif data == "browser" and not self.offer and not self.live:
+            self.speech = True
+            self.live = True
+            r.timer.stop()
+            r.busy = False
+            r.panel.busy(False)
+            r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
+        elif self.speech and data.startswith(("draft ", "final ")):
+            kind, words = data.split(" ", 1)
+            if len(words) > 2000:
+                r.fail("Speech was too long. Try a shorter phrase.")
+                return
+            if kind == "draft":
+                r.panel.preview_speech(words)
+                return
+            r.panel.preview_speech("")
+            self.heard(words.strip())
         elif data == "live" and self.started and self.answer and not self.live:
             self.live = True
             r.timer.stop()
             r.busy = False
             r.panel.busy(False)
             r.panel.voice_status("Live · microphone on · tap waveform to end")
-        elif data.startswith("v=0\r\n") and not self.offer and r.current() == r.identity:
+        elif data.startswith("v=0\r\n") and not self.offer and not self.speech:
             self.offer = data
             r.start_webrtc(data)
         else:
             r.fail("Voice link ended. Check the browser microphone and audio connection.")
+
+    def heard(self, words):
+        r = self.runtime
+        if not words or self.closed or not self.speech:
+            return
+        p = r.panel
+        if p.requests_stop(words):
+            p.stop_scan()
+            return
+        if r.current() != r.identity or not p.hands_free.isChecked() or not p.model_ready():
+            r.end_voice()
+            return
+        if r.busy:
+            self.correction = words
+            if not r.cancelling and r.turn:
+                r.cancel_reply()
+            return
+        self.utterance += 1
+        self.page.sendTextMessage(json.dumps(dict(turn=self.utterance)))
+        p.line("You", words)
+        r.ask(words)
+
+    def reply(self, kind, text):
+        if self.speech and self.page and not self.closed and self.correction is None:
+            self.page.sendTextMessage(json.dumps(dict(turn=self.utterance, **{kind: text})))
 
     def ready(self):
         # The SDP and started notifications can arrive in either order.
