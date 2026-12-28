@@ -23,6 +23,7 @@ from .agent_transport import Transport
 from .agent_voice import Voice
 from .travel_controls import Supervisor
 from .lab_guide import LabGuide
+from .material_words import NAMES, speech_target
 from .quick_scan import ScanConversation
 from .scan_history import HistoryChat, duration
 from .axis_guide import AxisGuide
@@ -161,7 +162,22 @@ class AgentTab(ProviderControls, QWidget):
         self.use_draft.clicked.connect(self.keep_dictation)
         self.row(self.caption, self.use_draft)
         self.voice.preview.connect(self.preview_speech)
+        self.material_choices = QWidget()
+        choices = QHBoxLayout(self.material_choices)
+        choices.setContentsMargins(0, 0, 0, 0)
+        choices.setSpacing(3)
+        self.material_drafts = {}
+        for formula, name in NAMES.items():
+            pick = QPushButton("Gr" if formula == "Graphene" else formula)
+            pick.setAccessibleName("Use " + name + " in draft")
+            pick.setToolTip("Edit draft to use " + name)
+            pick.setStyleSheet("padding: 3px 1px")
+            pick.clicked.connect(lambda checked=False, f=formula: self.choose_material(f))
+            choices.addWidget(pick)
+        self.material_choices.hide()
+        self.layout_box.addWidget(self.material_choices)
         self.entry = QLineEdit()
+        self.entry.textChanged.connect(self.clear_material_choices)
         self.entry.setMaxLength(2000)
         self.entry.setPlaceholderText("Ask or dictate…")
         self.entry.setAccessibleName("Message")
@@ -308,6 +324,24 @@ class AgentTab(ProviderControls, QWidget):
         self.caption.setText(" ".join(text.split())[-2000:])
         self.caption.setVisible(bool(self.caption.text()))
         self.use_draft.setVisible(bool(self.caption.text()) and self.dictating)
+
+    def clear_material_choices(self):
+        if self.material_drafts:
+            self.material_drafts = {}
+            self.material_choices.hide()
+            self.voice_status("")
+
+    def choose_material(self, formula):
+        draft = self.material_drafts.get(formula)
+        if draft:
+            self.entry.setText(draft)
+            self.entry.setFocus()
+            self.voice_status("Review your draft before sending")
+
+    def offer_material(self, choices):
+        self.material_drafts = choices
+        self.material_choices.show()
+        self.voice_status("Which material? Pick one to edit the draft.")
 
     def keep_dictation(self):
         if self.use_draft.isHidden() or self.hands_free.isChecked() or self.native.realtime:
@@ -633,6 +667,7 @@ class AgentTab(ProviderControls, QWidget):
             self.voice.stop()
             self.reset_mic()
             return
+        self.clear_material_choices()
         self.dictating = True
         self.voice.listen(draft=True)
 
@@ -648,8 +683,11 @@ class AgentTab(ProviderControls, QWidget):
         self.reset_mic()
         if draft:
             if text:
-                self.entry.insert(text)
+                target = speech_target(text) if not self.entry.text() else None
+                self.entry.insert(target if isinstance(target, str) else text)
                 self.entry.setFocus()
+                if isinstance(target, dict):
+                    self.offer_material(target)
             elif self.caption.text():
                 self.voice_status("Unconfirmed · use draft to edit or tap the mic to retry")
             else:
@@ -701,6 +739,14 @@ class AgentTab(ProviderControls, QWidget):
             self.dismiss()
             self.say("Cancelled.")
             return
+        target = speech_target(text)
+        if isinstance(target, dict):
+            if self.entry.text() or self.host.autoscan_tab.worker or self.travel.active or self.native.busy:
+                self.line("App", "Material unclear. Please repeat the material as a formula.")
+            else:
+                self.entry.setText(text)
+                self.offer_material(target)
+            return
         if (self.native.busy and self.interrupt_voice and self.hands_free.isChecked()
                 and not self.native.realtime and not self.native.cancelling and not self.entry.text()):
             # Keep the user's correction visible until the old runtime turn has drained.
@@ -717,7 +763,7 @@ class AgentTab(ProviderControls, QWidget):
         if self.entry.text():
             self.line("App", "Voice input skipped to keep your draft.")
             return
-        self.entry.setText(text)
+        self.entry.setText(target or text)
         self.send()
 
     def busy(self, value):

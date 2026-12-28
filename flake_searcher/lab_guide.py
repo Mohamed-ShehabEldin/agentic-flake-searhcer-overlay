@@ -4,10 +4,9 @@ from time import monotonic
 
 from .agent import Reply, STARTERS
 from .library import STARTER_KEYS, catalog, model_files, display_name, model_format
+from .material_words import MATERIALS
 from .scan_memory import normalize, number_of
 
-MATERIALS = {"graphene": "Graphene", "hbn": "hBN", "boron nitride": "hBN",
-             "mose2": "MoSe2", "mos2": "MoS2", "wse2": "WSe2", "ws2": "WS2"}
 KINDS = {"monolayer": "monolayer", "mono": "monolayer", "single layer": "monolayer",
          "few layer": "few-layer", "bilayer": "bilayer", "gate": "gate", "thin": "thin"}
 
@@ -72,6 +71,7 @@ class LabGuide:
         text = re.sub(r"\b(one hundred|hundred)\s*(times|x)?\b", "100x", text)
         text = re.sub(r"\bfive\s*(times|x)?\b", "5x", text)
         text = re.sub(r"\bh b n\b", "hbn", text)
+        text = re.sub(r"\b(mono|bi) layer\b", r"\1layer", text)
         if monotonic() > self.until:
             self.reset()
         if text in ("cancel", "forget that", "never mind", "start over"):

@@ -41,6 +41,8 @@ static void listenForPhrase(void) {
     request.shouldReportPartialResults = YES;
     if (recognizer.supportsOnDeviceRecognition) request.requiresOnDeviceRecognition = YES;
     request.contextualStrings = @[@"hBN", @"boron nitride", @"graphene", @"monolayer",
+                                  @"tungsten diselenide", @"tungsten disulfide", @"WSe2", @"WS2",
+                                  @"molybdenum diselenide", @"molybdenum disulfide", @"MoSe2", @"MoS2",
                                   @"5x", @"100x", @"stop listening", @"stop scan"];
     audio = [AVAudioEngine new];
     AVAudioInputNode *input = audio.inputNode;

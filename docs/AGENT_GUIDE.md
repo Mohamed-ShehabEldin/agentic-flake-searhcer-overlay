@@ -381,6 +381,13 @@ Hands-free never sends tentative words. Cancellation clears them. Clip-based
 providers transcribe after recording. Realtime shows incoming user transcript
 updates when available.
 
+For a material search, try “Find monolayer tungsten diselenide” or
+“Find monolayer W S E two”. The offline guide accepts both as WSe2.
+If dictation recognizes the layer but misses the material, the buttons above
+the editor let you choose a formula. A choice only edits the draft. Review it
+before sending. A WSe2 detector without a monolayer label does not confirm
+thickness or automatically satisfy a monolayer search.
+
 On Windows, System voice uses the default recording device. If the browser
 works but the app misses you, check **Settings → System → Sound → Input**
 and the desktop app switch under **Microphone** in Windows privacy settings.
