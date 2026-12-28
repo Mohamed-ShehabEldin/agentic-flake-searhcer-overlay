@@ -104,6 +104,7 @@ def record(app):
         raise RuntimeError()
     print("ready", file=sys.stderr, flush=True)
     frames, lead = [], deque(maxlen=6)
+    peak = 0
     quiet = 0
     start = time.monotonic()
     try:
@@ -116,6 +117,7 @@ def record(app):
                 continue
             piece = bytes(source.read(rate//10))
             level = np.sqrt(np.mean(np.frombuffer(piece, "<i2").astype(float)**2)) / 32768
+            peak = max(peak, level)
             if frames:
                 frames.append(piece)
                 quiet = quiet+1 if level < .008 else 0
@@ -125,11 +127,13 @@ def record(app):
                 lead.append(piece)
                 if level > .012:
                     frames.extend(lead)
+                    print("sound", file=sys.stderr, flush=True)
                 elif time.monotonic()-start > 8:
-                    return None
+                    break
     finally:
         mic.stop()
     if not frames:
+        print("noise" if peak > .001 else "quiet", file=sys.stderr, flush=True)
         return None
     stream = io.BytesIO()
     with wave.open(stream, "wb") as f:

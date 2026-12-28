@@ -1,4 +1,5 @@
 """Platform speech and an optional local neural voice and dictation worker."""
+import base64
 import os
 import json
 import re
@@ -15,14 +16,70 @@ RECOGNIZE = """
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Speech
-$r = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+$failure = 20
 try {
+  $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine
   $r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+  $r.InitialSilenceTimeout = [TimeSpan]::FromSeconds(8)
+  $failure = 21
   $r.SetInputToDefaultAudioDevice()
-  [Console]::Error.WriteLine("ready")
-  $heard = $r.Recognize([TimeSpan]::FromSeconds(8))
-  if ($heard -and $heard.Confidence -ge 0.55) { [Console]::Write($heard.Text) }
-} finally { $r.Dispose() }
+  $failure = 22
+  $events = 'AudioLevelUpdated','SpeechDetected','SpeechHypothesized','RecognizeCompleted'
+  foreach ($name in $events) {
+    Register-ObjectEvent -InputObject $r -EventName $name -SourceIdentifier $name | Out-Null
+  }
+  $r.RecognizeAsync([System.Speech.Recognition.RecognizeMode]::Single)
+  [Console]::Error.WriteLine('ready')
+  $sound = $false
+  $speech = $false
+  while ($true) {
+    $eventRecord = Wait-Event -Timeout 30
+    if (!$eventRecord) { exit 22 }
+    $detail = $eventRecord.SourceEventArgs
+    Remove-Event -EventIdentifier $eventRecord.EventIdentifier
+    switch ($eventRecord.SourceIdentifier) {
+      'AudioLevelUpdated' {
+        if (!$sound -and $detail.AudioLevel -gt 0) {
+          $sound = $true
+          [Console]::Error.WriteLine('sound')
+        }
+      }
+      'SpeechDetected' {
+        $speech = $true
+        if (!$sound) {
+          $sound = $true
+          [Console]::Error.WriteLine('sound')
+        }
+      }
+      'SpeechHypothesized' {
+        $speech = $true
+        $bytes = [Text.Encoding]::UTF8.GetBytes($detail.Result.Text)
+        [Console]::Error.WriteLine('partial ' + [Convert]::ToBase64String($bytes))
+      }
+      'RecognizeCompleted' {
+        if ($detail.Error -or $detail.Cancelled) { exit 22 }
+        $heard = $detail.Result
+        if ($heard -and $heard.Confidence -ge 0.55) {
+          [Console]::Write($heard.Text)
+        } elseif ($speech -or $heard) {
+          [Console]::Error.WriteLine('uncertain')
+        } elseif ($sound) {
+          [Console]::Error.WriteLine('noise')
+        } else {
+          [Console]::Error.WriteLine('quiet')
+        }
+        exit 0
+      }
+    }
+  }
+} catch {
+  exit $failure
+} finally {
+  foreach ($name in $events) {
+    Unregister-Event -SourceIdentifier $name -ErrorAction SilentlyContinue
+  }
+  if ($r) { $r.Dispose() }
+}
 """
 
 
@@ -50,6 +107,7 @@ def audio_error(code):
 
 
 class Voice(QObject):
+    preview = pyqtSignal(str)
     transcript = pyqtSignal(str)
     failed = pyqtSignal()
     status = pyqtSignal(str)
@@ -61,6 +119,8 @@ class Voice(QObject):
         self.use_realtime = True
         self.building = False
         self.last_error = ""
+        self.input_hint = ""
+        self._events = b""
         self.engine = None
         self.player = self.setup = None
         self.speaker = 0 if neural_voice.ready() else None
@@ -262,6 +322,8 @@ class Voice(QObject):
         elif self.listener:
             return
         self.overlap = overlap
+        self._events = b""
+        self.input_hint = ""
         self.building = False
         self.last_error = ""
         if self.route:
@@ -297,17 +359,40 @@ class Voice(QObject):
     def ready(self, job):
         if self.listener is not job:
             return
-        status = bytes(job.readAllStandardError())
-        if b"transcribing" in status:
-            self.limit.start(65000)
-            self.status.emit("Transcribing…")
-        elif b"ready" in status:
-            self.limit.start(30000)
-            self.status.emit("Listening…")
+        # A pipe read may split a line or contain several revisions. Only
+        # stdout from a successful, current worker can submit a final phrase.
+        data = self._events + bytes(job.readAllStandardError())
+        *lines, tail = data.split(b"\n")
+        self._events = tail[:16384]
+        for line in lines:
+            if self.listener is not job:
+                return
+            line = line.rstrip(b"\r")
+            if line == b"transcribing":
+                self.limit.start(65000)
+                self.status.emit("Transcribing…")
+            elif line == b"ready":
+                self.limit.start(30000)
+                self.status.emit("Listening…")
+            elif line == b"sound":
+                self.status.emit("Listening · sound detected")
+            elif line.startswith(b"partial ") and len(line) <= 16384:
+                try:
+                    words = base64.b64decode(line[8:], validate=True).decode("utf-8")
+                except ValueError:
+                    continue
+                self.preview.emit(words[:2000])
+            elif line == b"uncertain":
+                self.input_hint = "Speech detected, but the words were unclear. Check the speech language and try again."
+            elif line == b"noise":
+                self.input_hint = "Sound detected, but no clear speech. Check the input level and speak closer to the mic."
+            elif line == b"quiet":
+                self.input_hint = "No input confirmed. Check the default microphone, mute and input volume."
 
     def finish(self, job=None, code=-1):
         if not self.listener or (job is not None and self.listener is not job):
             return
+        self.ready(self.listener)
         text = bytes(self.listener.readAllStandardOutput()).decode("utf-8", "replace") if code == 0 else ""
         self.stop(keep_playback=self.overlap and not text and not code)
         if self.building and not code:
@@ -318,6 +403,12 @@ class Voice(QObject):
                 self.last_error = audio_error(code) or "Provider dictation failed. Check microphone, audio model and provider access."
             elif self.speaker is not None:
                 self.last_error = "Local dictation failed. Check microphone access or select System voice."
+            elif sys.platform == "win32":
+                self.last_error = {
+                    20: "Windows dictation couldn't start. Check the installed speech language or choose Local English.",
+                    21: "Can't open the default microphone. Check Windows Sound input and desktop microphone access.",
+                    22: "Windows speech recognition stopped. Check the microphone and speech language.",
+                }.get(code, "Windows speech failed. Check the microphone and speech settings.")
             elif self.building:
                 self.last_error = "Install Apple Command Line Tools (xcode-select --install), then retry."
             elif sys.platform == "darwin":
@@ -334,6 +425,8 @@ class Voice(QObject):
 
     def stop(self, keep_playback=False):
         self.limit.stop()
+        self._events = b""
+        self.preview.emit("")
         if not keep_playback:
             self.silence()
         if self.listener:

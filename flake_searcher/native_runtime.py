@@ -84,6 +84,7 @@ class NativeSession(QObject):
         self.panel = panel
         from .live_audio import LiveAudio
         self.audio = LiveAudio(self)
+        self.live_words = ""
         self.proc = self.server = self.temp = self.tools = None
         self.thread = self.turn = self.pending = self.identity = None
         self.active = self.busy = self.vision = self.realtime = False
@@ -178,6 +179,9 @@ class NativeSession(QObject):
             self.recover_for = self.attachment = None
         self.deadline = None
         self.audio.stop()
+        if self.realtime:
+            self.live_words = ""
+            self.panel.preview_speech("")
         if self.realtime and self.proc and self.thread:
             self.rpc(9, "thread/realtime/stop", threadId=self.thread)
         self.realtime = False
@@ -320,7 +324,14 @@ class NativeSession(QObject):
         elif kind in ("transcript/delta", "transcript/done") and params.get("role") == "user":
             if self.audio.queue:
                 self.audio.interrupt()
-            if kind == "transcript/done":
+            if kind == "transcript/delta":
+                delta = params.get("delta", params.get("text"))
+                if isinstance(delta, str):
+                    self.live_words = (self.live_words + delta)[-2000:]
+                    p.preview_speech(self.live_words)
+            else:
+                self.live_words = ""
+                p.preview_speech("")
                 text = params["text"]
                 p.line("You", text)
                 if p.requests_stop(text):

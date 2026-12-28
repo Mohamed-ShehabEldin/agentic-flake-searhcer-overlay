@@ -371,6 +371,20 @@ It uses a separate folder under `~/Agentic Flake Searcher/tools/speech`.
 You can return to system speech from the same menu. Reopening with the
 download installed selects Voice 1.
 
+With **System voice and dictation** on Windows or Mac, tentative words appear
+above the message box as the recognizer supplies them. Local English refreshes
+this preview in short intervals when the decoder can keep up. These words can
+change. Previews clear on cancellation and never trigger an action. Clip-based
+providers transcribe after recording. Realtime shows incoming user transcript
+updates when available.
+
+On Windows, System voice uses the default recording device. If the browser
+works but the app misses you, check **Settings → System → Sound → Input**
+and the desktop app switch under **Microphone** in Windows privacy settings.
+Watch the status line below Shortcuts. If speech is detected but unclear,
+check the installed speech language. Windows results below 55% confidence
+are discarded. A missing level reading is inconclusive.
+
 The mic fills a draft. The waveform sends recognized text and listens again
 when the reply ends by default. Choose **Allow voice interruptions · headphones**
 to listen during playback. Recognition can take time and speaker echo can trigger it.

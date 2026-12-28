@@ -102,12 +102,17 @@ def play(text, speaker, output):
                 future.result()
 
 
-def transcribe(samples, rate):
+def speech_model():
     import sherpa_onnx as so
     base = ROOT / PACKS[0][1]
-    model = so.OfflineRecognizer.from_whisper(
+    return so.OfflineRecognizer.from_whisper(
         encoder=str(base/"base.en-encoder.int8.onnx"), decoder=str(base/"base.en-decoder.int8.onnx"),
         tokens=str(base/"base.en-tokens.txt"), num_threads=2)
+
+
+def transcribe(samples, rate, model=None):
+    if model is None:
+        model = speech_model()
     stream = model.create_stream()
     stream.accept_waveform(rate, samples)
     model.decode_stream(stream)
@@ -115,6 +120,15 @@ def transcribe(samples, rate):
 
 
 def record():
+    from concurrent.futures import ThreadPoolExecutor
+    # Decode snapshots on a single worker. Never queue stale revisions
+    # or run two decoders on the same model.
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        return _record(worker)
+
+
+def _record(worker):
+    import base64
     import sounddevice as sd
     import numpy as np
     from collections import deque
@@ -122,6 +136,14 @@ def record():
     leading = deque(maxlen=6)
     frames = []
     silence = 0
+    peak = 0
+    model = pending = None
+
+    def preview(samples):
+        words = transcribe(samples, rate, model.result())
+        if words:
+            print("partial " + base64.b64encode(words.encode()).decode("ascii"), file=sys.stderr, flush=True)
+
     with sd.InputStream(samplerate=rate, channels=1, dtype="float32") as mic:
         print("ready", file=sys.stderr, flush=True)
         for index in range(460):
@@ -130,18 +152,32 @@ def record():
                 raise RuntimeError("Audio overrun")
             chunk = data[:, 0].copy()
             level = float(np.sqrt(np.mean(chunk*chunk)))
+            peak = max(peak, level)
             if not frames:
                 leading.append(chunk)
                 if level > .012:
                     frames.extend(leading)
+                    print("sound", file=sys.stderr, flush=True)
+                    model = worker.submit(speech_model)
                 elif index > 160:
+                    print("noise" if peak > .001 else "quiet", file=sys.stderr, flush=True)
                     return ""
             else:
                 frames.append(chunk)
                 silence = silence+1 if level < .008 else 0
                 if silence >= 16:
                     break
-    return transcribe(np.concatenate(frames), rate) if frames else ""
+                if not silence and len(frames) % 24 == 0 and (pending is None or pending.done()):
+                    pending = worker.submit(preview, np.concatenate(frames))
+    if not frames:
+        return ""
+    print("transcribing", file=sys.stderr, flush=True)
+    if pending:
+        pending.cancel()
+    words = worker.submit(transcribe, np.concatenate(frames), rate, model.result()).result()
+    if not words:
+        print("uncertain", file=sys.stderr, flush=True)
+    return words
 
 
 if __name__ == "__main__":

@@ -146,6 +146,17 @@ class AgentTab(ProviderControls, QWidget):
         self.trial_btn.setToolTip("Preview a small trial before the full scan")
         self.trial_btn.clicked.connect(self.scan_chat.trial)
         self.row(self.apply, self.decline, self.trial_btn, self.edit_scan)
+        # A separate read-only field keeps tentative speech out of drafts,
+        # history, action parsing and the Enter/Send path.
+        self.caption = QLineEdit()
+        self.caption.setAccessibleName("Live speech preview")
+        self.caption.setReadOnly(True)
+        self.caption.setFocusPolicy(Qt.NoFocus)
+        self.caption.setMinimumWidth(0)
+        self.caption.setStyleSheet("QLineEdit {background:#ecf7f8; color:#125966; border:1px solid #8acdd1; padding:5px}")
+        self.caption.hide()
+        self.layout_box.addWidget(self.caption)
+        self.voice.preview.connect(self.preview_speech)
         self.entry = QLineEdit()
         self.entry.setMaxLength(2000)
         self.entry.setPlaceholderText("Ask or dictate…")
@@ -288,6 +299,10 @@ class AgentTab(ProviderControls, QWidget):
         for i, widget in enumerate(items):
             row.addWidget(widget, int(not i))
         self.layout_box.addLayout(row)
+
+    def preview_speech(self, text):
+        self.caption.setText(" ".join(text.split())[-2000:])
+        self.caption.setVisible(bool(self.caption.text()))
 
     def voice_status(self, message):
         self.hint.setText(message)
@@ -622,10 +637,13 @@ class AgentTab(ProviderControls, QWidget):
                 self.entry.insert(text)
                 self.entry.setFocus()
             else:
-                self.line("App", "No speech heard. Try the mic again.")
+                self.line("App", self.voice.input_hint or "No speech heard. Try the mic again.")
             return
         if not text:
-            if not self.hands_free.isChecked():
+            if self.voice.input_hint and self.hands_free.isChecked():
+                self.voice_status(self.voice.input_hint)
+                self.next_listen = monotonic() + 1.8
+            elif not self.hands_free.isChecked():
                 self.line("App", "I missed that. Check microphone and speech language, or use system dictation.")
             return
         if self.interrupt_voice and self.hands_free.isChecked():

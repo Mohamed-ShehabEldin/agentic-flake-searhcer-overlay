@@ -197,7 +197,14 @@ class NativeTests(unittest.TestCase):
                                ("user", "What does purple rhino mean?")]:
                 self.runtime.audio_event("transcript/done", dict(role=role, text=text))
             stop.assert_not_called()
+            self.p.entry.setText("draft")
+            for delta in ("Purple ", "rhino"):
+                self.runtime.audio_event("transcript/delta", dict(role="user", delta=delta))
+            self.assertEqual(self.p.caption.text(), "Purple rhino")
+            self.assertEqual(self.p.entry.text(), "draft")
+            stop.assert_not_called()
             self.runtime.audio_event("transcript/done", dict(role="user", text="Purple rhino! Wait."))
+            self.assertFalse(self.p.caption.text())
             stop.assert_called_once_with()
 
     def test_unclear_shift_is_local_and_available_to_native_experiment(self):

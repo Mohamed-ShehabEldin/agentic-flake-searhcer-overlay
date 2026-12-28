@@ -56,6 +56,9 @@ static void listenForPhrase(void) {
             if (result) {
                 words = [result.bestTranscription.formattedString copy];
                 if (result.isFinal) finish(0);
+                NSData *data = [words dataUsingEncoding:NSUTF8StringEncoding];
+                fprintf(stderr, "partial %s\n", [data base64EncodedStringWithOptions:0].UTF8String);
+                fflush(stderr);
                 int turn = ++revision;
                 later(1.45, ^{ if (revision == turn && words.length) finish(0); });
             } else if (error) {
