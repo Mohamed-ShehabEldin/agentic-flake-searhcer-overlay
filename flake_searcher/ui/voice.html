@@ -6,7 +6,11 @@
 <style>
 * {box-sizing:border-box}
 body {background:#f1f6f9;color:#112934;margin:0;font:17px/1.5 system-ui,sans-serif}
-main {max-width:34rem;margin:8vh auto;padding:2rem}
+main {max-width:35rem;margin:6vh auto;padding:2rem}
+[hidden] {display:none!important}
+label {display:block;font-size:.9rem;font-weight:600}
+select {display:block;width:100%;font:inherit;background:white;color:inherit;padding:.55rem;border:1px solid #aac1cd;border-radius:.5rem;margin:.4rem 0 1.2rem}
+#words:not(:empty){background:white;border-left:4px solid #006c79;padding:1rem;border-radius:.3rem;white-space:pre-wrap}
 header {color:#076976;font-weight:650;letter-spacing:.05em}
 h1 {font-size:1.8rem;line-height:1.25;margin:1rem 0}
 button {font:inherit;font-weight:600;border:0;border-radius:.65rem;padding:.7rem 1.3rem;background:#006c79;color:white;cursor:pointer}
@@ -18,14 +22,14 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <main>
 <header>AGENTIC &nbsp; / &nbsp; LIVE VOICE</header>
 <h1 id="status" role="status">Connecting to Agentic…</h1>
-<p id="info">Start to send microphone audio continuously to OpenAI through your signed-in ChatGPT session. Anyone nearby may be heard. Account access and usage limits apply. The reply voice is AI generated.</p>
-<button id="start" disabled>Start live voice</button>
-<button id="end">End</button>
+<p id="info" hidden>Share microphone audio continuously with OpenAI through ChatGPT. Anyone nearby may be heard. Account limits apply. The reply voice is AI generated.</p>
 <section id="alt" hidden>
-<h2>Browser speech</h2>
-<p>Use this if live audio fails. Your browser may send audio to its speech service, such as Google. Completed phrases go to ChatGPT as text. A local computer voice reads replies. Use headphones to interrupt without echo.</p>
-<button id="browser" disabled>Start browser speech</button>
+<p>Your browser may send audio to its speech service, such as Google. Completed phrases go to <b>__PROVIDER__</b> as text. Use headphones to interrupt without echo.</p>
+<label>Reply voice on this computer<select id="voices"><option value="">Default English voice</option></select></label>
 </section>
+<button id="browser" hidden disabled>Start browser speech</button>
+<button id="start" hidden disabled>Start live voice</button>
+<button id="end">End</button>
 <p id="words"></p>
 <small>Keep this tab open. You can return to Agent and interrupt by speaking. Use Agentic’s Stop button for stage motion. Ending the call only stops voice.</small>
 <audio autoplay></audio>
@@ -38,8 +42,24 @@ const statusLine = document.querySelector("h1"), info = document.querySelector("
       start = document.querySelector("#start"), end = document.querySelector("#end"),
       audio = document.querySelector("audio"), words = document.querySelector("#words");
 let pc,stream,closed=false,channel,role="",socket;
+const direct=__DIRECT__;
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 const alt=document.querySelector("#alt"),browser=document.querySelector("#browser");
+const voices=document.querySelector("#voices");
+let preferred="";
+function localVoices(){
+  return speechSynthesis.getVoices().filter(v=>v.localService && /^en([-_]|$)/i.test(v.lang));
+}
+function refreshVoices(){
+  const available=localVoices();
+  voices.replaceChildren(new Option(available.length?"Default English voice":"No local English voice · captions only",""));
+  for(const v of available) voices.add(new Option(v.name+" · "+v.lang,v.name));
+  if(available.some(v=>v.name===preferred)) voices.value=preferred;
+}
+voices.onchange=()=>{
+  preferred=voices.value;
+  if(!closed&&socket.readyState===1) socket.send("voice "+preferred);
+};
 let speech,buffer="",lastTurn=0,ignoreReply=false,speaking=false,submitTimer,utterance="";
 function cancelSpeech(){
   if(!speech) return;
@@ -51,7 +71,8 @@ function cancelSpeech(){
 function speak(text){
   text=text.replace(/[#*_~^]+/g,"").trim();
   if(!text || closed || ignoreReply) return;
-  const voice=speechSynthesis.getVoices().find(v=>v.localService && /^en[-_]/i.test(v.lang));
+  const available=localVoices();
+  const voice=available.find(v=>v.name===preferred)||available[0];
   if(!voice){
     statusLine.textContent="Microphone on · no local English voice. Read the reply below.";
     return;
@@ -90,7 +111,7 @@ function reply(m){
 }
 browser.onclick=()=>{
   if(closed||speech||pc) return;
-  alt.hidden=start.hidden=info.hidden=true;
+  browser.hidden=alt.hidden=start.hidden=info.hidden=true;
   statusLine.textContent="Allow browser speech access";
   speech=new Recognition();
   speech.lang="en-US";
@@ -141,7 +162,7 @@ function finish(reason,code="end"){
     if(socket.readyState===1) socket.send(code);
     socket.close();
   }
-  start.hidden=end.hidden=info.hidden=true;
+  browser.hidden=start.hidden=end.hidden=info.hidden=true;
   words.textContent="";
   statusLine.textContent=reason;
 }
@@ -183,17 +204,27 @@ start.onclick=async()=>{
 async function receive(e){
   if(closed) return;
   if(e.data==="ready"){
-    statusLine.textContent="Talk with ChatGPT";
-    start.disabled=false;
-    if(Recognition && window.speechSynthesis){
-      speechSynthesis.getVoices();
-      alt.hidden=false;
+    statusLine.textContent="Talk with __PROVIDER__";
+    if(direct){
+      info.hidden=start.hidden=false;
+      start.disabled=false;
+    }else if(Recognition && window.speechSynthesis){
+      speechSynthesis.onvoiceschanged=refreshVoices;
+      refreshVoices();
+      alt.hidden=browser.hidden=false;
       browser.disabled=false;
+    }else{
+      statusLine.textContent="Speech recognition unavailable. Try Chrome or choose system speech in Agent.";
     }
     return;
   }
   try {
     const answer=JSON.parse(e.data);
+    if(!direct && answer.preferredVoice){
+      preferred=answer.preferredVoice;
+      refreshVoices();
+      return;
+    }
     if(speech){reply(answer);return}
     await pc.setRemoteDescription({type:"answer",sdp:answer.sdp});
     if(closed) return;
@@ -222,11 +253,11 @@ async function receive(e){
       "Couldn’t connect audio. Check your device and network.","failed");
   }
 }
-if(token && window.RTCPeerConnection && navigator.mediaDevices){
+if(token && (!direct || (window.RTCPeerConnection && navigator.mediaDevices))){
   socket=new WebSocket("__BRIDGE__");
   socket.onopen=()=>socket.send(token);
   socket.onmessage=receive;
-  socket.onclose=()=>finish("Voice ended. Check Agentic for details. To try Browser speech, reopen the waveform in Agent.");
+  socket.onclose=()=>finish("Voice ended. Check Agentic for details. Reopen the waveform in Agent to start again.");
 }else finish("Open live voice from Agentic in a supported browser.");
 </script>
 </html>

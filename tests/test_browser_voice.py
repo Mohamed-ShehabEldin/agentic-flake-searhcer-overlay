@@ -59,6 +59,7 @@ class LiveVoiceTest(unittest.TestCase):
 
     def test_consent_and_two_way_transport(self):
         p, r = self.p, self.r
+        p.voice.waveform = "live"
         p.entry.setText("unsent draft")
         p.hands_free.click()
         b = r.browser_voice
@@ -165,7 +166,9 @@ class LiveVoiceTest(unittest.TestCase):
 
     def test_failure_redacts_details_and_reports_phase(self):
         p, r = self.p, self.r
+        p.voice.waveform = "live"
         p.hands_free.click()
+        r.browser_voice.offer = "test"
         r.audio_event("error", {"message": "unexpected status 403 Forbidden: secret-session-value"})
         log = p.log.toPlainText()
         self.assertIn("during call setup",log)
@@ -174,3 +177,111 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertFalse(r.realtime)
         self.rpc.assert_called_once()
         self.listen.assert_not_called()
+
+    def test_browser_default_for_every_connected_model_and_independent_voice(self):
+        from flake_searcher.provider_controls import OPENAI, CLAUDE, DEEPSEEK, OLLAMA, PROVIDERS
+        p, r = self.p, self.r
+        with patch.object(p, "account_action"):
+            for provider in (CHATGPT, CLAUDE, OPENAI, DEEPSEEK, OLLAMA):
+                with self.subTest(provider=provider):
+                    p.provider.setCurrentIndex(provider)
+                    p.transport.signed_in = True
+                    p.api_key = "synthetic"
+                    p.catalog_ready([dict(id="test-model", checked=True, effort=[], tools=True, vision=True)])
+                    r.identity, r.active, r.proc = r.current(), True, Mock()
+                    r.claude = provider in (CLAUDE, DEEPSEEK)
+                    r.thread = None if r.claude else "thread"
+                    self.assertEqual(p.voice.waveform_mode(p), "browser")
+                    p.hands_free.click()
+                    b = r.browser_voice
+                    self.assertFalse(b.direct)
+                    self.assertIn(PROVIDERS[provider].encode(), b.html)
+                    self.assertIn(b"const direct=false", b.html)
+                    self.assertIn(b"Start browser speech", b.html)
+                    b.page = page = Mock()
+                    if provider == CHATGPT:
+                        b.receive(page, "voice Local English Test")
+                    self.assertEqual(p.voice.browser_voice_name, "Local English Test")
+                    b.receive(page, "browser")
+                    b.receive(page, "final tell me something")
+                    if r.claude:
+                        self.assertIn(b'"type": "user"', r.proc.write.call_args.args[0])
+                    else:
+                        self.assertEqual(self.rpc.call_args.args, (3, "turn/start"))
+                    p.hands_free.click()
+                    self.assertTrue(b.closed)
+            p.voice.waveform = "standard"
+            p.voice.speaker = 3
+            p.voice.route = dict(provider="ollama")
+            p.provider.setCurrentIndex(CLAUDE)
+            self.assertIsNone(p.voice.route)
+            self.assertEqual(p.voice.speaker, 3)
+            self.assertEqual(p.voice.waveform_mode(p), "standard")
+        self.listen.assert_not_called()
+
+    def test_claude_streams_safe_text_and_handles_interruption_without_turn_id(self):
+        p,r = self.p,self.r
+        r.claude = True
+        r.thread = None
+        r.tools = Mock(review_token=None, display=None)
+        p.hands_free.click()
+        b = r.browser_voice
+        b.page = page = Mock()
+        b.receive(page, "browser")
+        b.receive(page, "final hello")
+        def chunk(kind, text, parent=None):
+            r.from_claude(dict(type="stream_event", parent_tool_use_id=parent, event=dict(
+                type="content_block_delta", delta=dict(type=kind, text=text))))
+        chunk("thinking_delta","private")
+        chunk("text_delta","nested", "tool")
+        chunk("text_delta","First words")
+        self.assertIn("First words", p.log.toPlainText())
+        self.assertNotIn("First words", p.log.completed_text())
+        self.assertNotIn("private", p.log.toPlainText())
+        self.assertNotIn("nested", p.log.toPlainText())
+        b.receive(page,"final different question")
+        self.assertTrue(r.cancelling)
+        self.assertNotIn("First words", p.log.toPlainText())
+        r.from_claude(dict(type="result",subtype="error"))
+        self.assertEqual(r.question, "different question")
+        chunk("text_delta","new reply")
+        r.from_claude(dict(type="result",subtype="success",result="new reply"))
+        self.assertEqual(p.log.toPlainText().count("new reply"),1)
+        self.assertEqual(r.recent, [dict(user="different question",assistant="new reply")])
+
+    def test_typed_reply_streams_and_reconciles_once_without_losing_interleaved_lines(self):
+        p,r = self.p,self.r
+        r.ask("hello")
+        r.turn = "t"
+        def send(text, turn="t"):
+            r.from_codex(dict(method="item/agentMessage/delta", params=dict(
+                threadId="fixture", turnId=turn, delta=text)))
+        send("wrong turn","stale")
+        send("First <img src='file:///private/test'>")
+        self.assertIn("First <img", p.log.toPlainText())
+        self.assertNotIn("wrong turn", p.log.toPlainText())
+        self.assertNotIn("<img ",p.log.toHtml())
+        p.line("App","Keep this status.")
+        send("\nSecond")
+        QTest.qWait(60)
+        self.assertIn("Second", p.log.toPlainText())
+        self.assertFalse(r.recent)
+        r.done("**Final** answer.")
+        QTest.qWait(50)
+        text = p.log.toPlainText()
+        self.assertNotIn("First <img",text)
+        self.assertNotIn("Second",text)
+        self.assertIn("Keep this status.",text)
+        self.assertEqual(text.count("Final answer."),1)
+        self.assertEqual(r.recent, [dict(user="hello",assistant="**Final** answer.")])
+
+    def test_live_assistant_captions_are_replaced_once(self):
+        self.p.voice.waveform = "live"
+        self.p.hands_free.click()
+        r = self.r
+        item = dict(id="assistant-speech", type="transcriptSegment", role="assistant")
+        r.audio_event("item/started", dict(item=item))
+        r.audio_event("item/transcript/delta", dict(itemId=item["id"], delta="A spoken"))
+        self.assertIn("A spoken", self.p.log.toPlainText())
+        r.audio_event("item/completed", dict(item=dict(item,text="A spoken answer")))
+        self.assertEqual(self.p.log.toPlainText().count("A spoken"),1)

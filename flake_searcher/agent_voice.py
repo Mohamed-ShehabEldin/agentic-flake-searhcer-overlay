@@ -117,7 +117,8 @@ class Voice(QObject):
         self.listener = None
         self.overlap = False
         self.draft = False
-        self.use_realtime = True
+        self.waveform = "browser"
+        self.browser_voice_name = ""
         self.building = False
         self.last_error = ""
         self.input_hint = ""
@@ -170,7 +171,6 @@ class Voice(QObject):
                 return
             route["voice"] = name
         self.route = route
-        self.use_realtime = False
         parent.line("App", "AI voice and dictation enabled through " + parent.provider.currentText()
                     + ". Switching accounts or providers turns this off.")
 
@@ -189,10 +189,34 @@ class Voice(QObject):
         job.write(json.dumps(data).encode())
         job.closeWriteChannel()
 
+    def waveform_mode(self, parent):
+        from .provider_controls import CHATGPT, OPENAI, OFFLINE
+        index = parent.provider.currentIndex()
+        if index == OFFLINE or parent._comparison is not None:
+            return "standard"
+        if self.waveform == "live" and index not in (CHATGPT, OPENAI):
+            return "browser"
+        return self.waveform
+
     def menu(self, parent):
         from PyQt5.QtWidgets import QMenu, QMessageBox
         from PyQt5.QtCore import QPoint
         options = QMenu()
+        from .provider_controls import CHATGPT, OPENAI, OFFLINE
+        index = parent.provider.currentIndex()
+        modes = {}
+        if index != OFFLINE:
+            options.addSection("Hands-free waveform")
+            labels = {"browser": "Browser speech", "standard": "Use dictation and spoken replies"}
+            if index in (CHATGPT, OPENAI):
+                labels["live"] = "ChatGPT live audio" if index == CHATGPT else "OpenAI realtime API · billed"
+            for mode, title in labels.items():
+                action = options.addAction(title)
+                action.setCheckable(True)
+                action.setChecked(self.waveform_mode(parent) == mode)
+                action.setEnabled(mode == "standard" or not self.local_only)
+                modes[action] = mode
+        options.addSection("White mic and spoken replies")
         provider, label = self.provider_option(parent)
         if self.route and self.route.get("voice"):
             label += " · " + self.route["voice"]
@@ -201,13 +225,6 @@ class Voice(QObject):
             online.setEnabled(bool(provider))
             online.setCheckable(True)
             online.setChecked(bool(self.route))
-        realtime = None
-        from .provider_controls import CHATGPT
-        chat = parent.provider.currentIndex() == CHATGPT
-        if (provider == "openai" or chat) and parent.in_app:
-            realtime = options.addAction("Waveform · ChatGPT live voice" if chat else "Waveform · OpenAI realtime API")
-            realtime.setCheckable(True)
-            realtime.setChecked(self.use_realtime)
         overlap = options.addAction("Allow voice interruptions · headphones")
         overlap.setCheckable(True)
         overlap.setChecked(parent.interrupt_voice)
@@ -221,11 +238,9 @@ class Voice(QObject):
             return
         parent.hands_free.setChecked(False)
         self.stop()
-        if chosen == realtime:
-            self.use_realtime = realtime.isChecked()
-            parent.line("App", ("The waveform opens a browser page. Choose Start live voice there to share audio."
-                                if chat else "The waveform will ask before starting billable realtime audio.")
-                        if self.use_realtime else "The waveform will send each completed transcript as text and read replies aloud.")
+        if chosen in modes:
+            self.waveform = modes[chosen]
+            parent.line("App", "Waveform · " + labels[self.waveform] + ". Tap the waveform to begin.")
             return
         if chosen == overlap:
             parent.interrupt_voice = overlap.isChecked()
@@ -236,8 +251,6 @@ class Voice(QObject):
             self.select_route(parent, provider)
             return
         self.route = None
-        if not chat:
-            self.use_realtime = False
         if chosen == system:
             self.speaker = None
             parent.say("System voice and dictation selected.")

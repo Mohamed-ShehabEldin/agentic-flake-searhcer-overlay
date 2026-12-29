@@ -252,13 +252,16 @@ exceptions. Keep the original tabs useful for manual work.
   `scan_memory.py`, `scan_history.py`, `field_dialogue.py` and
   `scan_alerts.py` separate current-run positions from historical metadata.
   Never navigate to an old session's coordinates. Voice return requires
-  explicit arming for this run. Dictation fills a draft. ChatGPT waveform
-  uses the experimental Codex WebRTC transport through browser_voice.py and
-  ui/voice.html. Require explicit browser Start for each call. Keep credentials
-  in the isolated runtime. No automatic fallback to sending text on failure.
-  Browser speech is a separate opt-in on the same page. Recognition may use
-  the browser vendor's service. Send only final utterances to the text model,
-  keep synthesis local and retain the realtime restrictions on tools. Keep
+  explicit arming for this run. Dictation fills a draft. Temporary model chats
+  default to browser speech via browser_voice.py and ui/voice.html. Keep the
+  waveform and local voice preferences independent of the model. Clear the
+  old account's audio route on provider changes. Require explicit Start
+  for each call. Recognition may use the browser vendor's service. Send
+  only final utterances to the selected model and synthesize locally.
+  Direct ChatGPT WebRTC and OpenAI realtime require distinct opt-ins.
+  Keep credentials in the isolated runtime and never change audio paths
+  on failure. Stream only assistant text into a temporary ResultChat block.
+  Discard it before final rendering, interruption, reset and export. Keep
   diagnostics to allowlisted error classes. Legacy hands-free sends final speech. System and Local English worker previews arrive on
   stderr. Only an explicit Use draft click may copy tentative dictation
   into the editor. Keep previews out of history and action handling. Only a

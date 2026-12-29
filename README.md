@@ -11,11 +11,13 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**v0.5.17 preview** · Find an edge or corner with adjustable increments and
-independent travel limits. Check the signed limits carefully before starting.
-Smart Framing targets 15% overlap using measured image shifts.
-[Compare Smart and Regular scans](docs/SMART_SCAN.md). The instructions
-below for installing v0.5.16 refer to the published release.
+**New in v0.5.17** · Browser speech is the default for temporary model chats.
+Choose your reply voice independently. Follow answers as they arrive in Agent.
+[Voice and privacy](docs/AGENT_GUIDE.md#voice-and-dictation).
+
+Find an edge or corner with adjustable increments and independent travel limits.
+Check the signed limits carefully before starting. Smart Framing targets 15%
+overlap using measured image shifts. [Compare Smart and Regular scans](docs/SMART_SCAN.md).
 
 **New in v0.5.16** · After a scan, ask “Smart Go to flake 3” to compare
 the returned view with the original photo locally. An optional fine adjustment
@@ -100,14 +102,14 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.16**. To go back,
+   the internet to see new releases. Choose **v0.5.17**. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
    Next time, use **Start Agentic Flake Searcher.cmd**.
 
 Older copies of **Check Agentic Windows.cmd** look for the old model folders.
-Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.16\deploy`
+Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.17\deploy`
 or extract the latest small launcher ZIP. The existing Start and Choose
 shortcuts still work.
 
@@ -215,12 +217,13 @@ Sign out in Agent and in your browser. Use a separate OS account per operator.
 
 1. **Microphone** puts one phrase in the message box. Check the text and click
    **Send**. Even a dictated “stop” stays in the draft until sent.
-2. **Waveform** starts hands-free conversation. Wait for **Listening**,
-   then talk. The app sends the transcript, reads the reply and listens again.
-   Try “hBN”, “thin”, “5x”, then “load that model”. You can accept a proposed
-   bundled detector this way. Confirm motion and image sharing on screen.
-   The supervised voice return mode is the only motion exception.
-3. Say **stop listening** or click the waveform again to end voice chat.
+2. **Waveform** opens browser speech for a temporary model chat. Select a
+   local English reply voice and choose **Start browser speech**. The browser
+   may send audio to its speech service even with Ollama. Get everyone's
+   consent first. Completed phrases go to the selected model. Keep the tab
+   open and watch the answer appear in Agent. Use **Shortcuts → Voice and
+   dictation** for alternate modes. Offline guide uses standard hands-free.
+3. Click **End** in the browser or tap the waveform again to end voice chat.
    Leaving Agent stops listening. **Speak replies** alone only reads answers.
 
 On Mac, allow Microphone and Speech Recognition when prompted. The first
@@ -347,8 +350,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.16/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.16/models/examples/` | All 70 bundled detectors |
+| `app/v0.5.17/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.17/models/examples/` | All 70 bundled detectors |
 | `flakes/` | 112 shared example photos grouped by material, target and magnification |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
@@ -358,8 +361,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.16` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.16/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.17` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.17/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

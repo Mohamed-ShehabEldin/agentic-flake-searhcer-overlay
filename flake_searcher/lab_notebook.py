@@ -124,7 +124,7 @@ def notebook(panel, draft="", save_only=False):
 
     for label, action in (("Open notes or code…", lambda: load()), ("Summarize a CSV locally…", lambda: load(True)),
                           ("Compare selected text files…", compare_files),
-                          ("Copy conversation into editor", lambda: editor.setPlainText(panel.log.toPlainText())),
+                          ("Copy conversation into editor", lambda: editor.setPlainText(panel.log.completed_text())),
                           ("Save editor text locally…", save)):
         button = QPushButton(label)
         button.clicked.connect(action)

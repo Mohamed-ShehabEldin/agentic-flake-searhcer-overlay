@@ -345,9 +345,14 @@ delays make voice unsuitable as a physical emergency stop.
 
 ## Voice and dictation
 
-Choose **Agent → Shortcuts → Voice and dictation**. Audio and chat use separate models.
-The provider choice follows the selected account. Switching providers disconnects its
-audio route. Only enable cloud audio on a PC where you have permission to share it.
+In a temporary model chat the **dark waveform** defaults to **Browser speech**.
+Select an English reply voice on the browser page. Agentic remembers it across
+model changes in this window. Switching providers ends the call and clears the
+previous provider's audio connection.
+
+Choose **Agent → Shortcuts → Voice and dictation** to change the waveform mode.
+The **white mic** and **Speak replies** have separate settings. The table lists
+additional options for each connection.
 
 | Chat connection | Available voice and dictation |
 | --- | --- |
@@ -396,28 +401,24 @@ Watch the status line below Shortcuts. If speech is detected but unclear,
 check the installed speech language. Windows results below 55% confidence
 are discarded. A missing level reading is inconclusive.
 
-The white mic fills a draft. For a live conversation, sign in with **ChatGPT** in a
-temporary chat. Click the **dark waveform** and choose **Start live voice** on the
-browser page if everyone nearby agrees to share audio with OpenAI. Allow microphone
-access and wait for **Live · microphone on**. Speak normally and interrupt as needed.
-Keep the browser tab open. Use **End**, tap the waveform again or leave Agent to end
-the call. Ending voice alone does not stop a moving stage. Access depends on the
-account and runtime. A failed call never starts sending text automatically.
+The white mic fills an editable draft. For hands-free speech, choose a model in
+a temporary conversation. Click the **dark waveform** and select a local English
+voice. **Start browser speech** lets the browser recognize English and may send
+audio to its speech service, such as Google, even with Ollama. Start only with
+everyone's consent. Grant microphone access and keep the tab open. Tentative
+words appear as you speak. Completed phrases go to your selected text model.
+Replies appear in Agent as the provider generates text. A provider may buffer
+part or all of an answer. The browser reads replies aloud using a local voice
+when available. Headphones reduce echo when interrupting.
 
-If live audio fails, reopen the waveform and choose **Start browser speech**
-in a supported browser. This separate option may share microphone audio with the
-browser's speech service, such as Google. Confirm that everyone nearby agrees.
-It sends completed English phrases to your selected ChatGPT text model, displays
-tentative words as you speak and uses a local English computer voice for replies.
-It can take longer than direct audio. Headphones reduce echo when you interrupt.
-If the browser ends recognition, the microphone stays off until you start again.
+Use **End**, tap the waveform again or leave Agent to end voice. Use the separate
+stage Stop control for motion. If recognition ends, start a new call to resume.
+For saved conversations or offline speech, choose **Use dictation and spoken
+replies** and select a suitable local engine. Offline guide uses this mode.
+To try direct audio, choose **ChatGPT live audio** or the separately billed
+**OpenAI realtime API** where available. These use separate audio consent and
+depend on account access. See [voice options](IN_APP_AGENT.md#voice).
 
-To use the older hands-free mode, turn off **Waveform · ChatGPT live voice** in
-**Voice and dictation**. That mode sends each completed transcript as text and
-listens again after playback. Choose **Allow voice interruptions · headphones**
-to listen during playback. Recognition can take time and speaker echo can trigger it.
-In [in-app mode with OpenAI API](IN_APP_AGENT.md#voice) the waveform can instead
-start an experimental realtime conversation with separate audio consent.
 English recognition can mishear scientific names, negations and numbers.
 Review the exact action on screen. Use Stop or Esc directly if something
 looks wrong. Keep a physical disconnect within reach.

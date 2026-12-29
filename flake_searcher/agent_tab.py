@@ -393,7 +393,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def save_conversation(self):
         from .lab_notebook import notebook
-        draft = self.log.toPlainText() if self.native.recent else ""
+        draft = self.log.completed_text() if self.native.recent else ""
         if not draft:
             self.line("App", "No completed text exchanges to save yet.")
             return
@@ -440,8 +440,8 @@ class AgentTab(ProviderControls, QWidget):
             self.line("App", engine(provider) + " is ready. Ask directly or use Shortcuts. "
                       "Your agent can read settings and run Find on this PC for counts. "
                       "Sharing images or files and moving the stage require approval.")
-            if provider == CHATGPT and self.voice.use_realtime:
-                self.line("App", "Click the dark waveform for live voice or Browser speech. "
+            if self.voice.waveform_mode(self) == "browser" and not self.voice.local_only:
+                self.line("App", "For Browser speech, click the dark waveform and choose Start browser speech. "
                           "The white mic fills an editable draft.")
             self.reset_mic()
             return
@@ -511,7 +511,8 @@ class AgentTab(ProviderControls, QWidget):
     def reset_mic(self):
         self.dictating = False
         self.talk.setChecked(False)
-        self.voice_status("Live · microphone on · tap waveform to end" if self.native.realtime and (
+        self.voice_status("Browser speech · microphone on · tap waveform to end" if self.native.browser_speech else
+                          "Live · microphone on · tap waveform to end" if self.native.realtime and (
                           self.native.audio.mic or (self.native.browser_voice and self.native.browser_voice.live))
                           else "Voice chat on" if self.hands_free.isChecked() else "")
 
@@ -562,16 +563,16 @@ class AgentTab(ProviderControls, QWidget):
             self.hands_free.setChecked(False)
             return
         provider = self.provider.currentIndex()
-        if provider == CHATGPT and self.voice.use_realtime and (
+        mode = self.voice.waveform_mode(self)
+        if mode != "standard" and (
                 not self.in_app or self.native.archive or self.voice.local_only):
             self.hands_free.setChecked(False)
-            self.line("App", "Live voice needs a model, a temporary chat and permission for online speech. "
-                      "Use the white mic for an editable draft.")
+            self.line("App", "Browser and live audio need a temporary model chat and online speech enabled. "
+                      "For local speech, choose Shortcuts → Voice and dictation → Use dictation and spoken replies.")
             return
-        if (self.in_app and provider in (OPENAI, CHATGPT)
-                and self.voice.use_realtime and not self.voice.local_only and not self.native.archive):
-            # ChatGPT asks on the one-use browser page before requesting a session or microphone.
-            if provider == OPENAI:
+        if mode != "standard":
+            # Browser speech uses the same explicit Start across model providers.
+            if mode == "live" and provider == OPENAI:
                 consent = QMessageBox.question(self, "Start live voice?",
                     "Send microphone audio continuously to OpenAI for this conversation? "
                     "Realtime API usage is billed separately. Use headphones. You can interrupt while it speaks. "

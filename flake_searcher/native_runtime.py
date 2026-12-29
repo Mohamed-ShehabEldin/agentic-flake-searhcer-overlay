@@ -87,6 +87,7 @@ class NativeSession(QObject):
         self.audio = LiveAudio(self)
         self.browser_voice = None
         self.live_words = ""
+        self.segments = {}
         self.proc = self.server = self.temp = self.tools = None
         self.thread = self.turn = self.pending = self.identity = None
         self.active = self.busy = self.vision = self.realtime = False
@@ -174,6 +175,8 @@ class NativeSession(QObject):
         return (p.provider.currentIndex(), p.model.currentText(), p.chat_generation)
 
     def reset(self, *, preserve_text=False):
+        self.panel.log.discard_reply()
+        self.segments.clear()
         self.stop_sharing()
         self.timer.stop()
         self.cancelling = False
@@ -189,7 +192,8 @@ class NativeSession(QObject):
             self.recover_for = self.attachment = None
         self.deadline = None
         self.audio.stop()
-        if self.realtime and self.proc and self.thread and not self.browser_speech:
+        if (self.realtime and self.proc and self.thread and
+                (not self.browser_voice or self.browser_voice.offer)):
             self.rpc(9, "thread/realtime/stop", threadId=self.thread)
         if self.browser_voice:
             self.browser_voice.close()
@@ -221,6 +225,7 @@ class NativeSession(QObject):
         if self.cancelling:
             return
         p = self.panel
+        p.log.discard_reply()
         # Corrections retain editable values, never a runnable approval.
         p.cancel_followup(keep_drafts=bool(self.typed_followup or self.followup) and not p.travel.active)
         p.dismiss()
@@ -299,8 +304,8 @@ class NativeSession(QObject):
         if self.archive:
             p.line("App", "Use standard voice chat with saved conversations. Close this chat before live audio.")
             return False
-        if (p.provider.currentIndex() not in (CHATGPT, OPENAI) or not p.model_ready()
-                or p.voice.local_only or self.busy or self.realtime):
+        if (not p.in_app or not p.model_ready() or p.voice.local_only or self.busy or self.realtime
+                or p.voice.waveform_mode(p) == "standard"):
             return False
         p.voice.stop()
         self.realtime = True
@@ -341,19 +346,20 @@ class NativeSession(QObject):
             from .browser_voice import failure_message
             self.fail(failure_message(bridge, kind, params.get("message") or params.get("reason")))
             return
-        if bridge and kind == "item/started":
+        if kind == "item/started":
             item = params.get("item", {})
-            if item.get("type") == "transcriptSegment" and item.get("role") == "user":
-                bridge.user_segment = item.get("id")
+            if item.get("type") == "transcriptSegment" and item.get("id"):
+                self.segments[item["id"]] = item.get("role")
             return
-        if bridge and kind == "item/transcript/delta":
-            if params.get("itemId") and params["itemId"] == getattr(bridge, "user_segment", None):
-                self.audio_event("transcript/delta", dict(role="user", delta=params.get("delta")))
+        if kind == "item/transcript/delta":
+            role = self.segments.get(params.get("itemId"))
+            if role in ("user", "assistant"):
+                self.audio_event("transcript/delta", dict(role=role, delta=params.get("delta")))
             return
-        if bridge and kind == "item/completed":
+        if kind == "item/completed":
             item = params.get("item", {})
+            self.segments.pop(item.get("id"), None)
             if item.get("type") == "transcriptSegment" and isinstance(item.get("text"), str):
-                bridge.user_segment = None
                 self.audio_event("transcript/done", item)
             return
         if bridge and kind == "sdp":
@@ -399,7 +405,10 @@ class NativeSession(QObject):
                 p.line("You", text)
                 if p.requests_stop(text):
                     p.stop_scan()
+        elif kind == "transcript/delta" and params.get("role") == "assistant":
+            p.log.stream_reply(params.get("delta", params.get("text")))
         elif kind == "transcript/done" and params.get("role") == "assistant":
+            p.log.discard_reply()
             p.line("Assistant", params["text"])
 
     def ask(self, message, *, observation=False, picture=None, sample=None):
@@ -421,6 +430,9 @@ class NativeSession(QObject):
         if self.realtime and not self.browser_speech and self.thread and message:
             self.rpc(8, "thread/realtime/appendText", threadId=self.thread, text=message)
             return
+        p.log.discard_reply()
+        if self.browser_speech:
+            self.browser_voice.begin_reply()
         self.observing, self.picture, self.sample = observation, picture, sample
         self.question = message
         if self.recover_for and self.recover_for != self.current():
@@ -531,6 +543,7 @@ class NativeSession(QObject):
                 env.insert("ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic")
             args = ["-p", "--bare", "--strict-mcp-config", "--no-session-persistence",
                     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--include-partial-messages",
                     "--tools", "", "--allowedTools", "mcp__flake__*", "--permission-mode", "dontAsk",
                     "--model", model, "--append-system-prompt", CONTEXT,
                     "--mcp-config", json.dumps(dict(mcpServers=dict(flake=dict(type="sdk", name="flake"))))]
@@ -626,7 +639,8 @@ class NativeSession(QObject):
                       "hardware readings are current. Read fresh state before acting. Do not repeat earlier "
                       "requests. Current user message follows.\n" + prompt)
             self.resuming = False
-        if self.realtime and self.identity[0] == CHATGPT and not self.browser_speech:
+        if (self.realtime and not self.browser_speech and
+                (self.identity[0] == CHATGPT or self.panel.voice.waveform_mode(self.panel) == "browser")):
             try:
                 from .browser_voice import BrowserVoice
                 self.browser_voice = BrowserVoice(self)
@@ -634,8 +648,9 @@ class NativeSession(QObject):
             except (ImportError, OSError, RuntimeError):
                 self.fail("Cannot open the local live voice page. Check the default browser and Qt WebSockets.")
                 return
+            self.deadline = None
             self.timer.start(120000)
-            self.panel.voice_status("Choose a voice option in your browser")
+            self.panel.voice_status("Choose Start in your browser")
         elif self.realtime and not self.browser_speech:
             self.timer.start(30000)
             self.rpc(6, "thread/realtime/start", threadId=self.thread, outputModality="audio",
@@ -660,12 +675,20 @@ class NativeSession(QObject):
             self.rpc(3, "turn/start", threadId=self.thread, effort=effort or None, input=content)
         self.picture = None
 
+    def stream_answer(self, delta):
+        if not (self.busy and self.can_call() and isinstance(delta, str) and delta):
+            return
+        self.panel.log.stream_reply(delta)
+        if self.browser_speech:
+            self.browser_voice.reply("delta", delta)
+
     def done(self, reply):
         if not self.can_call() or not self.busy:
             return
         if not isinstance(reply,str) or not reply.strip():
             self.fail("The agent returned no final answer.")
             return
+        self.panel.log.discard_reply()
         self.busy = False
         self.turn = None
         if self.tools:
@@ -785,6 +808,12 @@ class NativeSession(QObject):
 
     def from_claude(self, event):
         kind = event["type"]
+        if kind == "stream_event" and not event.get("parent_tool_use_id"):
+            block = event.get("event", {})
+            delta = block.get("delta", {})
+            if block.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                self.stream_answer(delta.get("text"))
+            return
         if kind == "control_request":
             req = event["request"]
             response = dict(request_id=event["request_id"], subtype="error", error="Unavailable")
@@ -845,10 +874,10 @@ class NativeSession(QObject):
                 self.local_phase = "Reasoning"
             elif method == "item/tool/call":
                 self.local_phase = "Working with lab tools"
-        if (self.browser_speech and method == "item/agentMessage/delta" and self.turn
+        if (method == "item/agentMessage/delta" and self.turn
                 and params.get("threadId") == self.thread and params.get("turnId") == self.turn
-                and self.busy and not self.cancelling and isinstance(params.get("delta"), str)):
-            self.browser_voice.reply("delta", params["delta"])
+                and (not self.realtime or self.browser_speech)):
+            self.stream_answer(params.get("delta"))
         if method and method.startswith("thread/realtime/") and self.thread and params.get("threadId") == self.thread:
             self.audio_event(method[len("thread/realtime/"):], params)
             return

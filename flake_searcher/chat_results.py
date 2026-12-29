@@ -6,7 +6,7 @@ import re
 from uuid import uuid4
 
 import cv2
-from PyQt5.QtCore import Qt, QUrl
+from PyQt5.QtCore import Qt, QUrl, QTimer
 from PyQt5.QtGui import QDesktopServices, QImage, QPixmap, QTextCursor, QTextDocument
 from PyQt5.QtWidgets import QDialog, QLabel, QTextBrowser, QVBoxLayout
 
@@ -76,6 +76,11 @@ def formatted_reply(text):
 class ResultChat(QTextBrowser):
     def __init__(self):
         super().__init__()
+        self.reply_block = None
+        self.fragments = []
+        self.paint_reply = QTimer(self)
+        self.paint_reply.setSingleShot(True)
+        self.paint_reply.timeout.connect(self.flush_reply)
         self.images = OrderedDict()
         self.folders = OrderedDict()
         self.document().setDefaultStyleSheet("a {color: #056d73; text-decoration: none; font-weight: 600;}")
@@ -83,7 +88,60 @@ class ResultChat(QTextBrowser):
         self.setOpenExternalLinks(False)
         self.anchorClicked.connect(self.open_attachment)
 
+    def stream_reply(self, delta):
+        """Append plain text immediately, coalescing bursts to keep the event loop free."""
+        if not isinstance(delta, str) or not delta:
+            return
+        self.fragments.append(delta)
+        if not self.paint_reply.isActive():
+            self.flush_reply()
+            self.paint_reply.start(33)
+
+    def flush_reply(self):
+        if not self.fragments:
+            return
+        bar = self.verticalScrollBar()
+        follow = bar.maximum() - bar.value() <= 4
+        if self.reply_block is None or not self.reply_block.isValid():
+            self.append('<p><b style="color:#096584">Assistant</b><br></p>')
+            self.reply_block = self.document().lastBlock()
+        cursor = QTextCursor(self.reply_block)
+        cursor.movePosition(QTextCursor.EndOfBlock)
+        # One temporary paragraph, even for multiline Markdown. Never parse a
+        # partial URL, image, table, command or tool invocation.
+        text = "".join(self.fragments).replace("\r", "").replace("\n", "\u2028").replace("\u2029", "\u2028")
+        self.fragments.clear()
+        cursor.insertText(text)
+        if follow:
+            bar.setValue(bar.maximum())
+
+    def discard_reply(self):
+        self.paint_reply.stop()
+        self.fragments.clear()
+        block, self.reply_block = self.reply_block, None
+        if block is None or not block.isValid():
+            return
+        cursor = QTextCursor(block)
+        if block.previous().isValid():
+            cursor.movePosition(QTextCursor.PreviousCharacter)
+        cursor.setPosition(block.position() + block.length() - 1, QTextCursor.KeepAnchor)
+        cursor.removeSelectedText()
+
+    def completed_text(self):
+        # Explicit export must not save an interrupted or partial answer.
+        block = self.reply_block
+        if block is None or not block.isValid():
+            return self.toPlainText()
+        result = []
+        item = self.document().firstBlock()
+        while item.isValid():
+            if item != block:
+                result.append(item.text().replace("\u2028", "\n"))
+            item = item.next()
+        return "\n".join(result)
+
     def clear(self):
+        self.discard_reply()
         for dialog in self.findChildren(QDialog):
             dialog.close()
         self.images.clear()

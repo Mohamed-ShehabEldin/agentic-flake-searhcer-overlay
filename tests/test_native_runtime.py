@@ -456,6 +456,7 @@ class NativeTests(unittest.TestCase):
 
     def test_audio_requires_consent_and_only_starts_after_provider_ready(self):
         self.configure(OPENAI)
+        self.p.voice.waveform = "live"
         r = self.runtime
         with patch.object(QMessageBox,"question",return_value=QMessageBox.Cancel):
             self.p.hands_free.setChecked(True)

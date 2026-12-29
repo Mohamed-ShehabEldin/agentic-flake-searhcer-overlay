@@ -198,32 +198,36 @@ the chat ends sampling. For every detection, use the separate local Flake alerts
 
 ## Voice
 
-The mic dictates into the input box. With ChatGPT in a temporary session, the waveform
-opens a one-use browser page on loopback. **Start live voice** requests a WebRTC
-session through Codex and sends microphone audio to OpenAI after connection and
-browser permission. The browser handles echo cancellation and playback. Codex
-handles sign-in, session negotiation, transcript events and app tool requests.
-This experimental path uses Codex WebRTC v3 and depends on account access.
-No API key is borrowed or inferred. The separate **Start browser speech** option
-uses browser recognition, which may send audio to the browser provider. It sends
-final phrases to the signed-in text model and streams replies to a local voice.
-Switching requires an explicit choice. No microphone is activated on page load.
-Use End or tap the waveform again to finish. Voice never authorizes motion.
-[Voice and dictation](AGENT_GUIDE.md#voice-and-dictation) lists available audio engines.
+The white mic dictates into the input box. In temporary chats with ChatGPT,
+OpenAI API, Claude, DeepSeek and Ollama the dark waveform opens a one-use
+loopback page. Choose a local English voice, then **Start browser speech**.
+The browser may send audio to its recognition service even with a local
+model. No microphone starts on page load. Only completed phrases go to the
+selected text model. Agent displays assistant text as it arrives and replaces
+the draft with the formatted answer. The browser reads it aloud in short
+segments when a local voice is available. Use **End** or tap the waveform
+again to finish.
+
+In [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation) choose **ChatGPT
+live audio** to try direct voice instead. **Start live voice** opens a WebRTC
+session through Codex and sends microphone audio to OpenAI after connection
+and browser permission. This experimental path depends on account access.
+Switching modes requires an explicit choice. Voice does not approve travel.
+
 With headphones, optional interruption mode listens during playback and cuts it
 when speech is recognized. In a native text turn, an interruption cancels the
 previous reply and sends the spoken correction only after cancellation is acknowledged.
 Check the input box if cancellation fails. Echo and recognition latency can interfere.
 
 With **OpenAI API**, choosing the provider's [speech service](https://developers.openai.com/api/docs/guides/text-to-speech/)
-lets you select a spoken voice. The waveform then uses the chosen dictation and playback
-engines. With local-only recognition off, **Waveform · OpenAI realtime API** in the
+lets you select a spoken voice. Select **Use dictation and spoken replies** to apply these
+engines to the waveform. With local-only recognition off, **OpenAI realtime API** in the
 voice menu independently enables the experimental realtime path through Codex. Only approve if you want continuous audio
 sent to OpenAI and understand separate billing. The realtime service controls its
 audio model. The selected text model does not determine the voice. Tap the waveform
 again or leave the tab to stop. Ending live audio ends that session. Movement still
 requires on-screen review. The earlier WebSocket transport required an API key in our browser-login test. A live OpenAI API trial was blocked by billing. DeepSeek synthesized
-and transcribed a short synthetic clip. The Claude API path uses local or system audio.
+and transcribed a short synthetic clip. Claude can also use local or system audio.
 
 ## Evidence and limits
 

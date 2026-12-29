@@ -58,8 +58,7 @@ class ProviderControls:
     def switch(self):
         self._comparison = None
         self.native.reset()
-        self.interrupt_voice = False
-        self.voice.use_realtime = True
+        # Keep the session's voice preference, never a provider's audio authorization.
         self.voice.route = None
         self.codex_lab.reset()
         self.other_lab.reset()

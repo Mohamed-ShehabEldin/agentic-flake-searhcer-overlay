@@ -9,6 +9,8 @@ from PyQt5.QtCore import QObject, QTimer, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtNetwork import QHostAddress, QTcpServer
 
+from .provider_controls import CHATGPT, PROVIDERS
+
 
 def failure_message(bridge, kind, detail):
     # Classify only. A service response can contain a session URL or credentials.
@@ -40,7 +42,7 @@ def failure_message(bridge, kind, detail):
     else:
         reason = "The session closed." if kind == "closed" else "No specific cause was reported."
     suffix = f" (HTTP {code})" if code else ""
-    return f"ChatGPT live audio unavailable {phase}{suffix}. {reason} Reopen the waveform for Browser speech."
+    return f"ChatGPT live audio unavailable {phase}{suffix}. {reason} Choose Browser speech under Shortcuts → Voice and dictation."
 
 
 class BrowserVoice(QObject):
@@ -49,6 +51,8 @@ class BrowserVoice(QObject):
         super().__init__(runtime)
         from PyQt5.QtWebSockets import QWebSocketServer
         self.runtime = runtime
+        self.provider = runtime.panel.provider.currentIndex()
+        self.direct = self.provider == CHATGPT and runtime.panel.voice.waveform_mode(runtime.panel) == "live"
         self.http = QTcpServer(self)
         self.ws = QWebSocketServer("Agentic", QWebSocketServer.NonSecureMode, self)
         self.http.newConnection.connect(self.serve)
@@ -67,6 +71,8 @@ class BrowserVoice(QObject):
         self.origin = f"http://127.0.0.1:{self.http.serverPort()}"
         self.html = (Path(__file__).parent / "ui" / "voice.html").read_bytes().replace(
             b"__BRIDGE__", f"ws://127.0.0.1:{self.ws.serverPort()}".encode())
+        self.html = self.html.replace(b"__PROVIDER__", PROVIDERS[self.provider].encode())
+        self.html = self.html.replace(b"__DIRECT__", b"true" if self.direct else b"false")
         if not QDesktopServices.openUrl(QUrl(self.origin + "/#" + self.token)):
             raise OSError("Could not open browser")
 
@@ -107,10 +113,10 @@ class BrowserVoice(QObject):
             return
         peer.setMaxAllowedIncomingMessageSize(65536)
         peer.textMessageReceived.connect(lambda data: self.receive(peer, data))
-        peer.disconnected.connect(lambda: self.disconnected(peer))
+        peer.disconnected.connect(self.disconnected)
 
-    def disconnected(self, peer):
-        if not self.closed and peer is self.page:
+    def disconnected(self):
+        if not self.closed and self.sender() is self.page:
             self.page = None
             self.runtime.end_voice()
 
@@ -125,14 +131,20 @@ class BrowserVoice(QObject):
             self.http.close()
             self.ws.close()
             peer.sendTextMessage("ready")
+            name = self.runtime.panel.voice.browser_voice_name
+            if name and not self.direct:
+                peer.sendTextMessage(json.dumps(dict(preferredVoice=name)))
             return
         r = self.runtime
         if data == "end":
             r.end_voice()
         elif r.current() != r.identity or not r.panel.hands_free.isChecked():
             r.end_voice()
-        elif data == "browser" and not self.offer and not self.live:
+        elif data.startswith("voice ") and not self.direct and len(data) <= 260:
+            r.panel.voice.browser_voice_name = data[6:]
+        elif data == "browser" and not self.direct and not self.offer and not self.live:
             self.speech = True
+            r.deadline = None
             self.live = True
             r.timer.stop()
             r.busy = False
@@ -154,7 +166,7 @@ class BrowserVoice(QObject):
             r.busy = False
             r.panel.busy(False)
             r.panel.voice_status("Live · microphone on · tap waveform to end")
-        elif data.startswith("v=0\r\n") and not self.offer and not self.speech:
+        elif self.direct and data.startswith("v=0\r\n") and not self.offer and not self.speech:
             self.offer = data
             r.start_webrtc(data)
         else:
@@ -165,6 +177,9 @@ class BrowserVoice(QObject):
         if not words or self.closed or not self.speech:
             return
         p = r.panel
+        if words.casefold().strip(" .!?") == "stop listening":
+            r.end_voice()
+            return
         if p.requests_stop(words):
             p.stop_scan()
             return
@@ -173,13 +188,15 @@ class BrowserVoice(QObject):
             return
         if r.busy:
             self.correction = words
-            if not r.cancelling and r.turn:
+            if not r.cancelling and (r.turn or r.claude):
                 r.cancel_reply()
             return
-        self.utterance += 1
-        self.page.sendTextMessage(json.dumps(dict(turn=self.utterance)))
         p.line("You", words)
         r.ask(words)
+
+    def begin_reply(self):
+        self.utterance += 1
+        self.page.sendTextMessage(json.dumps(dict(turn=self.utterance)))
 
     def reply(self, kind, text):
         if self.speech and self.page and not self.closed and self.correction is None:
