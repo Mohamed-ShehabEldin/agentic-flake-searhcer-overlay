@@ -42,6 +42,28 @@ class LiveVoiceTest(unittest.TestCase):
                 return
         self.fail("Voice signal timed out")
 
+    def test_browser_reads_stream_then_final_only_suffix_once(self):
+        from PyQt5.QtQml import QJSEngine
+        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        reply = page[page.index("function reply(m)"):page.index("browser.onclick=")]
+        engine = QJSEngine()
+        result = engine.evaluate("""
+            let buffer="", lastTurn=0, ignoreReply=false, words={}, spoken=[];
+            function speak(text){ if(text.trim()) spoken.push(text.trim()); }
+        """ + reply + """
+            reply({turn:1, delta:"Yes. The speed is 0."});
+            reply({turn:1, delta:"4 rev/s. "});
+            const early=spoken.join("|");
+            reply({turn:1, done:"Yes. The speed is 0.4 rev/s. All done."});
+            reply({turn:2, delta:"This reply ends here."});
+            reply({turn:2, done:"This reply ends here."});
+            reply({turn:3, done:"Final only."});
+            early+" / "+spoken.join("|");
+        """)
+        self.assertFalse(result.isError(), result.toString())
+        self.assertEqual(result.toString(), "Yes. The speed is 0.4 rev/s. / "
+                         "Yes. The speed is 0.4 rev/s.|All done.|This reply ends here.|Final only.")
+
     def test_no_downgrade_to_text_or_microphone(self):
         self.p.voice.local_only = True
         self.p.hands_free.click()

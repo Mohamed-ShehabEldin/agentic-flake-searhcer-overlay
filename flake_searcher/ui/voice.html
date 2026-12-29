@@ -96,14 +96,20 @@ function reply(m){
   if(m.delta){
     words.textContent+=m.delta;
     buffer+=m.delta;
-    const ends=buffer.match(/^([\s\S]*?[.!?])(?:\s+|$)/);
-    if(ends && ends[1].length>10 && !/\d\.$/.test(ends[1])){
+    // Combine short openings with the following sentence. Keep decimals intact.
+    for(;;){
+      const ends=buffer.match(/^([\s\S]{10,}?(?:[!?]|[^\d]\.|\d\.(?=\s)))(?:\s+|$)/);
+      if(!ends) break;
       speak(ends[1]);
       buffer=buffer.slice(ends[0].length);
     }
   }
   if(m.done){
-    speak(words.textContent ? buffer : m.done);
+    // Some providers finish with text that was never sent as a delta.
+    // Preserve the unsaid tail without replaying sentences already spoken.
+    const streamed=words.textContent.trim();
+    const tail=m.done.startsWith(streamed) ? m.done.slice(streamed.length) : "";
+    speak(streamed ? buffer.trim()+tail : m.done);
     words.textContent=m.done;
     buffer="";
   }
