@@ -76,10 +76,10 @@ class SmartGo(QObject):
         super().__init__(travel)
         self.travel = travel
         self.p = travel.panel
-        self.ticket = None
+        self.ticket = self.voice_permit = None
 
     def cancel(self):
-        self.ticket = None
+        self.ticket = self.voice_permit = None
 
     def valid(self, ticket):
         from .agent_actions import state_key
@@ -106,7 +106,8 @@ class SmartGo(QObject):
             self.p.announce("Smart Go stopped. Setup changed, busy or expired. Check the field.")
         return False
 
-    def begin(self, check, approved=None):
+    def begin(self, check, approved=None, *, permit=None):
+        self.voice_permit = permit
         from .agent_actions import state_key
         p = self.p
         self.ticket = ticket = (check, state_key(p.host), p.chat_generation, monotonic()+(10 if approved else 60), approved)
@@ -133,6 +134,7 @@ class SmartGo(QObject):
     def report(self, ticket, shift, steps, matrix, reason):
         if not self.guard(ticket):
             return
+        permit = self.voice_permit
         self.cancel()
         check, key, _, _, approved = ticket
         p = self.p
@@ -151,6 +153,7 @@ class SmartGo(QObject):
             from .agent_actions import state_key
             from .travel_controls import chunks
             result = self.travel.start(key, lambda: state_key(p.host), chunks(*steps), speed,
+                                       permit=permit,
                                        smart=check.next_check(steps, np.linalg.norm(shift.vector())))
             p.announce(result)
         elif np.linalg.norm(shift.vector()) <= 1:

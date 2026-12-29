@@ -606,7 +606,7 @@ class ScanConversation:
             dialog.deleteLater()
         self.prepare(updated=updated)
 
-    def accept(self, key):
+    def accept(self, key, *, permit=None, smart_plan=None):
         panel = self.panel
         if not self.draft or key != state_key(self.window) or self.token != self.current_key():
             self.clear()
@@ -631,7 +631,7 @@ class ScanConversation:
             panel.say("Stage or camera unavailable. Say “review plan” when ready.")
             return
         draft, detector = self.draft, self.preview
-        if draft.smart:
+        if draft.smart and permit is None:
             result = self.scan.smart_scan(draft.boundary, draft=draft, detector=detector,
                                           still_valid=lambda: self.token is not None and
                                           self.token == self.current_key() and panel.isVisible())
@@ -658,7 +658,14 @@ class ScanConversation:
         self.clear()
         self.previous = None
         context = self.context()
-        self.scan.start_scan(draft=draft, detector=detector)
+        if draft.smart:
+            if smart_plan is None:
+                panel.say("Missing chip reference. No scan started.")
+                return
+            self.scan.start_scan(smart=smart_plan, speed=draft.sx, detector=detector,
+                                 smart_folder=str(draft.destination), axes=draft.axes, permit=permit)
+        else:
+            self.scan.start_scan(draft=draft, detector=detector, permit=permit)
         if self.scan.worker and self.scan.worker.trial_frames is not None:
             self.previous = (self.scan.scan_number, draft, grid, context)
         panel.say(self.scan.scan_info.text())

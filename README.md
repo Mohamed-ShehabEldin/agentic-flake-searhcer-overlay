@@ -11,6 +11,12 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+**New in v0.5.18** · [Hands-free XY](docs/AGENT_GUIDE.md#hands-free-xy) lets you
+review moves, corners, scan lines, smart scans and candidate returns by voice.
+Set the cleared area once per supervised session. Read each proposed route and
+say its single-use code. Try “move by frame”, “slower” or “scan to the end of the line”.
+Starting a conversation alone never arms the motors.
+
 **New in v0.5.17** · Browser speech is the default for temporary model chats.
 Choose your reply voice independently. Follow answers as they arrive in Agent.
 [Voice and privacy](docs/AGENT_GUIDE.md#voice-and-dictation).
@@ -220,10 +226,12 @@ Sign out in Agent and in your browser. Use a separate OS account per operator.
 2. **Waveform** opens browser speech for a temporary model chat. Select a
    local English reply voice and choose **Start browser speech**. The browser
    may send audio to its speech service even with Ollama. Get everyone's
-   consent first. Completed phrases go to the selected model. Keep the tab
+   consent first. Conversation goes to the selected model. Agentic handles approval codes locally. Keep the tab
    open and watch the answer appear in Agent. Use **Shortcuts → Voice and
    dictation** for alternate modes. Offline guide uses standard hands-free.
-3. Click **End** in the browser or tap the waveform again to end voice chat.
+3. For stage work, connect and verify directions first. Choose **Set up hands-free XY…**
+   in Agent after starting speech. Review each route in Agent or the browser.
+4. Click **End** in the browser or tap the waveform again to end voice chat.
    Leaving Agent stops listening. **Speak replies** alone only reads answers.
 
 On Mac, allow Microphone and Speech Recognition when prompted. The first

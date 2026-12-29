@@ -136,7 +136,9 @@ class BrowserVoice(QObject):
                 peer.sendTextMessage(json.dumps(dict(preferredVoice=name)))
             return
         r = self.runtime
-        if data == "end":
+        if data == "stage-stop" and self.speech:
+            r.panel.stop_scan()
+        elif data == "end":
             r.end_voice()
         elif r.current() != r.identity or not r.panel.hands_free.isChecked():
             r.end_voice()
@@ -186,6 +188,8 @@ class BrowserVoice(QObject):
         if r.current() != r.identity or not p.hands_free.isChecked() or not p.model_ready():
             r.end_voice()
             return
+        if p.voice_motion.heard(words):
+            return
         if r.busy:
             self.correction = words
             if not r.cancelling and (r.turn or r.claude):
@@ -193,6 +197,11 @@ class BrowserVoice(QObject):
             return
         p.line("You", words)
         r.ask(words)
+
+    def show_route(self, message):
+        # Separate from the model turn and synthesizer. Do not speak the challenge.
+        if self.page and self.speech and not self.closed:
+            self.page.sendTextMessage(json.dumps(dict(routeReview=message)))
 
     def begin_reply(self):
         self.utterance += 1

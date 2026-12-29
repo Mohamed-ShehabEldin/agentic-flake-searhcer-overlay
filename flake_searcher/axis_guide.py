@@ -369,7 +369,7 @@ class AxisGuide:
         else:
             self.panel.suggest("Find a corner", "Find an edge", "Start scan")
 
-    def accept(self, key, epoch=None):
+    def accept(self, key, epoch=None, *, permit=None, search=None):
         if not self.proposal:
             return
         op, value, position = self.proposal
@@ -399,7 +399,7 @@ class AxisGuide:
                     p.say("Stage changed. Review the settings again.")
                     return
             result = p.travel.start(key, lambda: state_key(self.host), value.chunks(), value.speed,
-                                    probe=value.axis if op == "probe" else None)
+                                    probe=value.axis if op == "probe" else None, permit=permit)
             if p.travel.active:
                 job = p.travel.active
                 p.voice.silence()
@@ -411,6 +411,12 @@ class AxisGuide:
                 job.reviewed_move = value
                 job.purpose = "calibrate_axes" if op == "probe" else "move_stage"
                 p.session.record("motion_started", action=job.purpose, **value.public())
+        elif permit is not None:
+            if op != "corner" or not search or search.corner != value or self.active() != search.axes:
+                return
+            self.anchor = None
+            result = p.travel.start(key, lambda: state_key(self.host), (), max(search.speeds.values()),
+                                    search=search, permit=permit)
         else:
             axes = self.active()
             if not axes:

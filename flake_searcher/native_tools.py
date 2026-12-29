@@ -78,7 +78,7 @@ class NativeTools(InstrumentTools):
                     "Use steps for both OR x_steps and/or y_steps only at the operator's request. "
                     "Never invent numbers. Omit overrides unless the operator asked for them."
                     if item["name"] == "calibrate_axes" else
-                    "Preview a single jog. Use signed motor or a verified view direction. Detection is optional."
+                    "Preview a single jog up to 1000 steps. Use preview_leg for larger distances. Use signed motor or a verified view direction. Detection is optional."
                 ) + " Fresh proposals inherit Stage distance and speed. Only override on request. Revises a matching draft. Opens port chooser if offline. Preserves speeds. No execution."
         if not self.runtime.vision:
             items = [item for item in items if item["name"] != "view"]
@@ -112,7 +112,7 @@ class NativeTools(InstrumentTools):
                  "limits. Operator reviews each step locally. No motion from this call. Ask which target if unclear.",
                  target=dict(type="string", enum=list(CORNERS + EDGES))),
             spec("request_run", "Wait for one operator decision on the latest jog, axis probe or scan in chat. "
-                 "Only for an explicit request to execute. Never retry a declined request."),
+                 "Text only. Skip for voice. Only for explicit execution requests. Never retry a refusal."),
             spec("stop_motion", "Request immediate local Stop of active travel or scan."),
             spec("candidate_field", "Look up a hit in the latest scan without moving. Use 0 for start or "
                  "a 1-based candidate region number. Several regions can share one positive field. "
@@ -140,6 +140,17 @@ class NativeTools(InstrumentTools):
             spec("notebook", "Offer an editable text report, or ask operator to choose a text, code or CSV file. "
                  "Only text explicitly shared by the user comes back. Pass empty draft for import.",
                  draft=dict(type="string", maxLength=8000)),
+            spec("preview_line", "Offer a hands-free XY line. Frame measures one field with overlap. "
+                 "Leg uses remaining clearance. Edge stops at the first edge, base at full off-chip. "
+                 "Use detect=true to run Find and save hit frames on the way. Same needs prior motion.",
+                 direction=dict(type="string", enum=["left","right","up","down","same"]),
+                 mode=dict(type="string", enum=["frame","leg","edge","base"]), detect=dict(type="boolean")),
+            spec("preview_position", "Offer absolute raw XY counts on this connection. 0,0 is not homing. "
+                 "X first, 20,000 steps combined at most.", x=dict(type="integer"), y=dict(type="integer")),
+            spec("preview_leg", "Offer longer directional travel. Positive steps up to 20,000. "
+                 "Only for 'keep going' with voice clearance, use 0 for one bounded leg.",
+                 direction=dict(type="string", enum=["left","right","up","down","+X","-X","+Y","-Y"]),
+                 steps=dict(type="integer")),
             spec("controls", "Offer a local app control for operator review. Connect opens the port chooser "
                  "and returns the actual result. Other controls are offers. Do not poll pending controls. "
                  "For one pass use seek_edge (first edge) or seek_base (full off-chip field). "
@@ -203,6 +214,51 @@ class NativeTools(InstrumentTools):
         return text(dict(connection=status, connected=connected, stage=measure(p.host, "stage"),
                          motion_tested=False), not connected)
 
+    def travel_offer(self, name, args):
+        from .motion_draft import DIRECTIONS, stage_settings
+        p = self.panel
+        axes, mc = p.axes.active(), p.host.autoscan_tab.mc()
+        if not axes or not mc or p.axes.waiting or p.capture_context or p.check_timer.isActive() or p.travel.smart.ticket:
+            return text("Connect and check axes first. Finish pending observations.", True)
+        x, y = mc.get_x(), mc.get_y()
+        if name == "preview_position":
+            if any(type(n) is not int for n in args.values()):
+                return text("Use integer controller counts.", True)
+            dx, dy = args["x"]-x, args["y"]-y
+        else:
+            side, steps = args["direction"], args["steps"]
+            if side not in DIRECTIONS or type(steps) is not int or not 0 <= steps <= 20000:
+                return text("Check direction and whole distance.", True)
+            axis, sign = DIRECTIONS[side]
+            if side in ("left", "right", "up", "down"):
+                axis, sign = axes.command(axis, sign)
+            if not steps:
+                if not p.voice_motion.valid():
+                    return text("Specify a distance or set up hands-free XY for one cleared leg.", True)
+                scope = p.voice_motion.scope
+                i = "XY".index(axis)
+                steps = min(20000, sign*((scope.high if sign > 0 else scope.low)[i] - (x, y)[i]))
+                if steps <= 0:
+                    return text("No travel remaining in that direction.", True)
+            dx, dy = (sign*steps, 0) if axis == "X" else (0, sign*steps)
+        if not 0 < abs(dx)+abs(dy) <= 20000:
+            return text("Already at those counts." if not dx and not dy else "Over 20,000 steps.", True)
+        speeds = stage_settings(p.host)
+        speed = min(.4, *(speeds[a]["rev_s"] for a, n in zip("XY", (dx, dy)) if n))
+        if not .008 <= speed <= .4:
+            return text("Check Stage speed.", True)
+        p.dismiss()
+        p.axes.cancel()
+        self.owner = self.motion_receipt = None
+        target = (x+dx, y+dy, speed)
+        p.pending = ("raw_xy", state_key(p.host), monotonic()+60, target, 0)
+        p.apply.setText("Review XY route…")
+        p.apply.setEnabled(not self.runtime.busy)
+        p.apply.show()
+        p.line("App", f"Controller target X {target[0]}, Y {target[1]}. X {dx:+} then Y {dy:+} steps "
+               f"at {speed:g} rev/s. Stops at the target. Stop or Esc to interrupt.")
+        return text(dict(target_x=target[0], target_y=target[1], dx=dx, dy=dy, rev_s=speed, executed=False))
+
     def apply(self, name, args):
         p = self.panel
         choice = next((i for i in self.tools() if i["name"] == name), None)
@@ -227,7 +283,9 @@ class NativeTools(InstrumentTools):
                 return text(str(error), True)
         if name == "experiment":
             return text(dict(training=p.training_summary, orientation=p.axes.direction(),
-                             voice=dict(hands_free=p.hands_free.isChecked(), speak_replies=p.speak.isChecked(),
+                             voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
+                                        save_line_hits=p.voice_motion.follow.detect,
+                                        speak_replies=p.speak.isChecked(),
                                         interrupt_during_playback=p.interrupt_voice,
                                         realtime=self.runtime.realtime,
                                         personal_stop_phrase_count=len(p.lab.stops)),
@@ -338,6 +396,28 @@ class NativeTools(InstrumentTools):
             if notebook(p, draft):
                 return text(dict(operator_shared_text=p.notes))
             return text("Editor closed. No contents shared or save confirmed.", True)
+        if name == "preview_line":
+            direction = args["direction"]
+            if (direction not in schema["properties"]["direction"]["enum"] or type(args["detect"]) is not bool
+                    or args["mode"] not in schema["properties"]["mode"]["enum"]):
+                return text("Check the line request.", True)
+            self.owner = self.motion_receipt = None
+            try:
+                result = p.voice_motion.follow.propose(args["mode"], "" if direction == "same" else direction,
+                                                       args["detect"])
+            except ValueError as error:
+                return text(str(error), True)
+            return text(dict(preview=result, executed=False))
+        if name in ("preview_position", "preview_leg"):
+            follow = p.voice_motion.follow
+            if (name == "preview_leg" and p.voice_motion.valid() and follow.detect
+                    and args["direction"] in ("left", "right", "up", "down")):
+                try:
+                    offer = follow.propose("leg", args["direction"], True, args["steps"])
+                except ValueError as exc:
+                    return text(str(exc), True)
+                return text(dict(preview=offer, executed=False))
+            return self.travel_offer(name, args)
         if name == "preview_boundary":
             target = args["target"]
             if target not in CORNERS + EDGES:
@@ -470,7 +550,7 @@ class NativeTools(InstrumentTools):
         token, self.owner = self.owner, None
         if (not token or token is not p.pending or token[1] != state_key(p.host)
                 or token[2] <= monotonic() or self.runtime.realtime):
-            return text("No current executable preview. Voice actions require the on-screen button.", True)
+            return text("Cannot run from this tool. Check the local voice review or on-screen button.", True)
         if token[0] == "axis_setup" and p.axes.proposal and p.axes.proposal[0] in ("move", "probe"):
             move = p.axes.proposal[1]
             details = f"Motor {move.label()} at {move.speed:g} rev/s. The stage stays there."

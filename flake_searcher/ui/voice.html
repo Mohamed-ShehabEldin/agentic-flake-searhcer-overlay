@@ -15,7 +15,8 @@ header {color:#076976;font-weight:650;letter-spacing:.05em}
 h1 {font-size:1.8rem;line-height:1.25;margin:1rem 0}
 button {font:inherit;font-weight:600;border:0;border-radius:.65rem;padding:.7rem 1.3rem;background:#006c79;color:white;cursor:pointer}
 button:disabled {opacity:.5;cursor:default}
-#end {background:#853529}
+#end,#stopStage {background:#853529}
+#route {white-space:pre-line;background:#fff2cd;color:#392b0d;padding:1rem;border-radius:.65rem}
 small {display:block;margin:1.2rem 0;color:#465968}
 #words {overflow-wrap:anywhere;max-height:40vh;overflow:auto}
 </style>
@@ -30,12 +31,17 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <button id="browser" hidden disabled>Start browser speech</button>
 <button id="start" hidden disabled>Start live voice</button>
 <button id="end">End</button>
+<button id="stopStage" hidden>Stop stage</button>
+<p id="route" hidden></p>
 <p id="words"></p>
-<small>Keep this tab open. You can return to Agent and interrupt by speaking. Use Agentic’s Stop button for stage motion. Ending the call only stops voice.</small>
+<small>Keep this tab open. You can return to Agent and interrupt by speaking. Use Agentic’s Stop button for stage motion. Ending the call also cancels hands-free XY travel. A command already sent can finish.</small>
 <audio autoplay></audio>
 </main>
 <script>
 "use strict";
+const route=document.querySelector("#route");
+const stopStage=document.querySelector("#stopStage");
+stopStage.onclick=()=>{if(!closed && socket.readyState===1) socket.send("stage-stop")};
 const token = location.hash.slice(1);
 history.replaceState(null,"","/");
 const statusLine = document.querySelector("h1"), info = document.querySelector("#info"),
@@ -126,6 +132,7 @@ browser.onclick=()=>{
   speech.onstart=()=>{
     if(closed) return;
     socket.send("browser");
+    stopStage.hidden=false;
     statusLine.textContent="Browser speech · microphone on";
   };
   speech.onresult=e=>{
@@ -168,7 +175,8 @@ function finish(reason,code="end"){
     if(socket.readyState===1) socket.send(code);
     socket.close();
   }
-  browser.hidden=start.hidden=end.hidden=info.hidden=true;
+  route.textContent="";
+  route.hidden=stopStage.hidden=browser.hidden=start.hidden=end.hidden=info.hidden=true;
   words.textContent="";
   statusLine.textContent=reason;
 }
@@ -229,6 +237,11 @@ async function receive(e){
     if(!direct && answer.preferredVoice){
       preferred=answer.preferredVoice;
       refreshVoices();
+      return;
+    }
+    if(speech && typeof answer.routeReview==="string"){
+      route.textContent=answer.routeReview;
+      route.hidden=!answer.routeReview;
       return;
     }
     if(speech){reply(answer);return}

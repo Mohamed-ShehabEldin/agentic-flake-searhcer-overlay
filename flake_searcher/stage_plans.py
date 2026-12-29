@@ -110,6 +110,7 @@ class Travel(QThread):
         self.moves = tuple(moves)
         self.continuous = continuous
         self.returning = returning
+        self.line = None
         self.search, self.probe = search, probe
         self.sweep = sweep
         self.speed = speed
@@ -127,7 +128,14 @@ class Travel(QThread):
         if not self.mc.is_connected() or not self.mc.is_position_valid():
             return False
         MotionController._speed_to_delay(self.speed)
-        if self.search is not None:
+        if self.line is not None:
+            from .voice_line import Line
+            line, axes = self.line
+            if (not isinstance(line, Line) or line.scan or line.mode != "frame" or not axes
+                    or self.moves or self.search or self.sweep or self.continuous
+                    or not getattr(self, "voice_permit", None)):
+                return False
+        elif self.search is not None:
             from .stage_map import CornerSearch
             if (not isinstance(self.search, CornerSearch) or self.moves or self.sweep or self.continuous
                     or not all(self.mc.supports_axis(a) for a in "XY")):
@@ -230,7 +238,10 @@ class Travel(QThread):
 
     def run(self):
         try:
-            if self.search:
+            if self.line:
+                from .voice_line import LineRoute
+                self.result = LineRoute(self.line[0]).run(self, self.line[1])
+            elif self.search:
                 self.result = self.search.run(self)
             elif self.sweep:
                 self.result = self.focus()

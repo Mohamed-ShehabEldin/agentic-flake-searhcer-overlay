@@ -327,6 +327,9 @@ class MotionController:
             self._validate_owner_locked(owner)
             self._require_ready_locked()
             try:
+                permit = getattr(owner, "voice_permit", None)
+                if permit is not None:
+                    permit.check(self, axis, steps)
                 phase = "speed"
                 # Only the supplied XY sketch retains the reviewed delay across
                 # chunks of one camera increment. Never carry it across frames.
@@ -348,6 +351,8 @@ class MotionController:
                 cancelled = getattr(owner, "motion_cancelled", None)
                 if callable(cancelled) and cancelled():
                     raise MotionBusyError("Move was cancelled before dispatch.")
+                if permit is not None:
+                    permit.check(self, axis, steps)
                 phase = f"{axis} move"
                 expected = f"{axis} moved {steps} steps."
                 self._write_command_locked(f"{axis} {steps}", expected, timeout)

@@ -185,6 +185,8 @@ class AgentTab(ProviderControls, QWidget):
             lab.error.connect(lambda message: self.investigation_answer(message, "App"))
         from .native_runtime import NativeSession
         self.native = NativeSession(self)
+        from .voice_motion import VoiceMotion
+        self.voice_motion = VoiceMotion(self)
         self.end_sharing = menu.addAction("Stop sharing microscope views", self.native.stop_sharing)
         self.watch_button.clicked.connect(self.native.observer.stop)
         self.watch_scan = menu.addAction("Watch this scan…", lambda: self.native.observer.configure())
@@ -253,6 +255,9 @@ class AgentTab(ProviderControls, QWidget):
         self.switch()
 
     def arm_returns(self):
+        if self.voice_motion.scope:
+            self.line("App", "Hands-free XY already covers reviewed returns. Use the displayed code.")
+            return
         from .agent_actions import confirm
         scan = self.host.autoscan_tab
         if self.returns.allowed(scan):
@@ -334,6 +339,7 @@ class AgentTab(ProviderControls, QWidget):
         self.timer.start(400)
 
     def hideEvent(self, event):
+        self.voice_motion.end()
         self.native.stop_sharing()
         self.native.observer.stop()
         self.cancel_followup()
@@ -348,6 +354,7 @@ class AgentTab(ProviderControls, QWidget):
         super().hideEvent(event)
 
     def refresh(self):
+        self.voice_motion.refresh()
         self.listen_again()
         self.native.update_status()
         scan = self.host.autoscan_tab
@@ -405,6 +412,7 @@ class AgentTab(ProviderControls, QWidget):
             self.native.attachment = self.notes or None
 
     def clear_chat(self):
+        self.voice_motion.end()
         self.instrument_link.close()
         self.cancel()
         self.alerts.reset()
@@ -553,6 +561,7 @@ class AgentTab(ProviderControls, QWidget):
     def conversation(self, active):
         from .provider_controls import OPENAI
         if not active:
+            self.voice_motion.end()
             self.native.followup = None
             self.native.end_voice()
             self.voice.stop()
@@ -694,6 +703,8 @@ class AgentTab(ProviderControls, QWidget):
                 self.speak.setChecked(False)
             self.hands_free.setChecked(False)
             self.say("Listening off.")
+            return
+        if self.hands_free.isChecked() and self.voice_motion.heard(text):
             return
         if normalize(text) == "confirm return" and self.hands_free.isChecked():
             if (self.pending and self.pending[0] in ("origin", "visit")
@@ -858,6 +869,7 @@ class AgentTab(ProviderControls, QWidget):
         return False
 
     def dismiss(self):
+        self.voice_motion.clear()
         self.suggest()
         self.decline.hide()
         self.apply.setEnabled(True)
@@ -867,6 +879,7 @@ class AgentTab(ProviderControls, QWidget):
         self.apply.hide()
 
     def stop_scan(self, checked=False, *, from_runtime=False):
+        self.voice_motion.end(stop=False)
         self.native.observer.stop()
         self.native.followup = self.native.typed_followup = None
         pending_check = self.check_timer.isActive() or bool(self.travel.smart.ticket)
@@ -1502,6 +1515,10 @@ class AgentTab(ProviderControls, QWidget):
             elif spoken:
                 self.say("Return expired. Ask again.")
             return
+        if proposal[0] == "raw_xy":
+            if not spoken and self.isVisible() and not self.host.isMinimized():
+                self.say(self.travel.to_counts(proposal[1], proposal[3], lambda: state_key(self.host)))
+            return
         if proposal[0] == "smart_adjust":
             if not spoken:
                 self.travel.smart.review(proposal)
@@ -1807,6 +1824,7 @@ class AgentTab(ProviderControls, QWidget):
             self.log.folder(path, name)
 
     def shutdown(self):
+        self.voice_motion.end()
         self.native.reset()
         self.instrument_link.close()
         self.codex_lab.reset()

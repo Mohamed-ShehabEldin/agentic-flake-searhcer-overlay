@@ -26,6 +26,15 @@ Use Expert to change the target or turn framing off for fixed spacing. Check the
 first direction, turn rule, limits and detector in the preview. You can undo
 and redo plan edits. This cannot reverse physical travel.
 
+## Moving by voice
+
+After you verify the controller and directions, start browser speech and choose
+[Set up hands-free XY…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
+“Could you do just the first row, eight pictures across?” can produce a grid
+proposal. “Actually make that six” can revise it. Verify the latest route in
+Agent or the browser before saying its code. No model tool can approve travel.
+The offline guide recognizes a smaller set of phrases.
+
 ## Which agent runs?
 
 | Selected connection | Process handling the conversation | Requirements |
@@ -212,7 +221,7 @@ In [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation) choose **ChatGPT
 live audio** to try direct voice instead. **Start live voice** opens a WebRTC
 session through Codex and sends microphone audio to OpenAI after connection
 and browser permission. This experimental path depends on account access.
-Switching modes requires an explicit choice. Voice does not approve travel.
+Switching modes requires an explicit choice. Direct live audio cannot approve travel.
 
 With headphones, optional interruption mode listens during playback and cuts it
 when speech is recognized. In a native text turn, an interruption cancels the

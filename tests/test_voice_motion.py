@@ -1,0 +1,383 @@
+"""Final speech, fake app tools and simulated serial. No accounts or devices."""
+from dataclasses import replace
+from time import monotonic
+from unittest import TestCase
+from unittest.mock import patch, Mock
+import numpy as np
+from PyQt5.QtCore import QTimer, Qt
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QApplication
+
+import test_native_runtime
+from flake_searcher.browser_voice import BrowserVoice
+from flake_searcher.motion_controller import MotionBusyError
+from flake_searcher.stage_map import Axes
+from flake_searcher.voice_motion import approval
+
+
+class VoiceMotionTest(TestCase):
+    def setUp(self):
+        native = test_native_runtime.NativeTests()
+        self.addCleanup(native.doCleanups)
+        native.setUp()
+        self.tools = native.begin()
+        self.r, self.p, self.t = native.runtime, native.p, native.t
+        self.v, self.mc = self.p.voice_motion, self.t.mc
+        self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
+        self.r.realtime, self.r.busy = True, False
+        self.bridge = self.r.browser_voice = BrowserVoice(self.r)
+        self.bridge.speech = self.bridge.live = True
+        self.bridge.page = Mock()
+        self.p.hands_free.blockSignals(True)
+        self.p.hands_free.setChecked(True)
+        self.p.hands_free.blockSignals(False)
+        self.rgb = (130, 65, 75)
+        self.frame = np.full((100, 140, 3), self.rgb, np.uint8)
+        self.t.window.image_frame_manager.get_screenshot = Mock(return_value=self.frame)
+
+    def arm(self, limit=12000):
+        self.v.arm([limit]*4, self.rgb)
+        self.assertTrue(self.v.valid())
+
+    def propose(self, name="move_stage", **kwargs):
+        self.r.busy = True
+        result = self.tools.call(name, kwargs or dict(direction="left"))
+        self.assertFalse(result["isError"], result)
+        self.r.done("Check the proposal.")
+        self.p.refresh()
+        return self.v.code
+
+    def confirm(self):
+        code = self.v.code
+        self.assertTrue(code, self.v.notice.text())
+        with patch.object(self.r, "ask") as ask:
+            self.bridge.heard("Approve " + " ".join(code) + ".")
+            ask.assert_not_called()
+        self.assertIsNone(self.v.code)
+        return code
+
+    def test_setup_with_chip_and_local_approval(self):
+        def fill():
+            dialog = QApplication.activeModalWidget()
+            dialog.distances[0].setValue(55)
+            QTest.mouseClick(dialog.image, Qt.LeftButton)
+            dialog.confirm.setChecked(True)
+            dialog.enable.click()
+        QTimer.singleShot(20, fill)
+        self.v.setup()
+        self.assertEqual(self.v.rgb, self.rgb)
+        self.assertEqual(self.v.scope.low, (-55, 0))
+        self.assertIsNone(self.propose(direction="up"))
+        self.propose()
+        self.assertEqual(self.mc.ser.writes, [])
+        code = self.confirm()
+        self.t.wait()
+        self.assertEqual(self.mc.get_x(), -5)
+        self.bridge.heard("approve "+code)
+        self.assertEqual(self.mc.get_x(), -5)
+        self.p.hands_free.setChecked(False)
+        self.assertFalse(self.v.valid())
+
+    def test_no_approval_from_tools_partial_wrong_or_replayed_speech(self):
+        self.assertEqual(approval("Approve one four zero nine."), "1409")
+        for words in ("don't approve 1234", "yes", "approve 123", "approve 1234 and go"):
+            self.assertIsNone(approval(words))
+        self.assertIsNone(self.propose())
+        self.arm()
+        code = self.propose()
+        self.assertTrue(code)
+        self.p.preview_speech("approve "+code)
+        self.assertNotIn(code, self.p.log.toPlainText())
+        self.assertIsNone(self.p.travel.active)
+        self.bridge.heard("approve 0000")
+        self.assertIsNone(self.p.pending)
+        self.assertNotEqual(self.propose(), code)
+        self.bridge.heard("approve "+code)
+        self.assertEqual(self.mc.ser.writes, [])
+
+    def test_disconnect_deadline_and_state_change(self):
+        self.arm()
+        code = self.propose()
+        self.mc.revision += 1
+        self.bridge.heard("approve "+code)
+        code = self.propose()
+        self.v.scope = replace(self.v.scope, deadline=monotonic()-1)
+        self.bridge.heard("approve "+code)
+        self.v.refresh()
+        self.assertIsNone(self.v.scope)
+        self.arm()
+        code = self.propose()
+        self.mc.connection_id = object()
+        self.bridge.heard("approve "+code)
+        self.assertEqual(self.mc.ser.writes, [])
+
+    def test_route_guard_even_during_speed_reply(self):
+        self.arm()
+        permit = self.v.scope.restrict((0, 0), (10, 0))
+        owner = Mock(voice_permit=permit, motion_cancelled=lambda: False, search_increment=None)
+        self.assertTrue(self.mc.acquire_exclusive(owner))
+        try:
+            for axis, steps in (("Y", 1), ("X", -1), ("X", 11)):
+                with self.assertRaises(MotionBusyError):
+                    self.mc._move(axis, steps, .04, owner)
+            self.assertEqual(self.mc.ser.writes, [])
+            speed = self.mc._set_speed_locked
+            def interrupt(*args):
+                speed(*args)
+                permit.revoked.set()
+            with patch.object(self.mc, "_set_speed_locked", interrupt), self.assertRaises(MotionBusyError):
+                self.mc.move_x(5, speed=.04, owner=owner)
+            self.assertEqual(self.mc.ser.writes, ["S 1953"])
+            self.assertTrue(self.mc.is_position_valid())
+        finally:
+            self.mc.release_exclusive(owner)
+
+    def test_sustained_leg_swapped_axes_and_zero(self):
+        self.arm(53)
+        self.p.axes.mapping = Axes("down", "left")
+        self.v.refresh()
+        self.assertIsNone(self.v.scope)
+        self.arm(53)
+        self.propose("preview_leg", direction="right", steps=0)
+        self.confirm()
+        self.t.wait()
+        self.assertEqual(self.mc.get_y(), -53)
+        self.propose("preview_position", x=0, y=0)
+        self.confirm()
+        self.t.wait()
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
+
+    def test_grid_row_and_scan_start(self):
+        self.arm()
+        self.propose("edit_scan", mode="grid", columns="3", rows="1", detector="photos")
+        self.confirm()
+        self.t.wait()
+        self.assertEqual(self.t.scan.scan_counts["positions"], 3)
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (10, 0))
+        self.propose("controls", action="origin", detail="")
+        self.confirm()
+        self.t.wait()
+        self.assertEqual(self.mc.get_x(), 0)
+
+    def test_smart_scans_and_single_pass(self):
+        self.arm()
+        for mode in ("base", "edge"):
+            self.propose("edit_scan", mode="smart", boundary=mode, detector="photos")
+            with patch.object(self.t.scan, "start_scan") as start:
+                self.confirm()
+                plan = start.call_args.kwargs["smart"]
+                self.assertEqual((plan.mode, plan.overlap), (mode, 15))
+                self.assertGreater(plan.height, 0)
+            self.propose("controls", action="seek_"+mode, detail="")
+            with patch.object(self.t.scan, "start_scan") as start:
+                self.confirm()
+                self.assertEqual(start.call_args.kwargs["smart"].height, 0)
+
+    def test_changed_chip_blocks_corner(self):
+        self.arm()
+        self.propose("preview_boundary", target="top left")
+        self.assertEqual(self.v.route.permit.low, (-12000, 0))
+        self.assertEqual(self.v.route.permit.high, (0, 12000))
+        self.frame[:] = (5, 5, 5)
+        self.confirm()
+        self.assertIsNone(self.p.travel.active)
+        self.assertEqual(self.mc.ser.writes, [])
+
+    def test_smart_return_first_and_second(self):
+        self.arm()
+        scan = self.t.scan
+        scan.scan_start = (17, 4, 0)
+        scan.scan_connection, scan.scan_controller = self.mc.connection_id, self.mc
+        scan.candidates = [(12, 4, 0, 1), (18, 4, 0, 1)]
+        scan.scan_counts = dict(candidate_regions=2, state='stopped', positions=4, total=4,
+                                detectors=1, candidate_frames=2, errors=0)
+        field = Mock(region=self.t.window.image_frame_manager.region())
+        with patch("flake_searcher.smart_go.reference", return_value=field), \
+             patch("flake_searcher.travel_controls.reference", return_value=field), \
+             patch.object(self.p.travel.smart, "begin") as compare:
+            for n, x in enumerate((12, 18), 1):
+                self.propose("controls", action="smart_visit", detail=str(n))
+                self.confirm()
+                self.t.wait()
+                self.assertEqual((self.mc.get_x(), self.mc.get_y()), (x, 4))
+                self.assertEqual(compare.call_args.args[0].number, n)
+
+    def test_browser_natural_request_and_local_only_review(self):
+        self.arm()
+        page = self.bridge.page
+        phrase = "Could you take me back to where we zeroed these motors?"
+        with patch.object(self.r, "ask") as ask:
+            self.bridge.receive(page, "final "+phrase)
+            ask.assert_called_once_with(phrase)
+        self.mc.absolute_y = 21
+        code = self.propose("preview_position", x=0, y=0)
+        import json
+        sent = json.loads(page.sendTextMessage.call_args.args[0])
+        self.assertIn(" ".join(code), sent["routeReview"])
+        self.assertNotIn(" ".join(code), self.p.log.toPlainText())
+        self.bridge.receive(page, "final cancel")
+        self.assertIsNone(self.v.code)
+        self.assertFalse(self.mc.ser.writes)
+        self.assertEqual(json.loads(page.sendTextMessage.call_args.args[0]), dict(routeReview=""))
+
+    def test_browser_stop_revokes_permission_during_scan(self):
+        self.arm()
+        self.propose("edit_scan", mode="grid", columns="10", rows="1", detector="photos")
+        self.confirm()
+        self.assertTrue(self.t.scan.worker)
+        self.bridge.receive(self.bridge.page, "stage-stop")
+        self.t.wait()
+        self.assertFalse(self.v.valid())
+        self.assertFalse(self.mc.ser.writes)
+
+    def test_one_chip_and_multiple_chip_turns_in_simulated_camera(self):
+        first_row = []
+        def camera(*args):
+            x, y = self.mc.get_x(), self.mc.get_y()
+            if not y:
+                first_row.append(x)
+            frame = self.frame.copy()
+            if x >= 20 or y <= -10:
+                frame[:] = 0
+            elif x >= 10:
+                frame[:, 95:] = 0
+            return frame
+        self.t.window.image_frame_manager.get_screenshot = camera
+        self.arm(30)
+        for mode, expected in (("edge", 10), ("base", 20)):
+            first_row.clear()
+            self.propose("edit_scan", mode="smart", boundary=mode, detector="photos",
+                         framing="no", x_steps="10", y_steps="10", x_limit="30", y_limit="20")
+            self.confirm()
+            self.t.wait()
+            self.assertEqual(max(first_row), expected)
+            self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, -10))
+            self.assertTrue(self.t.scan.scan_counts["smart"])
+            self.propose("controls", action="origin", detail="")
+            self.confirm()
+            self.t.wait()
+            self.assertEqual((self.mc.get_x(), self.mc.get_y()), (0, 0))
+
+    def test_short_clearance_for_one_line_and_missing_camera(self):
+        self.arm(60)
+        self.propose("controls", action="seek_edge", detail="")
+        self.assertEqual(self.v.route.chip.width, 60)
+        self.t.window.image_frame_manager.get_screenshot.side_effect = OSError("no camera")
+        self.confirm()
+        self.assertFalse(self.mc.ser.writes)
+        self.assertFalse(self.t.scan.worker)
+
+    def test_adjustment_needs_separate_code_and_new_capture(self):
+        from flake_searcher.agent_actions import state_key
+        from flake_searcher.smart_go import Check
+        self.arm()
+        check = Check(2, Mock(), 190)
+        self.p.pending = ("smart_adjust", state_key(self.t.window), monotonic()+60,
+                          (check, Mock(), (4, -5), Mock()), 2)
+        self.v.refresh()
+        self.confirm()
+        self.assertIsNotNone(self.p.travel.smart.voice_permit)
+        self.assertTrue(self.p.travel.smart.ticket)
+        self.assertFalse(self.mc.ser.writes)
+        self.v.end()
+        self.assertFalse(self.p.travel.smart.ticket)
+
+    def test_short_followups_and_speed_ceiling(self):
+        self.arm(55)
+        with patch.object(self.r, "ask") as ask:
+            self.bridge.heard("keep going")
+            self.assertIsNone(self.p.pending)
+            self.bridge.heard("left")
+            first = self.v.code
+            self.assertTrue(first)
+            self.bridge.heard("faster")
+            self.assertNotEqual(first, self.v.code)
+            self.assertEqual(self.p.pending[3].speed, .05)
+            self.bridge.heard("slower")
+            self.assertEqual(self.p.pending[3].speed, .04)
+            self.confirm()
+            self.t.wait()
+            self.assertEqual(self.mc.get_x(), -55)
+            self.bridge.heard("keep going")
+            self.assertIsNone(self.p.pending)
+            ask.assert_not_called()
+            self.bridge.heard("What if I just keep going?")
+            ask.assert_called_once_with("What if I just keep going?")
+
+    def test_frame_measured_with_synthetic_microscope(self):
+        self.arm(70)
+        texture = np.random.default_rng(94).integers(30, 225, (240, 1600, 3), dtype=np.uint8)
+        def camera(*args):
+            start = self.mc.get_x()*14
+            return texture[:, start:start+320].copy()
+        self.t.window.image_frame_manager.get_screenshot = camera
+        self.propose(direction="right")
+        self.confirm()
+        self.t.wait()
+        self.assertEqual(self.mc.get_x(), 5)
+        self.bridge.heard("move by frame")
+        self.assertEqual(self.p.pending[3].direction, "right")
+        self.confirm()
+        job = self.p.travel.active
+        self.bridge.heard("slower")
+        self.assertEqual(job.speed, .032)
+        self.bridge.heard("faster")
+        self.bridge.heard("faster")
+        self.assertEqual(job.speed, .04)
+        self.t.wait()
+        self.assertEqual(self.mc.get_x(), 25, job.result)
+        self.assertIn("One frame reached", job.result)
+        self.assertEqual(self.t.scan.scan_number, 0)
+
+    def test_frozen_frame_no_further_motion(self):
+        self.arm()
+        self.bridge.heard("move by frame right")
+        self.confirm()
+        self.t.wait()
+        self.assertEqual(self.mc.get_x(), 5)
+        self.assertIsNone(self.v.follow.last)
+
+    def test_finder_saves_hits_only_on_the_way(self):
+        from pathlib import Path
+        self.arm(40)
+        self.bridge.heard("activate flake finding and save the foudn flakes on the way")
+        self.assertIsNone(self.p.pending)
+        self.assertIn("Select a detector", self.p.log.toPlainText())
+        pipe = self.t.window.A_Eye_Tab.pipeline
+        pipe._model = Mock()
+        def infer(bgr, **kwargs):
+            hit = self.mc.get_x() == 10
+            return None, None, dict(filtered=int(hit), regions=int(hit))
+        pipe.test = Mock(side_effect=infer)
+        def camera(*args):
+            frame = self.frame.copy()
+            x = self.mc.get_x()
+            frame[0,0,0] += x
+            if x >= 30:
+                frame[:] = 0
+            return frame
+        self.t.window.image_frame_manager.get_screenshot = camera
+        self.bridge.heard("activate flake finding and save the found flakes on the way")
+        self.bridge.heard("scan to the end of the line")
+        self.assertTrue(self.p.pending[3].scan)
+        self.assertEqual(self.p.pending[3].mode, "base")
+        with patch("flake_searcher.framing.progress", return_value=.43):
+            self.confirm()
+            self.bridge.heard("slower")
+            self.assertEqual(self.t.scan.worker.speeds(), (.032, .032))
+            self.bridge.heard("faster")
+            self.assertEqual(self.t.scan.worker.speeds(), (.04, .04))
+            self.t.wait()
+        photos = list(Path(self.t.scan.scan_folder).glob("*.png"))
+        self.assertEqual(len(photos), 1, self.t.scan.scan_counts)
+        self.assertIn("_x10_y0", photos[0].name)
+        self.assertEqual(self.mc.get_x(), 30)
+        self.assertEqual(self.t.scan.candidates, [(10, 0, 0, 1)])
+
+    def test_model_chooses_frame_tool_for_free_form_turn(self):
+        self.arm()
+        self.propose("preview_line", direction="up", mode="frame", detect=False)
+        self.assertTrue(self.v.code)
+        self.assertEqual(self.p.pending[3].mode, "frame")
+        self.assertEqual(self.p.pending[3].direction, "up")
+        self.assertFalse(self.mc.ser.writes)

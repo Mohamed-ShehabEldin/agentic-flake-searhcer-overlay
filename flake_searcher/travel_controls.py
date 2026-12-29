@@ -198,7 +198,7 @@ class Supervisor(QObject):
         if not self.active:
             return
         if (not self.panel.isVisible() or self.host.isMinimized()
-                or ((self.active.search or self.active.smart) and self.view_key() != self.capture_area)):
+                or ((self.active.search or self.active.smart or self.active.line) and self.view_key() != self.capture_area)):
             self.stop()
         else:
             self.active.pulse()
@@ -286,7 +286,27 @@ class Supervisor(QObject):
             self.active.check_after = self.panel.detector_key()
         return result
 
-    def revisit(self, key, number, current_key, spoken, smart_requested=False):
+    def to_counts(self, key, args, current_key, permit=None):
+        x, y, speed = args
+        mc = self.host.autoscan_tab.mc()
+        if not mc or key != current_key() or not self.panel.axes.active():
+            return "Controller reference changed. No movement."
+        dx, dy = x-mc.get_x(), y-mc.get_y()
+        if not 0 < abs(dx)+abs(dy) <= 20000:
+            return "Use a nonzero route within 20,000 steps."
+        moves = chunks(dx, dy)
+        if permit is None:
+            plan = PlanDialog(self.panel, moves=moves, destination=f"Controller X {x}, Y {y}. X first. ")
+            plan.speed.setValue(speed)
+            generation, serial = self.panel.chat_generation, self.cancel_count
+            if (not plan.exec_() or not plan.run.isEnabled() or generation != self.panel.chat_generation
+                    or serial != self.cancel_count):
+                return "Route cancelled."
+            speed = plan.speed.value()
+        return self.start(key, current_key, moves, speed, destination=("Controller target", x, y, 0),
+                          spoken=permit is not None, permit=permit)
+
+    def revisit(self, key, number, current_key, spoken, smart_requested=False, *, permit=None):
         from .scan_memory import return_target
         scan = self.host.autoscan_tab
         try:
@@ -294,7 +314,7 @@ class Supervisor(QObject):
         except ValueError as error:
             return str(error)
         label = f"Candidate {number}" if number else "Scan start"
-        field = reference(scan, number) if number and not spoken else None
+        field = reference(scan, number) if number and (not spoken or permit is not None and smart_requested) else None
         remaining = 20000 - abs(dx) - abs(dy)
         if remaining < 0:
             return "Return exceeds 20,000 steps. Reposition closer under manual supervision."
@@ -302,13 +322,13 @@ class Supervisor(QObject):
             return "No saved field available for Smart Go. No motion."
         if not dx and not dy:
             if smart_requested:
-                self.smart.begin(Check(number, field, remaining))
+                self.smart.begin(Check(number, field, remaining), permit=permit)
                 return "Counts match. Comparing live images locally with the saved field."
             return f"Controller counts match {label}, X {x}, Y {y}. Optical position unverified."
         moves = chunks(dx, dy)
         smart = None
         if spoken:
-            if not self.panel.returns.allowed(scan):
+            if permit is None and not self.panel.returns.allowed(scan):
                 return "Voice returns expired. Review the move on screen."
             speed = .1
         else:
@@ -320,18 +340,18 @@ class Supervisor(QObject):
                     or generation != self.panel.chat_generation):
                 return "Return cancelled."
             speed = plan.speed.value()
-            if field and plan.smart_go.isChecked():
-                if field.region != self.host.image_frame_manager.region():
-                    return "Smart Go needs the original overlay position and size. No motion."
-                try:
-                    field.load()
-                except Exception:
-                    return "Smart Go could not verify the original photo. No motion."
-                smart = Check(number, field, remaining)
+        if field and (smart_requested if spoken else plan.smart_go.isChecked()):
+            if field.region != self.host.image_frame_manager.region():
+                return "Smart Go needs the original overlay position and size. No motion."
+            try:
+                field.load()
+            except Exception:
+                return "Smart Go could not verify the original photo. No motion."
+            smart = Check(number, field, remaining)
         return self.start(key, current_key, moves, speed, destination=(label, x, y, number),
-                          spoken=spoken, smart=smart)
+                          spoken=spoken, smart=smart, permit=permit)
 
-    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False, search=None, probe=None, smart=None):
+    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False, search=None, probe=None, smart=None, permit=None, line=None):
         scan, stage = self.host.autoscan_tab, self.host.manual_tab
         mc = scan.mc()
         if (not mc or not scan._controller_ready() or stage.has_active_motion() or
@@ -339,6 +359,9 @@ class Supervisor(QObject):
             return "Stage changed. Movement cancelled."
         job = Travel(mc, moves, speed, continuous=continuous, sweep=sweep, returning=bool(destination),
                      search=search, probe=probe)
+        job.voice_permit = permit
+        job.line = line
+        job.reviewed_speed = speed
         job.destination = destination
         job.smart = smart
         job.chat_generation = self.panel.chat_generation
@@ -394,6 +417,7 @@ class Supervisor(QObject):
             self.last_travel_reference = (job.start_connection, job.revision)
         self.timer.stop()
         self.active = None
+        self.panel.voice_motion.completed(job)
         stage, scan = self.host.manual_tab, self.host.autoscan_tab
         stage.agent_running = False
         stage.set_scan_active(False)
@@ -438,6 +462,6 @@ class Supervisor(QObject):
                 and (not job.destination or (job.mc.get_x(), job.mc.get_y()) == job.destination[1:3])):
             self.panel.last_visit = (state_key(self.host), job.smart.number)
             self.panel.announce("Smart Go · comparing the settled view locally…")
-            self.smart.begin(job.smart)
+            self.smart.begin(job.smart, permit=job.voice_permit)
         self.panel.refresh()
         job.deleteLater()

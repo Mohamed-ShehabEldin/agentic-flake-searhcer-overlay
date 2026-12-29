@@ -251,8 +251,18 @@ exceptions. Keep the original tabs useful for manual work.
   supervise bounded travel, return, focus and supported Z sweeps.
   `scan_memory.py`, `scan_history.py`, `field_dialogue.py` and
   `scan_alerts.py` separate current-run positions from historical metadata.
-  Never navigate to an old session's coordinates. Voice return requires
-  explicit arming for this run. Dictation fills a draft. Temporary model chats
+  Never navigate to an old session's coordinates. The legacy voice return
+  switch applies only to that scan. Hands-free XY uses voice_setup.py,
+  voice_motion.py and voice_routes.py. Bind a local ten-minute rectangle to
+  one session, view, controller, Z and axis map. Require one fresh final spoken
+  code per reviewed action. Never narrate codes or include them in model input.
+  Check each endpoint before starting and every command under the controller
+  transaction lock, including after speed ACK. Revoke on Stop or session loss.
+  Keep calibration, connection and Z outside the voice grant. voice_line.py
+  handles short final follow-ups, measured one-field travel and straight passes
+  using the existing scan worker and local detector. Do not extend a moving
+  job or exceed its reviewed speed when processing a follow-up. Test with
+  tests/test_voice_motion.py and simulated serial. Dictation fills a draft. Temporary model chats
   default to browser speech via browser_voice.py and ui/voice.html. Keep the
   waveform and local voice preferences independent of the model. Clear the
   old account's audio route on provider changes. Require explicit Start

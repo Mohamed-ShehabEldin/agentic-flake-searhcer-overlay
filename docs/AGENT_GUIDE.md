@@ -343,6 +343,67 @@ the default stop commands. During a scan, the hands-free listener can still
 receive a stop while a provider is busy. Recognition, microphone and speaking
 delays make voice unsuitable as a physical emergency stop.
 
+## Hands-free XY
+
+1. Connect the stage and check its directions. Confirm the live view, objective,
+   clearance and independent stop. Keep Agent visible and stay at the instrument.
+2. In a temporary model chat choose the dark waveform, then **Start browser speech**.
+   Return to Agent and click **Set up hands-free XY…**. Enter the four clear distances
+   in raw motor steps from here. Zero blocks that direction from the starting point.
+   Verify the entire rectangle, allowing for backlash. For edges, corners or smart
+   scans, click bare chip in the small image and check the green mask.
+3. Check the box and choose **Enable voice review**. This lasts up to ten minutes.
+   No travel starts during setup. Anyone the microphone picks up could approve
+   movement. Use headphones. Browser recognition may send audio, including
+   spoken codes, to the browser's speech service.
+4. Ask in your own words. Read the actual signed motor steps and speed in Agent or
+   the browser. If correct, say **approve** followed by the four displayed digits.
+   Say **cancel** to discard the offer. Changing the request invalidates the code.
+   A wrong code or expired review needs a fresh proposal. The app processes final
+   codes locally. They are never spoken by the app or submitted as model requests.
+
+| Example request | What to check |
+| --- | --- |
+| “A little farther left, about 80 steps” | The mapped raw motor and signed distance |
+| “Keep going” | Preview a leg in the last completed straight direction. Without one, say a direction. |
+| “Keep going right” | One leg up to remaining clearance, 20,000 steps or the worker timeout |
+| “Slower” or “Faster” | Adjust a line preview or the speed of a running voice job within its approved maximum |
+| “Move by frame” | Move one field using measured image shifts and the overlap target, normally 15% |
+| “Activate flake finding and save the found flakes on the way” | Use the detector in Find for the next reviewed leg or frame and save candidate fields locally |
+| “Scan to the end of the line” | Follow the previous direction or start horizontally. Use the current smart turn rule, normally a whole off-chip frame. |
+| “Find the upper left corner” | The sampled chip and signed limits for each leg |
+| “Just one row of eight pictures” | A regular 8 × 1 grid, pitch and detector |
+| “One line until the edge” | One horizontal pass, stop at the first edge |
+| “Cover just this chip” | Smart scan turning at the first edge |
+| “Scan across multiple chips” | Smart scan turning after a full off-chip field by default |
+| “Smart Go to the second flake” | Candidate 2 in this scan, original image and separate approval for each correction |
+| “Back to the scan start” | The start of this scan on this connection |
+| “Go to controller zero, zero” | Current connection counts only. This does not home the stage. |
+
+A direction alone after a question only creates a preview. An active move never
+extends on its own. “Keep going” during motion leaves the current endpoint in
+place. When the stage is idle, request another leg. “Slower” reduces the running
+rate by 20%. “Faster” restores speed up to the approved maximum. A speed change
+to a pending line replaces its code. Verify the new signed route before moving.
+
+For line scans, select a detector in Find first. Without one, a line to a
+boundary offers photos only. Asking to save hits explicitly requires a detector.
+The starting field and successive settled fields are analyzed. The app saves
+the full unmarked field for each hit. Intermediate tracking views are skipped.
+A line with detection starts a new scan and replaces the active candidate list.
+Earlier folders remain on disk. Existing scans keep their original detector.
+If you enable detection during motion it applies to the next reviewed leg.
+Say “turn off flake finding” to stop using it for ordinary frame moves.
+Tracking stops on unreliable motion. No automatic retry follows a failed check.
+
+Speak **stop** to request a local stop. Use **Stop stage** in the browser,
+**Stop** in Agent or **Esc** without waiting for recognition. A command already sent
+can finish. Never rely on speech for emergency stopping. Ending the call, leaving
+Agent, changing the view or losing the controller ends hands-free XY. Recheck
+the physical position after a fault. Connection, calibration, Z, file selection
+and sharing still use their own controls. The white mic only fills a draft.
+Direct live audio has no access to the spoken code path.
+
 ## Voice and dictation
 
 In a temporary model chat the **dark waveform** defaults to **Browser speech**.
@@ -406,7 +467,7 @@ a temporary conversation. Click the **dark waveform** and select a local English
 voice. **Start browser speech** lets the browser recognize English and may send
 audio to its speech service, such as Google, even with Ollama. Start only with
 everyone's consent. Grant microphone access and keep the tab open. Tentative
-words appear as you speak. Completed phrases go to your selected text model.
+words appear as you speak. Conversation goes to your selected text model. Agentic handles voice approval codes separately.
 Replies appear in Agent as the provider generates text. A provider may buffer
 part or all of an answer. The browser reads replies aloud using a local voice
 when available. Headphones reduce echo when interrupting.

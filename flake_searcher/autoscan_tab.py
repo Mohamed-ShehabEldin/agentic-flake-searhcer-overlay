@@ -10,6 +10,7 @@ from copy import copy
 
 from .chip_scan import ChipRoute, FramedRoute, UncertainView
 from .scan_history import ScanLog
+from .voice_line import LineRoute
 from .return_map import Field
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
@@ -92,6 +93,15 @@ class ScanWorker(QThread):
             self.fast_speed, self.slow_speed = proposed
             return True
 
+    def restore_speed(self):
+        with self._speed_lock:
+            if self._stop:
+                return False
+            prior = self.fast_speed, self.slow_speed
+            self.fast_speed, self.slow_speed = tuple(min(limit, round(rate*1.25, 6))
+                                                     for limit, rate in zip(self.reviewed_speeds, prior))
+            return prior != (self.fast_speed, self.slow_speed)
+
     def stop(self):
         self._stop = True
 
@@ -158,7 +168,7 @@ class ScanWorker(QThread):
                         break
 
                     # screenshot at current position first (no pre-move)
-                    time.sleep(min(.23, SETTLE_S) if isinstance(self.route, FramedRoute) else SETTLE_S)
+                    time.sleep(min(.23, SETTLE_S) if isinstance(self.route, (FramedRoute, LineRoute)) else SETTLE_S)
                     if self.motion_cancelled():
                         return
                     if not mc.is_connected() or not mc.is_position_valid():
@@ -197,7 +207,7 @@ class ScanWorker(QThread):
                             self._move_fast(mc, direction * self.fast_angle)
                         continue
 
-                    if isinstance(self.route, FramedRoute) and not self.route.keep:
+                    if isinstance(self.route, (FramedRoute, LineRoute)) and not self.route.keep:
                         if not moves:
                             self.reason = self.route.reason
                             self.stop()
@@ -276,7 +286,7 @@ class ScanWorker(QThread):
                         if not moves:
                             if not self._stop:
                                 self.reason = self.route.reason
-                                if ("before the boundary" in self.reason or self.reason.startswith(
+                                if ("before the boundary" in self.reason or "before the requested" in self.reason or self.reason.startswith(
                                         ("Time limit", "No chip at start", "No clear starting edge"))):
                                     self.stop()
                             return
@@ -819,7 +829,7 @@ class AutoScan(QWidget):
                         axes=axes)
         return self.scan_info.text()
 
-    def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None, axes=None):
+    def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None, axes=None, permit=None, line=None):
         mc = self._require_controller()
         if mc is None:
             report("[AutoScan] No live motion controller — connect from the Stage tab first.")
@@ -861,6 +871,20 @@ class AutoScan(QWidget):
         zigzag = self.zigizag_chkbx.isChecked()
 
         route = None
+        if line:
+            if (not axes or smart or draft or not permit or not line.scan
+                    or line.detector is not detector or speed != line.speed):
+                self._set_scan_status("Line review changed. No scan started.", "warning")
+                return
+            if detector is None:
+                from .pipeline import AutoScanPipeline
+                detector = AutoScanPipeline()
+            route = LineRoute(line)
+            axis, sign = line.logical
+            fast_axis, fast_n, slow_n = axis.lower(), min(10000, line.steps+1), 1
+            fast_angle, slow_angle = sign*line.increment, 0
+            fast_speed = slow_speed = speed
+            zigzag, save_all = True, line.detector is None
         if smart:
             route = FramedRoute(smart) if smart.overlap else ChipRoute(smart)
             fast_axis = "y" if smart.vertical else "x"
@@ -880,9 +904,13 @@ class AutoScan(QWidget):
         job = ScanWorker(mc, self.image_frame_manager, detector if detector is not None else self.a_eye_tab.pipeline,
                          fast_axis, fast_n, fast_angle, fast_speed, slow_n, slow_angle, slow_speed,
                          save_all, save_folder, ratio, batch_size, radius, zigzag, None)
+        job.voice_permit = permit
+        job.reviewed_speeds = job.speeds()
         job.route = route
         job.axes = draft.axes if draft else axes
-        if job.axes:
+        if line:
+            job.direction_note = line.describe(axes)
+        elif job.axes:
             from .stage_map import route_description
             dx, dy = (smart.dx, smart.dy) if smart else (draft.step_x, draft.step_y)
             job.direction_note = route_description("", job.axes, dx, dy, fast_axis == "y", zigzag)
@@ -902,7 +930,9 @@ class AutoScan(QWidget):
         self._scan_error = None
         self.worker = job
         self.show_detector()
-        if draft:
+        if line:
+            self.running_plan.setText(line.describe(axes) + "\n" + save_folder)
+        elif draft:
             self.running_plan.setText(
                 f"Agent scan · {draft.nx} × {draft.ny} fields\n"
                 f"X {draft.step_x} steps · Y {draft.step_y} steps\n"
@@ -918,7 +948,7 @@ class AutoScan(QWidget):
         self.candidates = []
         self.scan_fields = []
         self.candidate_fields = []
-        (self.smart_btn if smart else self.regular_btn).setChecked(True)
+        (self.smart_btn if route else self.regular_btn).setChecked(True)
         self.update_mode()
         self.regular_btn.setEnabled(False)
         self.smart_btn.setEnabled(False)
@@ -944,6 +974,7 @@ class AutoScan(QWidget):
         self.scan_progress.setFormat("%v frames · limit %m" if route else "%v / %m frames")
         self._set_progress(0, slow_n * fast_n)
         self._set_scan_status(
+            "Line scan running. Press Stop to interrupt." if line else
             "Smart scan running. Press Stop to interrupt." if route else
             f"Scanning {fast_n} × {slow_n} positions — press Stop to interrupt.",
             "busy",
