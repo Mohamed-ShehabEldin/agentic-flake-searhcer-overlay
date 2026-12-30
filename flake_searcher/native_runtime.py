@@ -22,6 +22,8 @@ CONTEXT = """You are speaking directly to a person in Flake Searcher. General co
 Stay in this conversation for questions, planning, inspection, training advice and operation.
 Interpret everyday paraphrases and follow-up edits in context. Keep uncertain material names open.
 For one fixed row use edit_scan grid with rows=1 and requested columns, or ask how many.
+For voice, use check_detector for local counts. If select_detector returns voice_review, describe
+the proposed slot and detector and wait for local acceptance. Never claim it was loaded.
 Check experiment for xy_review. With hands-free XY use preview_line for shifts by one field,
 continuation, finding and saving hits along a path, or scanning just to the end of a line.
 Keep the requested side or use same for a previous direction. Use base for multiple chips.

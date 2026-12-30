@@ -26,10 +26,17 @@ Use Expert to change the target or turn framing off for fixed spacing. Check the
 first direction, turn rule, limits and detector in the preview. You can undo
 and redo plan edits. This cannot reverse physical travel.
 
+## Hands-free Agent
+
+With the waveform running, try “load thin hBN at 5x”, “check this view”,
+“check focus”, “scan status” or “where is flake two?”. The default
+[Hands-free · Direct](AGENT_GUIDE.md#hands-free-agent) works with the stage
+offline. Review adds a spoken confirmation for detector changes.
+
 ## Moving by voice
 
-Start browser speech and choose **Connect XY · may reset…** or
-[Set up hands-free XY…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
+Start browser speech and choose **Connect · reset…** or
+[Set up motion…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
 “Could you do just the first row, eight pictures across?” can produce a grid
 proposal. “Actually make that six” can revise it. Verify the latest route in
 Agent or the browser before saying its code. No model tool can approve travel.

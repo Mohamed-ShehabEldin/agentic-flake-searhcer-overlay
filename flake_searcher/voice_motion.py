@@ -12,6 +12,7 @@ from .auto_axes import AxisCheck
 from .motion_draft import DIRECTIONS, stage_values, stage_settings
 from .voice_routes import Permit, review
 from .voice_setup import VoiceSetup
+from .voice_workflow import Workflow
 from .voice_line import FollowUps, shortcut, plan
 
 
@@ -40,20 +41,22 @@ class VoiceMotion:
         self.direct = self.checking = False
         self.prefix = None
         self.follow = FollowUps(self)
-        self.button = QPushButton("Set up hands-free XY…")
+        self.workflow = Workflow(self)
+        self.button = QPushButton("Set up motion…")
         self.button.clicked.connect(self.setup)
         self.bar = QWidget()
         row = QHBoxLayout(self.bar)
         row.setContentsMargins(0, 0, 0, 0)
         self.level = QComboBox()
-        self.level.addItems(["XY · Review", "XY · Direct"])
+        self.level.addItems(["Hands-free · Review", "Hands-free · Direct"])
         self.level.setCurrentIndex(1)
-        self.level.setAccessibleName("Hands-free XY level")
-        self.level.setToolTip("Direct enables short local commands after setup. Review asks for each route.")
-        self.caption = QLabel("Hands-free · XY off")
+        self.level.setAccessibleName("Hands-free level")
+        self.level.currentIndexChanged.connect(lambda: self.workflow.reset())
+        self.level.setToolTip("Direct handles routine local tasks by voice. Review asks before detector changes and each route. Motion needs separate setup.")
+        self.caption = QLabel("Microphone off")
+        row.addWidget(self.level)
         row.addWidget(self.caption, 1)
         row.addWidget(self.button, 1)
-        row.addWidget(self.level)
         self.button.setMinimumWidth(0)
         self.button.hide()
         panel.layout_box.insertWidget(0, self.bar)
@@ -181,6 +184,7 @@ class VoiceMotion:
             self.show("")
 
     def end(self, *, stop=True):
+        self.workflow.reset()
         if self.scope:
             self.scope.revoked.set()
             self.follow = FollowUps(self)
@@ -197,7 +201,7 @@ class VoiceMotion:
                 p.dismiss()
             self.clear()
             self.show("")
-            self.button.setText("Set up hands-free XY…")
+            self.button.setText("Set up motion…")
             p.line("App", "Hands-free XY off.")
         self.button.hide()
         self.caption.show()
@@ -211,11 +215,12 @@ class VoiceMotion:
         p = self.p
         if not self.scope:
             enabled = bool(self.session())
-            self.button.setText("Set up hands-free XY…" if enabled else "Connect XY · may reset…")
+            self.button.setText("Set up motion…" if enabled else "Connect · reset…")
             self.button.setToolTip("Direct checks a unique saved USB controller, otherwise select idle "
                                    "ports. Opening a port may reset it. No motor commands during connection.")
             self.button.setEnabled(self.idle())
             listening = bool(self.source())
+            self.caption.setText("Start with waveform" if p.host.hands_free.isChecked() else "Hands-free off")
             self.caption.setVisible(not listening)
             self.button.setVisible(listening)
             return
@@ -223,8 +228,8 @@ class VoiceMotion:
             self.end()
             return
         self.button.setEnabled(True)
-        status = (" · Checking axes" if self.checking else
-                  f" · say “Stage {self.prefix} …”" if self.direct else "")
+        status = (" · Checking" if self.checking else
+                  f" · Stage {self.prefix}" if self.direct else "")
         self.button.setText("End XY" + status)
         self.button.setToolTip("Ends motor access only. Conversation stays on.")
         self.button.show()
@@ -315,6 +320,9 @@ class VoiceMotion:
     def heard(self, words):
         phrase = words.casefold().strip().rstrip(".!?")
         p = self.p
+        if (not self.checking and self.source() and not modal() and not p.native.busy
+                and not p.transport.job and not p.turn and self.workflow.hear(words)):
+            return True
         if self.scope and phrase in ("cancel", "cancel that", "cancel motion", "cancel scan"):
             self.follow.waiting = None
             if p.travel.active or p.host.autoscan_tab.worker or p.travel.smart.ticket:

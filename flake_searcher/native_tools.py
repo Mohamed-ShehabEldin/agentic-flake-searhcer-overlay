@@ -284,6 +284,7 @@ class NativeTools(InstrumentTools):
         if name == "experiment":
             return text(dict(training=p.training_summary, orientation=p.axes.direction(),
                              voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
+                                        level="direct" if p.voice_motion.level.currentIndex() else "review",
                                         save_line_hits=p.voice_motion.follow.detect,
                                         speak_replies=p.speak.isChecked(),
                                         interrupt_during_playback=p.interrupt_voice,
@@ -319,6 +320,10 @@ class NativeTools(InstrumentTools):
             find = p.host.A_Eye_Tab
             def current():
                 return find.pipeline.second_path if slot == "B" else find.pipeline.active_path
+            if self.runtime.browser_speech and current() != path:
+                prompt = p.voice_motion.workflow.propose(slot, label)
+                p.line("App", prompt)
+                return text(dict(applied=False, voice_review=prompt))
             def ready():
                 return (available(self) and not p.pending and not p.capture_context and not p.check_timer.isActive()
                         and not (find.worker and find.worker.isRunning()))
@@ -343,11 +348,14 @@ class NativeTools(InstrumentTools):
                 return text("No detector loaded.", True)
             view = p.view_key()
             find = p.host.A_Eye_Tab
-            if (p.capture_context or p.check_timer.isActive() or p.pending or not available(self)
+            def can_inspect():
+                return available(self) or (self.runtime.browser_speech and self.runtime.can_call()
+                                           and self.runtime.tools is self and p.voice_motion.workflow.available())
+            if (p.capture_context or p.check_timer.isActive() or p.pending or not can_inspect()
                     or (find.worker and find.worker.isRunning())):
                 return text("Wait for pending local work to finish.", True)
             frame = self.capture_field()
-            if not available(self) or p.view_key() != view or not self.valid_view():
+            if not can_inspect() or p.view_key() != view or not self.valid_view():
                 return text("Setup changed.", True)
             p.capture(False, rgb=frame)
             if not p.capture_context:

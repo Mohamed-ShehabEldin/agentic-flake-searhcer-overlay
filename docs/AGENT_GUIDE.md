@@ -342,6 +342,30 @@ the default stop commands. During a scan, the hands-free listener can still
 receive a stop while a provider is busy. Recognition, microphone and speaking
 delays make voice unsuitable as a physical emergency stop.
 
+## Hands-free Agent
+
+At the top of Agent, **Hands-free · Direct** is selected by default. Start
+the waveform and, for browser speech, choose **Start browser speech**. Keep
+Agent visible. The white mic only fills a draft. No stage setup or prefix is
+needed for these requests in browser speech or standard hands-free.
+
+- Say “list detectors”, then “load detector 3”, or “load thin hBN at 5x”.
+  You can add “in slot B”, ask “which detector is active?” or “clear detector B”.
+  Check the actual objective before interpreting results. The list expires after three minutes.
+- Say “check focus”, “check this view” and “read the last check”. Local
+  checks show the result in Agent and keep the image on this computer.
+- Try “show scan plan”, “undo last scan edit” or “preview two by two”
+  while editing a scan. Ask “scan status”, “turn on alerts”, “show scan
+  results” or “where is flake two?” during the current session. A field
+  position is a controller reading. It does not verify a flake's identity.
+- Use “scroll up”, “bottom of chat” or “show scan folders”. Folder links
+  remain local. Sign-in, file selection and sharing still use on-screen controls.
+
+Direct applies an explicit bundled detector choice. **Hands-free · Review**
+asks first. A model suggestion during browser speech also requires “use that
+detector” or “cancel” within one minute. More conversational wording can go
+to your selected model. Spoken input may go to the browser recognition service.
+
 ## Hands-free XY
 
 **Hands-free** beside **Expert** starts checked. The microphone stays off until
@@ -352,12 +376,12 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    visible and stay at the microscope. Anyone audible could issue a command.
    Browser recognition may send audio, including spoken codes, to its service.
 2. In a temporary model chat choose the dark waveform and **Start browser speech**.
-   Return to Agent. **XY · Direct** is preselected at the top of the tab. Only
-   when a reset is safe, choose **Connect XY · may reset…**. Direct selects a
+   Return to Agent. **Hands-free · Direct** is preselected at the top of the tab. Only
+   when a reset is safe, choose **Connect · reset…**. Direct selects a
    unique saved USB identity automatically. If no unique match exists or you
    selected Review, choose only idle, reset-safe ports. The app listens for
    an exact firmware greeting on those ports in order. It sends no test commands.
-3. In **Set up hands-free XY…** verify the four distances in raw motor steps
+3. In **Set up motion…** verify the four distances in raw motor steps
    from here. Direct suggests one Stage increment in each direction. You can
    link all four values and enter a distance once. Zero blocks that direction.
    Check the entire rectangle, allowing for backlash. For edges or smart scans,

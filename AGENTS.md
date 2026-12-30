@@ -262,7 +262,10 @@ exceptions. Keep the original tabs useful for manual work.
   ports or one unique saved USB identity after an explicit connect request.
   Direct is preselected at the top of Agent, with the mic and motors off.
   auto_axes.py checks X then Y inside the local setup grant.
-  Direct mode accepts only final local commands with a session prefix and
+  voice_workflow.py handles local final speech for detectors, focus, results,
+  scan edits, alerts and chat controls without a stage. Restrict selection
+  to bundled models. Bind detector reviews to voice source, view and expiry.
+  Direct motion accepts only final local commands with a session prefix and
   unchanged settings. Model proposals always require review. voice_line.py
   handles short final follow-ups, measured one-field travel and straight passes
   using the existing scan worker and local detector. Do not extend a moving

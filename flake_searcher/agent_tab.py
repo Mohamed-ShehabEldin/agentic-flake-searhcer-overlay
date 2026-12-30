@@ -1741,6 +1741,8 @@ class AgentTab(ProviderControls, QWidget):
             message += " Green is A, magenta is B, yellow is both."
         if self.native.busy:
             self.line("App", message)
+        elif self.native.browser_speech and self.voice_motion.source():
+            self.voice_motion.workflow.speak(message)
         else:
             self.announce(message)
         self.log.picture(image, "Find result")

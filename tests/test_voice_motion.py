@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import QApplication
 
 import test_native_runtime
 from flake_searcher.browser_voice import BrowserVoice
+from flake_searcher.library import bundled_detectors, starter_path
 from flake_searcher.motion_controller import MotionBusyError
 from flake_searcher.stage_map import Axes
 from flake_searcher.voice_motion import approval
@@ -503,6 +504,7 @@ class VoiceMotionTest(TestCase):
         self.assertTrue(self.v.level.isVisible())
         self.assertEqual(self.v.level.currentIndex(), 1)
         self.assertIsNone(self.v.scope)
+        self.assertEqual(self.v.level.currentText(), "Hands-free · Direct")
         self.assertLess(self.v.level.mapTo(self.p, self.v.level.rect().center()).y(), self.p.provider.y())
         from flake_searcher.voice_setup import VoiceSetup
         dialog = VoiceSetup(self.p, (0,0), self.frame)
@@ -552,3 +554,80 @@ class VoiceMotionTest(TestCase):
             self.t.wait()
             self.assertEqual(self.mc.get_y(), 6000)
             ask.assert_not_called()
+
+    def test_non_motion_direct_without_controller(self):
+        hear = self.bridge.heard
+        pipe = self.p.host.A_Eye_Tab.pipeline
+        with patch.object(self.p.host.manual_tab, "motion_controller", None), patch.object(self.r, "ask") as ask:
+            hear("Could you load thin hBN at five times please?")
+            self.assertEqual(pipe.active_path, starter_path("bn-thin-5x"))
+            hear("Which detector is active?")
+            hear("Check focus")
+            self.assertIn("Choose a textured", self.p.log.toPlainText())
+            self.frame[30:60, 40:80] = (200, 150, 130)
+            hear("Check focus")
+            self.assertIn("Centre sharpness", self.p.log.toPlainText())
+            hear("Check this view")
+            self.wait_for_find()
+            hear("Read the last check")
+            self.assertIn("Last check found", self.p.log.toPlainText())
+            hear("Scan status")
+            with patch.object(self.p.host.autoscan_tab, "scan_counts", dict(
+                    detectors=1, positions=4, candidate_regions=3, candidate_frames=2)):
+                hear("How many flakes so far?")
+                self.assertIn("3 candidate regions in 2 fields", self.p.log.toPlainText())
+            hear("List detectors")
+            labels = self.v.workflow.catalog[1]
+            target = starter_path("gr-monolayer-5x")
+            index = next(i for i, k in enumerate(labels, 1) if bundled_detectors()[k] == target)
+            hear(f"Load detector {index} in slot B")
+            self.assertEqual(pipe.second_path, target)
+            hear("Clear detector B")
+            self.assertIsNone(pipe.second_path)
+            ask.assert_not_called()
+            self.assertTrue(self.bridge.page.sendTextMessage.called)
+            hear("What makes a good gate?")
+            ask.assert_called_once_with("What makes a good gate?")
+        self.assertFalse(self.mc.ser.writes)
+
+    def wait_for_find(self):
+        for _ in range(100):
+            QTest.qWait(20)
+            if not self.p.capture_context:
+                break
+        self.assertTrue(self.p.last_check, self.p.log.toPlainText())
+
+    def test_voice_detector_cancel_stale_and_accept(self):
+        self.v.level.setCurrentIndex(0)
+        pipe = self.p.host.A_Eye_Tab.pipeline
+        old = pipe.active_path
+        with patch.object(self.r, "ask") as ask:
+            for action in ("cancel", "timeout", "accept"):
+                self.bridge.heard("Load monolayer graphene at 5x")
+                self.assertIsNotNone(self.v.workflow.choice)
+                self.assertEqual(pipe.active_path, old)
+                if action == "cancel":
+                    self.bridge.heard("Cancel")
+                if action == "timeout":
+                    self.v.workflow.choice = replace(self.v.workflow.choice, expires=0)
+                self.bridge.heard("Use that detector")
+            self.assertEqual(pipe.active_path, starter_path("gr-monolayer-5x"))
+            ask.assert_not_called()
+        self.assertFalse(self.mc.ser.writes)
+
+    def test_model_detector_review_and_local_inspection_by_voice(self):
+        pipe = self.p.host.A_Eye_Tab.pipeline
+        target = starter_path("bn-thin-5x")
+        label = next(k for k, v in bundled_detectors().items() if v == target)
+        self.r.busy = True
+        result = self.tools.call("select_detector", dict(slot="A", label=label))
+        self.assertIn("voice_review", str(result))
+        self.assertNotEqual(pipe.active_path, target)
+        self.r.done("Review the proposed detector.")
+        self.bridge.heard("Use that detector")
+        self.assertEqual(pipe.active_path, target)
+        self.r.busy = True
+        result = self.tools.call("check_detector", {})
+        self.assertFalse(result["isError"], result)
+        self.wait_for_find()
+        self.assertFalse(self.mc.ser.writes)

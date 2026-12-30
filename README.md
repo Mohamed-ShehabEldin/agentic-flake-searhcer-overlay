@@ -11,9 +11,10 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
-**New in v0.5.18** · [Hands-free XY](docs/AGENT_GUIDE.md#hands-free-xy) lets you
-review moves, corners, scan lines, smart scans and candidate returns by voice.
-Hands-free is checked beside Expert. Agent starts on **XY · Direct**. Set clearance once per supervised session.
+**New in v0.5.18** · [Hands-free Agent](docs/AGENT_GUIDE.md#hands-free-agent) handles detector selection,
+focus, local checks and scan results by voice even with the stage disconnected.
+Review moves, corners, scan lines, smart scans and candidate returns by voice.
+Hands-free is checked beside Expert. Agent starts on **Hands-free · Direct**. Set clearance once per supervised session.
 Choose Direct for short spoken commands or Review for single-use route codes. Try “move by frame”, “slower” or “scan to the end of the line”.
 Starting a conversation alone never arms the motors.
 
@@ -229,7 +230,7 @@ Sign out in Agent and in your browser. Use a separate OS account per operator.
    consent first. Conversation goes to the selected model. Agentic handles approval codes locally. Keep the tab
    open and watch the answer appear in Agent. Use **Shortcuts → Voice and
    dictation** for alternate modes. Offline guide uses standard hands-free.
-3. For stage work choose **Connect XY · may reset…** or **Set up hands-free XY…**
+3. For stage work choose **Connect · reset…** or **Set up motion…**
    after starting speech. Review clearance before starting a camera direction check.
 4. Click **End** in the browser or tap the waveform again to end voice chat.
    Leaving Agent stops listening. **Speak replies** alone only reads answers.
