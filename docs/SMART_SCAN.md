@@ -14,12 +14,46 @@ such as compression noise can hide a stalled camera.
 ## Choose a scan
 
 - **Regular** uses your speed, signed steps and field count for each axis.
-  With a detector, the default saves only flagged fields. Choose Save all
-  frames to check for missed flakes. Photos-only runs and trials save all.
+  Choose the output folder and how to save fields before starting.
 - **Smart** starts at the current field and defaults to multiple chips,
   horizontal zigzag and Smart Framing. A current corner found in Agent sets
   the starting directions inward. Verify signs and clearance on both axes.
   Try the example without a stage to practise picking a chip colour.
+
+## What gets saved
+
+Both modes default to **Full hits + small previews** with a detector. Hits
+are original PNGs in the output folder. Other fields go in `previews/` as
+low-quality JPEGs at most a quarter of the original dimensions and at most
+256 pixels on the long side. Use these for context only. Smart Go compares
+against full images.
+
+Choose **All frames at full quality** to check for missed flakes. Photos-only
+runs and trials keep all fields at full quality. **Only hits at full quality**
+omits other photos and the colour mosaic.
+
+After travel, open `meta/` in the output folder. If a folder already exists,
+a numbered folder keeps previous scans separate.
+
+- `outline.png` shows black outlines of the imaged chip areas on white.
+- `candidates.png` numbers candidate regions in scan order. When a detector
+  provides only counts, the marker goes at the field centre.
+- `colour.jpg` places the photographed fields inside the outlines. Full hit
+  images take precedence over previews where they overlap.
+- `fields.json` lists field origins, step readings, filenames, candidate
+  locations, placement method and whether the run was partial.
+
+These maps estimate coverage. Regular scans estimate substrate colour from
+the first field, so start on the chip. Smart scans use the sampled colour.
+Placement uses measured overlap, matched landmarks or nominal pitch.
+Revisited areas can show the same flake twice. Lighting changes and partial
+coverage can distort the outlines. The map never directs motor travel.
+
+**Stop** ends travel and keeps the partial scan. **Skip maps** keeps photos
+and skips or cancels rendering without stopping acquisition. **Abort…**
+requests Stop immediately. Confirm **Discard** to remove only the current
+scan's unchanged files and omit its history entry. **Cancel** keeps the
+stopped scan. The stage stays where it stopped.
 
 ## Before starting
 

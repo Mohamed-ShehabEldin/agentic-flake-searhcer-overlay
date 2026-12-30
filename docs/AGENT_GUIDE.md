@@ -260,6 +260,11 @@ The trial and proposals run locally with every provider. Connected assistants
 can discuss the numeric trial report. The report contains no pixels or
 folder paths. Each new run defaults to its own folder under
 `~/Agentic Flake Searcher/scans`. Use the link in chat to inspect all frames.
+With a detector the default keeps full hits and small previews. Say “save
+all frames”, “save hits only” or “save hits and previews” to edit the plan.
+See [scan files and maps](SMART_SCAN.md#what-gets-saved). During a scan,
+“skip maps” keeps the photos. Stop keeps a partial run. Use **Abort…** and
+confirm **Discard** on screen to remove just this run.
 If a start button expires, say “review plan” while the draft is still open.
 A spoken “yes” never starts the scan.
 

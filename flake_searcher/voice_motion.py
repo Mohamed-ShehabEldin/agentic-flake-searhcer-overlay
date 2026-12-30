@@ -384,10 +384,11 @@ class VoiceMotion:
             if line.scan:
                 from .quick_scan import new_destination
                 folder = new_destination()
-                folder.mkdir(parents=True, exist_ok=True)
+                from .scan_files import prepare_folder
+                created_root = prepare_folder(folder)
                 scan = p.host.autoscan_tab
                 scan.start_scan(line=line, detector=line.detector, axes=axes, speed=line.speed,
-                                permit=permit, smart_folder=str(folder))
+                                permit=permit, smart_folder=str(folder), created_root=created_root)
                 p.say(scan.scan_info.text())
                 if scan.worker:
                     p.log.folder(scan.scan_folder, "Open scan folder")

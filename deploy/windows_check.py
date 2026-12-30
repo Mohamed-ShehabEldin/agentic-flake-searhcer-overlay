@@ -57,6 +57,7 @@ def main():
     try:
         assert window.tab_widget.count() == 5
         app.processEvents()
+        assert window.autoscan_tab.saving_mode() == "mixed"
         assert window.control_panel.x() == 0
         capture = window.image_frame_manager.region()
         for left in (False, True):

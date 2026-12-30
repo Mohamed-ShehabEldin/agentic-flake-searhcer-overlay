@@ -79,7 +79,8 @@ class AutoTabUiTests(unittest.TestCase):
         self.assertEqual(self.tab.y_multible.value(), 100)
         self.assertTrue(self.tab.fast_x_rad.isChecked())
         self.assertFalse(self.tab.fast_y_rad.isChecked())
-        self.assertTrue(self.tab.save_relevant_rad.isChecked())
+        self.assertTrue(self.tab.save_mixed_rad.isChecked())
+        self.assertFalse(self.tab.save_relevant_rad.isChecked())
         self.assertFalse(self.tab.save_all_rad.isChecked())
         self.assertFalse(self.tab.zigizag_chkbx.isChecked())
 

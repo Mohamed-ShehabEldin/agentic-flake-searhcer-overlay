@@ -71,6 +71,7 @@ class ChipDialog(QDialog):
         form.setContentsMargins(10, 10, 10, 14)
         form.setVerticalSpacing(10)
         form.setRowWrapPolicy(QFormLayout.DontWrapRows)
+        self.save_label = "Full hits + small previews"
         self.settings = QGroupBox("Travel and saving")
         self.settings.setLayout(form)
         self.settings.setSizePolicy(self.settings.sizePolicy().horizontalPolicy(), QSizePolicy.Minimum)
@@ -242,7 +243,7 @@ class ChipDialog(QDialog):
         self.resize(self.width(), max(self.sizeHint().height(), self.layout().totalHeightForWidth(self.width())) + 12)
 
     def choose(self):
-        path = QFileDialog.getExistingDirectory(self, "Save all smart scan frames", self.folder)
+        path = QFileDialog.getExistingDirectory(self, "Save smart scan frames", self.folder)
         if path:
             self.folder = path
             self.destination.setToolTip(path)
@@ -299,16 +300,16 @@ class ChipDialog(QDialog):
                     y = min(plan.height, (plan.rows-1)*abs(plan.dy)) * (1 if plan.dy > 0 else -1)
                     fields = min(plan.cols*plan.rows, 10000)
                     message = (f"{mask.mean():.0%} chip · From here X {x:+} and "
-                           f"Y {y:+} steps max. Save all frames, up to "
+                           f"Y {y:+} steps max. {self.save_label}, up to "
                            f"{fields}. Stop at limits even if no edge appears.")
                     if self.axes:
                         message = (route_description(self.start_corner, self.axes, plan.dx, plan.dy, plan.vertical) +
                                    " Motor limits " + self.axes.travel(x, y, plan.vertical)
-                                   + f" steps. Save all frames, up to {fields}.")
+                                   + f" steps. {self.save_label}, up to {fields}.")
                     if plan.rows == 1:
                         motor, count = self.axes.command("X", plan.dx) if self.axes else ("X", plan.dx)
                         message = (f"Single pass · motor {motor} {count:+} per move. "
-                                   f"Up to {abs(x)} steps and {fields} saved frames.")
+                                   f"Up to {abs(x)} steps and {fields} fields. {self.save_label}.")
                     message += (f" Smart Framing · target {plan.overlap}% overlap. "
                                 "Earlier stops at boundaries. Tracking images stay in memory."
                                 if plan.overlap else " Fixed steps per field.")

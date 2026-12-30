@@ -161,6 +161,91 @@ class VoiceMotionTest(TestCase):
         self.t.wait()
         self.assertEqual(self.mc.get_x(), 0)
 
+    def test_browser_status_during_scan_and_recovery_through_playback(self):
+        import json
+        from pathlib import Path
+        from PyQt5.QtQml import QJSEngine
+
+        # Drive the production page from a simulated recognizer and the actual
+        # Python bridge. A test sink receives speech without playing it aloud.
+        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        engine = QJSEngine()
+        def js(source):
+            value = engine.evaluate(source)
+            self.assertFalse(value.isError(), value.toString())
+            return value.toString()
+
+        js("""
+            var closed=false, pc, stream, language={value:"en-US"}, voices={}, navigator={},
+                document={querySelector(){return {}}}, window={addEventListener(){}},
+                start={},end={},alt={},browser={},info={},statusLine={},words={textContent:""},route={},stopStage={},audio={},
+                sent=[],played=[],timers=[],socket={readyState:1,send(x){sent.push(x)},close(){}},
+                speechSynthesis={getVoices(){return [{lang:"en-US",name:"Local",localService:true}]},
+                    speak(u){played.push(u.text);u.onstart();u.onend()},cancel(){}};
+            function SpeechSynthesisUtterance(text){this.text=text}
+            function setTimeout(f){timers.push(f);return timers.length}
+            function clearTimeout(i){if(i)timers[i-1]=null}
+            function Recognition(){this.start=()=>this.onstart();this.abort=()=>{}}
+            function request(text){
+                let result=[{transcript:text}];result.isFinal=true;
+                speech.onresult({resultIndex:0,results:[result]});timers.pop()();
+            }
+        """ + page[page.index("let preferred="):page.index("function caption(")] + """
+            function reconnect(){speech.onend();timers.filter(Boolean)[0]()}
+            announced=true;listen();sent=[];
+        """)
+        def deliver(text):
+            payload = json.loads(text)
+            if "turn" in payload:
+                js("reply("+text+");")
+        self.bridge.page.sendTextMessage.side_effect = deliver
+        def transmit(source):
+            js(source)
+            while js("sent.length") != "0":
+                self.bridge.receive(self.bridge.page, js("sent.shift()"))
+
+        self.arm()
+        self.propose("edit_scan", mode="grid", columns="3", rows="1", detector="photos")
+        self.confirm()
+        self.assertIsNotNone(self.t.scan.worker)
+        transmit('request("scan status")')
+        self.t.wait()
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (10, 0))
+        self.assertIn("fields checked", js('played.join(" ")'))
+        transmit('reconnect()')
+        self.assertFalse(self.v.scope)
+        self.assertFalse(self.bridge.reconnecting)
+        transmit('request("read scan results")')
+        self.assertIn("3 fields checked", js('played.join(" ")'))
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (10, 0))
+        # On Windows, verify that the actual text sent to the speech queue
+        # produces non-silent PCM through a local installed system voice.
+        import sys
+        if sys.platform == "win32":
+            import subprocess
+            command = """
+                $ErrorActionPreference = "Stop"
+                Add-Type -AssemblyName System.Speech
+                $speaker = New-Object System.Speech.Synthesis.SpeechSynthesizer
+                $samples = New-Object System.IO.MemoryStream
+                try {
+                    $speaker.SetOutputToAudioStream($samples,
+                        [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(
+                            16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,
+                            [System.Speech.AudioFormat.AudioChannel]::Mono))
+                    $speaker.Speak([Console]::In.ReadToEnd())
+                    $speaker.SetOutputToNull()
+                    [Console]::Write([Convert]::ToBase64String($samples.ToArray()))
+                } finally { $speaker.Dispose(); $samples.Dispose() }
+            """
+            import base64
+            audio = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                                   input=js('played.join(" ")'), capture_output=True, text=True,
+                                   check=True, timeout=30)
+            samples = np.frombuffer(base64.b64decode(audio.stdout), dtype="<i2")
+            self.assertGreater(len(samples), 1600)
+            self.assertGreater(np.ptp(samples.astype(np.int32)), 100)
+
     def test_smart_scans_and_single_pass(self):
         self.arm()
         for mode in ("base", "edge"):

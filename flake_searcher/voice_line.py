@@ -5,6 +5,7 @@ import re
 
 from . import framing
 from .chip_scan import ChipPlan, UncertainView
+from .scan_files import ALL, MIXED, LABELS
 from .motion_draft import DIRECTIONS, stage_settings
 
 
@@ -19,6 +20,7 @@ class Line:
     chip: ChipPlan | None
     detector: object
     label: str
+    saving: str = MIXED
 
     @property
     def logical(self):
@@ -36,7 +38,7 @@ class Line:
         raw, amount = self.motor(axes)
         target = dict(frame="One frame", leg="Continue", edge="Line to first edge",
                       base="Line to full off-chip field")[self.mode]
-        saving = (f" · {self.label} · save hits" if self.detector is not None else
+        saving = (f" · {self.label} · {LABELS[self.saving]}" if self.detector is not None else
                   " · photos only · save all" if self.scan else "")
         overlap = f" · {self.overlap}% overlap" if self.mode != "leg" or self.scan else ""
         return (f"{target} {self.direction}{overlap}{saving} · {raw} {amount:+} steps max "
@@ -75,7 +77,7 @@ def plan(panel, scope, side, mode, detect, rate, rgb, steps=0):
             raise ValueError("Select a detector in Find before saving hits along the way.")
     overlap = getattr(panel.scan_chat.draft, "overlap", draft.overlap)
     return Line(side, mode, steps or min(distance, 20000), min(6000, int(pitch)), speed,
-                overlap, chip, detector, label)
+                overlap, chip, detector, label, draft.saving if detector else ALL)
 
 
 class LineRoute:

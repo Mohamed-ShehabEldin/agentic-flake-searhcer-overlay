@@ -662,4 +662,5 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(frames[1:], [(0, 10), (0, 0), (0, -10), (10, 0), (10, 10)])
         self.assertFalse(self.p.axes.corner())
         self.assertTrue(self.scan.scan_counts["smart"])
-        self.assertEqual(len(list(self.root.rglob("*.png"))), 5)
+        self.assertEqual(len(list(self.root.rglob("s*_x*_y*_z*.png"))), 5)
+        self.assertEqual(len(list(self.root.rglob("meta*/outline.png"))), 1)

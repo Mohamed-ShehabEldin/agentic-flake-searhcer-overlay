@@ -99,6 +99,14 @@ class AgentTab(ProviderControls, QWidget):
         self.stop.setProperty("stopAction", True)
         self.stop.clicked.connect(self.stop_scan)
         self.row(self.live, self.stop)
+        self.abort_run = QPushButton("Abort…")
+        self.abort_run.setToolTip("Stop now and review discarding the current scan.")
+        self.abort_run.clicked.connect(host.autoscan_tab.abort_scan)
+        self.skip_maps = QPushButton("Skip maps")
+        self.skip_maps.clicked.connect(host.autoscan_tab.skip_maps)
+        self.row(self.skip_maps, self.abort_run)
+        self.abort_run.hide()
+        self.skip_maps.hide()
         self.alert_button = QPushButton()
         self.layout_box.addWidget(self.alert_button)
         self.alerts = ScanAlerts(self, self.alert_button)
@@ -363,6 +371,9 @@ class AgentTab(ProviderControls, QWidget):
         scan = self.host.autoscan_tab
         active = self.travel.active is not None
         comparing = self.travel.smart.ticket is not None
+        self.abort_run.setVisible(scan.worker is not None)
+        self.skip_maps.setVisible(scan.worker is not None)
+        self.skip_maps.setEnabled(scan.skip_btn.isEnabled())
         self.stop.setEnabled(active or comparing or scan.worker is not None)
         self.stop.setText("Stop motion" if active else "Stop Smart Go" if comparing else "Stop scan")
         if active:
@@ -370,6 +381,8 @@ class AgentTab(ProviderControls, QWidget):
         stats = scan.scan_counts
         if getattr(scan.mc(), "last_failure", "") and not scan._controller_ready():
             text = "Stage fault · position unknown"
+        elif scan.worker and getattr(scan.worker, "rendering", False):
+            text = "Building scan maps…"
         elif stats:
             limit = "limit " if stats.get("smart") else ""
             text = f"{stats['state'].capitalize()} · {stats['positions']} / {limit}{stats['total']}\n"
@@ -1765,6 +1778,17 @@ class AgentTab(ProviderControls, QWidget):
             self.say("Detector check failed. Check the model and capture size.")
 
     def scan_complete(self):
+        scan = self.host.autoscan_tab
+        if not scan.scan_counts:
+            self.alerts.reset()
+            self.records.reset()
+            self.scan_chat.previous = None
+            self.returns.clear()
+            self.line("App", scan.scan_info.text())
+            self.refresh()
+            return
+        if scan.scan_counts.get("maps"):
+            self.line("App", scan.scan_counts["maps"])
         alerts = self.alerts.mode is not None
         if alerts:
             self.alerts.poll(finished=True)

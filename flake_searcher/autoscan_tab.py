@@ -4,7 +4,8 @@ from PyQt5 import uic
 import os
 import cv2
 import time
-from threading import Lock
+from threading import Event, Lock
+from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 from copy import copy
 
@@ -12,6 +13,8 @@ from .chip_scan import ChipRoute, FramedRoute, UncertainView
 from .scan_history import ScanLog
 from .voice_line import LineRoute
 from .return_map import Field
+from .scan_files import ScanFiles, ALL, HITS, MIXED, LABELS
+from .scan_maps import Atlas
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
@@ -23,20 +26,21 @@ CONTINUOUS_MS    = 50
 SETTLE_S         = 0.5   # wait after each motor move before screenshot
 
 
-def _unique_path(folder, stem):
-    """Return folder/stem.png, incrementing stem_N if the file exists."""
-    path = os.path.join(folder, f"{stem}.png")
-    n = 1
-    while os.path.exists(path):
-        path = os.path.join(folder, f"{stem}_{n}.png")
-        n += 1
-    return path
+class DiscardFiles(QThread):
+    def __init__(self, files):
+        super().__init__()
+        self.files = files
+        self.failures = 0
+
+    def run(self):
+        self.failures = self.files.discard()
 
 
 class ScanWorker(QThread):
     step_done  = pyqtSignal(dict)   # info dict for UI update
     stage_failed = pyqtSignal(str)
     save_failed = pyqtSignal(str)
+    mapping = pyqtSignal()
 
     def __init__(self, mc, image_frame_manager, pipeline,
                  fast_axis, fast_n, fast_angle, fast_speed,
@@ -58,6 +62,13 @@ class ScanWorker(QThread):
         self.slow_speed          = slow_speed
         self.save_all            = save_all
         self.save_folder         = save_folder
+        self.mode = ALL if save_all else HITS
+        self.files = ScanFiles(save_folder)
+        self.atlas = None
+        self.skip = Event()
+        self.rendering = False
+        self.map_note = ""
+        self.map_error = False
         self.ratio               = ratio
         self.batch_size          = batch_size
         self.radius              = radius
@@ -150,7 +161,45 @@ class ScanWorker(QThread):
                 command(chunk, speed=speed, owner=self.owner)
                 delta -= chunk
 
+    def finish_tile(self):
+        if self.tile is not None:
+            try:
+                self.tile.result()
+            except Exception as exc:
+                self.atlas = None
+                self.map_error = True
+                self.map_note = f"Maps unavailable. {exc}"
+            self.tile = None
+
     def run(self):
+        # Build the preceding tile while moving, settling and analyzing the next.
+        # Only one immutable capture can be outstanding. Save and stage checks
+        # remain synchronous and owned exclusively by this worker.
+        self.tile = None
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="scan-map") as self.mapper:
+            self.acquire_fields()
+            self.finish_tile()
+        if self.skip.is_set():
+            self.map_note = "Maps skipped."
+        elif self.atlas and self.atlas.tiles:
+            self.rendering = True
+            self.mapping.emit()
+            try:
+                self.atlas.render(self.skip, self._stop or self.failed)
+                if not self.skip.is_set():
+                    self.map_note = f"Estimated maps in {self.files.meta.name}."
+            except Exception as exc:
+                self.map_error = True
+                self.map_note = f"Map generation failed. {exc}"
+            if self.skip.is_set() or self.map_error:
+                remaining = self.files.discard(maps_only=True)
+                if self.skip.is_set():
+                    self.map_note = "Maps skipped."
+                if remaining:
+                    self.map_note += " Some map files could not be removed."
+
+    def acquire_fields(self):
+        self.failed = False
         mc    = self.mc
         total = self.slow_n * self.fast_n
         done  = 0
@@ -198,6 +247,7 @@ class ScanWorker(QThread):
                                 moves = ()
                         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
                     except Exception as e:
+                        self.failed = True
                         self.step_done.emit({'error': str(e), 'done': done, 'total': total,
                                              'slow_i': slow_i, 'fast_j': fast_j,
                                              'x': x, 'y': y, 'z': z})
@@ -228,6 +278,7 @@ class ScanWorker(QThread):
                     display = None
                     tag = ""
                     regions = 0
+                    mask = None
                     flake_found = False
                     flake_size  = 0
                     if self.pipeline._model is not None and not getattr(self.route, "blank", False):
@@ -249,6 +300,7 @@ class ScanWorker(QThread):
                             if stats.get("matches"):
                                 tag = "_" + stats["matches"]
                         except Exception as e:
+                            self.failed = True
                             self.step_done.emit({'error': f"Inference: {e}", 'done': done,
                                                   'total': total, 'slow_i': slow_i,
                                                   'fast_j': fast_j, 'x': x, 'y': y, 'z': z})
@@ -258,21 +310,31 @@ class ScanWorker(QThread):
                                 self.stop()
                                 return
 
-                    field = None
-                    if self.save_all or flake_found:
+                    field = path = None
+                    if self.mode != HITS or flake_found:
                         stem = f"s{flake_size:03d}{tag}_x{x}_y{y}_z{z}"
-                        path = _unique_path(self.save_folder, stem)
+                        preview = self.mode == MIXED and not flake_found
                         try:
-                            ok, png = cv2.imencode(".png", bgr)
-                            if not ok:
-                                raise OSError("Could not encode PNG")
-                            with open(path, "xb") as output:
-                                output.write(png.tobytes())
-                            if region:
-                                field = Field.saved(path, png, region, (x, y, z))
+                            path, data = self.files.photo(bgr, stem, preview)
+                            if region and not preview:
+                                field = Field.saved(path, data, region, (x, y, z))
                         except (cv2.error, OSError) as error:
-                            self.save_failed.emit(f"{path} — {error}")
+                            self.failed = True
+                            self.save_failed.emit(f"{self.save_folder} — {error}")
                             return
+
+                    self.finish_tile()
+                    if self.atlas and not self.skip.is_set():
+                        try:
+                            self.tile = self.mapper.submit(
+                                self.atlas.add, rgb, bgr, (x, y, z), path,
+                                mask.copy() if flake_found and mask is not None else None,
+                                max(1, int(regions)) if flake_found else 0,
+                                getattr(self.route, "last_overlap", None))
+                        except Exception as exc:
+                            self.atlas = None
+                            self.map_error = True
+                            self.map_note = f"Maps unavailable. {exc}"
 
                     done += 1
                     self.step_done.emit({
@@ -320,6 +382,7 @@ class ScanWorker(QThread):
                 self.trial_frames.clear()
         except MotionError as e:
             if not self._stop or not mc.is_position_valid():
+                self.failed = True
                 self.stage_failed.emit(str(e))
 
 
@@ -356,7 +419,19 @@ class AutoScan(QWidget):
         self._scan_error         = None
 
         # defaults
-        self.save_relevant_rad.setChecked(True)
+        self.save_mixed_rad.setChecked(True)
+        self._deciding = self._deferred = self._discard_requested = False
+        self._cleanup = None
+        self.abort_btn = QPushButton("Abort…")
+        self.abort_btn.setToolTip("Stop now, then choose whether to discard this scan’s files.")
+        self.abort_btn.clicked.connect(self.abort_scan)
+        self.scan_actions_layout.addWidget(self.abort_btn)
+        self.abort_btn.hide()
+        self.skip_btn = QPushButton("Skip maps")
+        self.skip_btn.setToolTip("Keep the scan and photos without generating maps.")
+        self.skip_btn.clicked.connect(self.skip_maps)
+        self.scan_actions_layout.addWidget(self.skip_btn)
+        self.skip_btn.hide()
         self.fast_x_rad.setChecked(True)
 
         # timer for live coord display
@@ -501,7 +576,8 @@ class AutoScan(QWidget):
         smart = self.smart_btn.isChecked()
         quick = self.worker is not None and bool(self.running_plan.text())
         self.running_plan.setVisible(quick)
-        for group in (self.grid_box, self.output_group, self.fast_axis_grp, self.saving_grp):
+        self.saving_grp.setVisible(not quick)
+        for group in (self.grid_box, self.output_group, self.fast_axis_grp):
             group.setVisible(not smart and not quick)
         for group in (self.x_axis_group, self.y_axis_group):
             group.setVisible(self.expert and not smart and not quick)
@@ -525,19 +601,22 @@ class AutoScan(QWidget):
         finally:
             dialog.deleteLater()
 
+    def saving_mode(self):
+        return ALL if self.save_all_rad.isChecked() else HITS if self.save_relevant_rad.isChecked() else MIXED
+
     def show_detector(self):
         pipeline = self.worker.pipeline if self.worker else self.a_eye_tab.pipeline
         path = pipeline.active_path
         view = getattr(pipeline, "view", None)
         suffix = f"\nView · {view.label}" if view and view != ViewSettings() else ""
         if pipeline.second_path:
-            self.smart_detector.setText(f"Save all frames · {display_name(path)} + {display_name(pipeline.second_path)}" + suffix)
+            self.smart_detector.setText(f"{display_name(path)} + {display_name(pipeline.second_path)}" + suffix)
             self.detector_label.setText(
                 f"A · {display_name(path)}\nB · {display_name(pipeline.second_path)}\n"
                 "Either model counts as a match." + suffix)
             self.detector_label.setToolTip(f"{path}\n{pipeline.second_path}")
             return
-        self.smart_detector.setText("Save all frames · " + (display_name(path) if path else "No flake detector loaded") + suffix)
+        self.smart_detector.setText((display_name(path) if path else "No detector · saving all frames at full quality") + suffix)
         self.detector_label.setText(
             f"Model · {display_name(path)}" + suffix if path else
             "No model selected. All frames will be saved. Select a model in Find to filter.")
@@ -756,7 +835,7 @@ class AutoScan(QWidget):
 
     def guard_smart_scan(self):
         job = self.worker
-        if job and job.capture_region and not job.motion_cancelled():
+        if job and not job.rendering and job.capture_region and not job.motion_cancelled():
             if self.window().isMinimized() or self.image_frame_manager.region() != job.capture_region:
                 job.reason = "Capture area changed."
                 self.stop_scan()
@@ -786,6 +865,10 @@ class AutoScan(QWidget):
         axes = draft.axes if draft else guide.active() if guide else None
         dialog = ChipDialog(self, frame, folder, mode, single, connected=mc is not None,
                             axes=axes, start_corner=corner, expert=self.expert)
+        mode_choice = draft.saving if draft else self.saving_mode()
+        if (detector if detector is not None else self.a_eye_tab.pipeline)._model is None:
+            mode_choice = ALL
+        dialog.save_label = LABELS[mode_choice]
         dialog.framing.setChecked(draft.framing if draft else self.framing.isChecked())
         dialog.overlap.setValue(draft.overlap if draft else self.overlap.value())
         if not draft:
@@ -817,9 +900,11 @@ class AutoScan(QWidget):
                 or (not draft and guide and (axes != guide.active() or corner != guide.corner()))):
             self._set_scan_status("Stage or view changed. Review the scan again.", "warning")
             return self.scan_info.text()
+        created_root = None
         if draft:
+            from .scan_files import prepare_folder
             try:
-                os.makedirs(folder, exist_ok=True)
+                created_root = prepare_folder(folder)
             except OSError:
                 return "Cannot create the output folder. Change it and review again."
         else:
@@ -829,10 +914,10 @@ class AutoScan(QWidget):
         if plan.overlap:
             self.overlap.setValue(plan.overlap)
         self.start_scan(smart=plan, speed=speed, detector=detector, smart_folder=folder,
-                        axes=axes)
+                        axes=axes, saving=mode_choice, created_root=created_root)
         return self.scan_info.text()
 
-    def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None, axes=None, permit=None, line=None):
+    def start_scan(self, checked=False, *, smart=None, speed=None, draft=None, detector=None, smart_folder=None, axes=None, permit=None, line=None, saving=None, created_root=None):
         mc = self._require_controller()
         if mc is None:
             report("[AutoScan] No live motion controller — connect from the Stage tab first.")
@@ -852,12 +937,7 @@ class AutoScan(QWidget):
             return
 
         fast_axis = 'x' if self.fast_x_rad.isChecked() else 'y'
-        save_all = bool(smart or (draft and (draft.photos_only or draft.trial_only or draft.save_all))
-                        or not draft and self.save_all_rad.isChecked())
-
-        if not save_all and (detector if detector is not None else self.a_eye_tab.pipeline)._model is None:
-            report("[AutoScan] No model loaded in Find tab — switching to save all frames.")
-            save_all = True
+        saving = draft.saving if draft else saving or self.saving_mode()
 
         if fast_axis == 'x':
             fast_n, fast_angle, fast_speed = self.x_multible.value(), self.x_angle_bx.value(), self.x_speed_bx.value()
@@ -887,14 +967,14 @@ class AutoScan(QWidget):
             fast_axis, fast_n, slow_n = axis.lower(), min(10000, line.steps+1), 1
             fast_angle, slow_angle = sign*line.increment, 0
             fast_speed = slow_speed = speed
-            zigzag, save_all = True, line.detector is None
+            zigzag, saving = True, line.saving
         if smart:
             route = FramedRoute(smart) if smart.overlap else ChipRoute(smart)
             fast_axis = "y" if smart.vertical else "x"
             fast_n, slow_n = route.plan.cols, route.plan.rows
             fast_angle, slow_angle = route.plan.dx, route.plan.dy
             fast_speed = slow_speed = speed
-            zigzag = save_all = True
+            zigzag = True
         if draft:
             fast_axis, zigzag = "x", draft.zigzag
             fast_n, fast_angle, fast_speed, slow_n, _, slow_speed = draft.validate().values()
@@ -904,13 +984,24 @@ class AutoScan(QWidget):
                 fast_n, slow_n = slow_n, fast_n
                 fast_angle, slow_angle = slow_angle, fast_angle
                 fast_speed, slow_speed = slow_speed, fast_speed
-        job = ScanWorker(mc, self.image_frame_manager, detector if detector is not None else self.a_eye_tab.pipeline,
+        pipeline = detector if detector is not None else self.a_eye_tab.pipeline
+        if pipeline._model is None:
+            saving = ALL
+        job = ScanWorker(mc, self.image_frame_manager, pipeline,
                          fast_axis, fast_n, fast_angle, fast_speed, slow_n, slow_angle, slow_speed,
-                         save_all, save_folder, ratio, batch_size, radius, zigzag, None)
+                         saving == ALL, save_folder, ratio, batch_size, radius, zigzag, None)
+        job.mode = saving
+        job.files.created_root = created_root
         job.voice_permit = permit
         job.reviewed_speeds = job.speeds()
         job.route = route
         job.axes = draft.axes if draft else axes
+        job.atlas = Atlas(job)
+        if not job.axes and not route:
+            guide = getattr(getattr(self.window(), "agent", None), "axes", None)
+            job.atlas.axes = guide.active() if guide else None
+            if job.atlas.axes and job.atlas.axes.x in ("up", "down"):
+                job.atlas.pitch = job.atlas.pitch[::-1]
         if line:
             job.direction_note = line.describe(axes)
         elif job.axes:
@@ -939,7 +1030,7 @@ class AutoScan(QWidget):
             self.running_plan.setText(
                 f"Agent scan · {draft.nx} × {draft.ny} fields\n"
                 f"X {draft.step_x} steps · Y {draft.step_y} steps\n"
-                f"{self.detector_label.text()}\nSave {'all' if save_all else 'flagged'} frames in {save_folder}")
+                f"{self.detector_label.text()}\n{LABELS[saving]} in {save_folder}")
         else:
             self.running_plan.clear()
         self.scan_controller = mc
@@ -967,7 +1058,13 @@ class AutoScan(QWidget):
         self.worker.step_done.connect(self.on_step_done)
         self.worker.stage_failed.connect(self.on_stage_failed)
         self.worker.save_failed.connect(self.on_save_failed)
+        self.worker.mapping.connect(self.on_mapping)
         self.worker.finished.connect(self.on_finished)
+        self._discard_requested = self._deferred = False
+        self.start_btn.hide()
+        self.abort_btn.show()
+        self.skip_btn.show()
+        self.skip_btn.setEnabled(True)
 
         self.manual_tab.set_scan_active(True)
         self._set_jogging_enabled(False)
@@ -984,10 +1081,43 @@ class AutoScan(QWidget):
         )
         self.journal.start(job, self.scan_folder)
         self.worker.start()
-        report(f"[AutoScan] Started — {slow_n}×{fast_n} grid, fast={fast_axis}, save={'all' if save_all else 'detected'}")
+        report(f"[AutoScan] Started — {slow_n}×{fast_n} grid, fast={fast_axis}, save={saving}")
+
+    def on_mapping(self):
+        self.guard_timer.stop()
+        self.stop_btn.setEnabled(False)
+        if self.worker and not self._discard_requested and not self._scan_error:
+            self._set_scan_status("Building maps from captured fields…", "busy")
+
+    def skip_maps(self):
+        if self.worker:
+            self.worker.skip.set()
+            self.skip_btn.setEnabled(False)
+            if not self._scan_error:
+                self._set_scan_status("Skipping maps. Keeping scan photos.")
+
+    def abort_scan(self):
+        from PyQt5.QtWidgets import QMessageBox
+        if not self.worker or self._deciding or self._cleanup:
+            return
+        self._deciding = True
+        self.stop_scan()
+        try:
+            answer = QMessageBox.question(self, "Discard this scan?",
+                "Stop requested. Delete only this scan’s photos, previews and maps? "
+                "Earlier scans stay on disk. The stage will not return to its start.",
+                QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Cancel)
+            self._discard_requested = answer == QMessageBox.Discard
+            if self._discard_requested:
+                self.skip_maps()
+                self._set_scan_status("Discarding this scan…", "warning")
+        finally:
+            self._deciding = False
+            if self._deferred:
+                self.on_finished()
 
     def stop_scan(self):
-        if self.worker:
+        if self.worker and not self.worker.rendering:
             if not self.worker.reason:
                 self.journal.stop()
             self.worker.stop()
@@ -1054,6 +1184,18 @@ class AutoScan(QWidget):
 
     def on_finished(self):
         self.guard_timer.stop()
+        if self._deciding:
+            self._deferred = True
+            return
+        if self._discard_requested and not self._cleanup:
+            self._cleanup = DiscardFiles(self.worker.files)
+            self._cleanup.finished.connect(self.on_finished)
+            self._cleanup.start()
+            return
+        job = self.worker
+        self.skip_btn.hide()
+        self.abort_btn.hide()
+        self.start_btn.show()
         self.regular_btn.setEnabled(True)
         self.smart_btn.setEnabled(True)
         self.auto_scroll_area.setEnabled(True)
@@ -1068,7 +1210,7 @@ class AutoScan(QWidget):
             mc.release_exclusive(self._scan_owner)
         self._scan_owner = None
         permit = getattr(self.worker, "voice_permit", None)
-        if permit and (self.scan_counts.get("state") != "finished" or self.scan_counts.get("errors")):
+        if permit and (self._discard_requested or self.scan_counts.get("state") != "finished" or self.scan_counts.get("errors")):
             permit.revoked.set()
         self.worker.owner = None
         if self.worker.smart_trial:
@@ -1082,10 +1224,29 @@ class AutoScan(QWidget):
         self._set_jogging_enabled(True)
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
+        if self._discard_requested:
+            failures = self._cleanup.failures
+            self._cleanup = None
+            self._discard_requested = False
+            self.journal.current = None
+            self.scan_folder = self.scan_start = self.scan_controller = self.scan_connection = None
+            self.trial_report = self.latest_frame = self.latest_match = None
+            self.scan_fields, self.candidate_fields, self.candidates = [], [], []
+            self.row_counts, self.scan_counts = {}, {}
+            self.scan_progress.setFormat("Idle")
+            self._set_progress(0, 1)
+            note = f"Abort incomplete. {failures} files changed or could not be removed." if failures else "Scan discarded."
+            if self._scan_error:
+                note += " " + self._scan_error
+            self._set_scan_status(note, "error" if failures or self._scan_error else "warning")
+            self.scan_completed.emit()
+            return
+        if job.map_note:
+            self.scan_counts["maps"] = job.map_note
         if self._scan_error is None:
             state = "Scan stopped." if self.scan_counts["state"] == "stopped" else "Scan finished."
-            self._set_scan_status(f"{state} {reason}".strip(),
-                                  "warning" if self.scan_counts["state"] == "stopped" else "connected")
+            self._set_scan_status(f"{state} {reason} {job.map_note}".strip(),
+                                  "warning" if job.map_error or self.scan_counts["state"] == "stopped" else "connected")
             report(f"[AutoScan] {state} {reason}".strip())
         self.journal.finish(self.scan_counts)
         self.scan_completed.emit()

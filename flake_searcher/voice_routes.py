@@ -120,7 +120,9 @@ def review(panel, offer, scope, rgb):
                 return None
             draft = chat.draft
             binding = chat.preview
+        from .scan_files import LABELS
         d = validate_plan(draft)
+        saving = LABELS[d.saving]
         if d.smart:
             chip = ChipPlan(chip_reference(rgb), d.boundary, d.step_x, d.step_y, d.x_limit,
                             0 if single else d.y_limit, gap=d.gap, vertical=d.vertical,
@@ -131,10 +133,9 @@ def review(panel, offer, scope, rgb):
             first = "vertical" if d.vertical else "horizontal"
             framing = f"{d.overlap}% overlap" if d.framing else "fixed pitch"
             label = ("One line" if single else "Smart scan") + (
-                f" · {first} · {end} · {framing} · save all · {d.sx:g} rev/s · max")
+                f" · {first} · {end} · {framing} · {saving} · {d.sx:g} rev/s · max")
         else:
             dx, dy = (d.nx-1)*d.step_x, (d.ny-1)*d.step_y
-            saving = "save all" if d.save_all or d.trial_only or d.photos_only else "save hits"
             label = f"Grid {d.nx} × {d.ny} · {saving} · view X/Y {d.sx:g}/{d.sy:g} rev/s"
         if not single:
             label = f"{chat.name} · {label}"

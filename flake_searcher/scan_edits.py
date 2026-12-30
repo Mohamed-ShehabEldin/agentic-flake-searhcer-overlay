@@ -6,7 +6,7 @@ from .lab_guide import KINDS, MATERIALS
 from .scan_memory import NUMBERS
 
 SMART = {"boundary", "empty_frames", "x_limit", "y_limit", "framing", "overlap"}
-GRID = {"save_all", "rows", "columns", "x_speed", "y_speed", "zigzag"}
+GRID = {"rows", "columns", "x_speed", "y_speed", "zigzag"}
 ATTR = {"x_steps": "pitch_x", "y_steps": "pitch_y", "columns": "nx", "rows": "ny",
         "x_speed": "sx", "y_speed": "sy", "empty_frames": "gap"}
 
@@ -19,7 +19,7 @@ def settings(plan):
                 ("starter" if plan.material or plan.kind or plan.objective else "current"),
                 x_steps=plan.dx, y_steps=plan.dy, x_direction=-1 if plan.step_x < 0 else 1,
                 y_direction=-1 if plan.step_y < 0 else 1,
-                zigzag=plan.zigzag, save_all=plan.smart or plan.save_all or plan.photos_only or plan.trial_only,
+                zigzag=plan.zigzag, save_all=plan.saving == 'all', saving=plan.saving,
                 first_axis="vertical" if plan.vertical else "horizontal")
     if plan.mode == "base":
         data.update(speed=plan.sx, framing=plan.framing, overlap=plan.overlap, boundary=plan.boundary, empty_frames=plan.gap,
@@ -91,12 +91,15 @@ def revise(plan, edits):
             changes["photos_only"] = False
         if name in ("material", "kind", "boundary", "zigzag", "framing", "save_all"):
             allowed = {"kind": KINDS.values(), "material": MATERIALS.values(),
-                       "framing": ("yes", "no"), "save_all": ("yes", "no"), "zigzag": ("yes", "no"), "boundary": ("base", "edge")}[name]
+                       "framing": ("yes", "no"), "save_all": ("yes", "no", "mixed"), "zigzag": ("yes", "no"), "boundary": ("base", "edge")}[name]
             if value not in allowed:
                 raise ValueError("Please clarify the " + name + ".")
             if name == "material" and value != plan.material and plan.material and "kind" not in fields:
                 changes["kind"] = ""
-            changes[name] = value == "yes" if name in ("zigzag", "framing", "save_all") else value
+            if name == "save_all":
+                changes[name] = {"yes": True, "no": False, "mixed": None}[value]
+            else:
+                changes[name] = value == "yes" if name in ("zigzag", "framing") else value
         elif name == "objective":
             if value != "auto" and not re.fullmatch(r"[1-9][0-9]{0,2}", value):
                 raise ValueError("Give an objective like 5x or 100x.")
@@ -141,6 +144,8 @@ def local_edit(plan, message):
             commands.extend((("overlap", overlap[1]), ("framing", "yes")))
         elif part in ("smart framing", "smart framing on", "smart framing off", "fixed steps", "fixed framing"):
             commands.append(("framing", "yes" if part in ("smart framing", "smart framing on") else "no"))
+        elif part in ("mixed saving", "save previews", "save hits and previews", "save hits plus previews"):
+            commands.append(("save_all", "mixed"))
         elif part in ("save all frames", "save flagged frames", "save hits only"):
             commands.append(("save_all", "yes" if part == "save all frames" else "no"))
         elif orientation:

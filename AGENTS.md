@@ -247,7 +247,14 @@ exceptions. Keep the original tabs useful for manual work.
   200 increments per motor and 180 s, and separate scan/return limits.
   Stop on unreliable motion or loss of a single connected surface.
   Smart Framing uses framing.py for measured overlap. Keep intermediate
-  captures in memory. Regular scans with detectors default to hits only.
+  captures in memory. Regular and Smart scans with detectors default to
+  lossless hits plus small JPEG previews of misses. Preserve **All frames at
+  full quality** for validation and trials. Only lossless files can serve
+  as Smart Go references. In scan_maps.py a background task builds one tile
+  at a time, then renders approximate maps after travel. Maps never control
+  motion or detector choices. Skip drops map outputs, Stop keeps a partial
+  run and confirmed Abort removes only unchanged files owned by this run
+  through scan_files.py. Never recursively delete an output folder.
   Keep signed limits visible and test both pass orders on all eight mappings.
 - **Dialogue and safety.** `stage_plans.py` and `travel_controls.py`
   supervise bounded travel, return, focus and supported Z sweeps.

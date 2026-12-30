@@ -17,6 +17,11 @@ The waveform offers a speaker test before microphone access and reports playback
 failures in Agent. Brief browser recognition gaps can resume listening during
 the same call. A gap ends hands-free motion access and drops pending speech.
 
+Scans with detectors now keep full hit photos and tiny previews of other fields
+by default. [Read about maps, saving and cancellation](docs/SMART_SCAN.md#what-gets-saved).
+Stop keeps a partial scan. Skip maps keeps the photos. Abort asks before
+discarding this run.
+
 **New in v0.5.18** · [Hands-free Agent](docs/AGENT_GUIDE.md#hands-free-agent) handles detector selection,
 focus, local checks and scan results by voice even with the stage disconnected.
 Review moves, corners, scan lines, smart scans and candidate returns by voice.

@@ -39,7 +39,7 @@ No file or shell access beyond the supplied tools. Never guess a path. Answer in
 SCAN_HELP = """Propose a scan or patch the existing scan, preserving untouched values.
 mode smart or grid. first_axis horizontal or vertical. x_steps/y_steps are positive magnitudes.
 Smart: boundary base or edge, empty_frames 1..5 for base, x_limit/y_limit, shared speed.
-Smart framing yes/no defaults yes, overlap 5..50 defaults 15. Grid save_all yes/no defaults no. Grid: columns/rows, zigzag yes/no, x_speed/y_speed. Speeds 0.008..0.4 rev/s.
+Smart framing yes/no defaults yes, overlap 5..50 defaults 15. Any scan save_all mixed (default) for hits and previews, yes for all, no for hits only. Grid: columns/rows, zigzag yes/no, x_speed/y_speed. Speeds 0.008..0.4 rev/s.
 Target: material Graphene/hBN/MoSe2/MoS2/WSe2/WS2, kind gate/thin/monolayer/few-layer/bilayer,
 objective integer magnification or auto. Alternatively detector current or photos, no target fields."""
 

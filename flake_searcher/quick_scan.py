@@ -54,7 +54,7 @@ class QuickScan:
     corner: str = ""
     framing: bool = True
     overlap: int = 15
-    save_all: bool = False
+    save_all: bool | None = None  # None keeps previews of misses
     mode: str = "base"
     boundary: str = "base"
     gap: int = 1
@@ -76,6 +76,11 @@ class QuickScan:
     zigzag: bool = True
     vertical: bool = False
     destination: Path = field(default_factory=new_destination)
+
+    @property
+    def saving(self):
+        from .scan_files import mode_for, ALL
+        return ALL if self.photos_only or self.trial_only else mode_for(self.save_all)
 
     @property
     def smart(self):
@@ -120,7 +125,7 @@ class QuickScan:
     def edit(self, message):
         text = message.casefold().strip(" !?.").replace("×", "x").replace("‑", "-")
         if text in ("use defaults", "use default settings", "defaults"):
-            return replace(self, mode="base", framing=True, overlap=15, save_all=False, boundary="base", gap=1, x_limit=10000, y_limit=10000, trial_only=False, vertical=False, nx=2, ny=2, pitch_x=None, pitch_y=None, sx=.1, sy=.1, zigzag=True)
+            return replace(self, mode="base", framing=True, overlap=15, save_all=None, boundary="base", gap=1, x_limit=10000, y_limit=10000, trial_only=False, vertical=False, nx=2, ny=2, pitch_x=None, pitch_y=None, sx=.1, sy=.1, zigzag=True)
         if text in ("slower", "slow down", "a little slower", "slow down a bit"):
             return replace(self, initial_rates=None, sx=max(.008, round(self.sx*.8, 3)), sy=max(.008, round(self.sy*.8, 3)))
         if text in ("more overlap", "increase overlap"):
@@ -252,6 +257,8 @@ class QuickScan:
         return pipeline, STARTERS[key] + " · starter"
 
     def summary(self, name, ready, alerts):
+        from .scan_files import LABELS
+        saving = LABELS[self.saving]
         def pair(x, y):
             return f"{x:g}" if x == y else f"X {x:g}, Y {y:g}"
         try:
@@ -272,14 +279,13 @@ class QuickScan:
             return (f"{name}\n{orientation}Zigzag · turn {turn}\n"
                     f"{units}X {self.step_x:+}, Y {self.step_y:+} steps · {self.sx:g} rev/s\n"
                     f"Travel limits · X {self.x_limit}, Y {self.y_limit} steps\n"
-                    f"Alerts {alerts} · Save all frames\n"
+                    f"Alerts {alerts} · {saving}\n"
                     f"{folder}\n"
                     "Verify the objective. Try 2 × 2 or preview the chip.")
-        saving = "all" if self.save_all or self.photos_only or self.trial_only else "flagged"
         return (f"{name}\n{orientation}{self.nx} × {self.ny} fields · {'zigzag' if self.zigzag else 'return each pass'}\n"
                 f"X {self.step_x:+}, Y {self.step_y:+} steps · {pair(self.sx, self.sy)} rev/s\n"
                 f"{units}travel from start  X {(self.nx-1)*self.step_x:+}, Y {(self.ny-1)*self.step_y:+} steps\n"
-                f"Alerts {alerts} · Save {saving} frames\n"
+                f"Alerts {alerts} · {saving}\n"
                 f"{folder}\n"
                 "Verify the objective, live view and clearance. Confirm below or tell me what to change.")
 
@@ -330,7 +336,8 @@ class ScanConversation:
         axes = self.panel.axes.active()
         x, y = [values[axes.command(a, 1)[0] if axes else a] for a in "XY"]
         speed = min(.4, x["rev_s"], y["rev_s"])
-        return QuickScan(axes=axes, corner=self.panel.axes.corner(),
+        from .scan_files import preference
+        return QuickScan(axes=axes, corner=self.panel.axes.corner(), save_all=preference(self.scan.saving_mode()),
                          stage_pitch=tuple(int(v["steps"]) if float(v["steps"]).is_integer() else 0
                                            for v in (x, y)),
                          initial_rates=(min(.4, x["rev_s"]), min(.4, y["rev_s"])), sx=speed, sy=speed)
@@ -600,7 +607,7 @@ class ScanConversation:
                 nx, dx, sx, ny, dy, sy = [control.value() for _, control in dialog.fields]
                 updated = replace(self.draft, initial_rates=None, nx=nx, pitch_x=dx, sx=sx, ny=ny, pitch_y=dy, sy=sy,
                                   zigzag=dialog.zigzag.isChecked(), vertical=dialog.vertical.isChecked(),
-                                  save_all=dialog.save_all.isEnabled() and dialog.save_all.isChecked(),
+                                  save_all=dialog.preference(),
                                   destination=Path(dialog.destination))
         finally:
             dialog.deleteLater()
@@ -645,7 +652,8 @@ class ScanConversation:
             return
         try:
             draft.validate()
-            draft.destination.mkdir(parents=True, exist_ok=True)
+            from .scan_files import prepare_folder
+            created_root = prepare_folder(draft.destination)
         except (OSError, ValueError):
             panel.say("Cannot prepare this scan. Check the folder and settings, then review again.")
             self.prepare()
@@ -663,9 +671,10 @@ class ScanConversation:
                 panel.say("Missing chip reference. No scan started.")
                 return
             self.scan.start_scan(smart=smart_plan, speed=draft.sx, detector=detector,
-                                 smart_folder=str(draft.destination), axes=draft.axes, permit=permit)
+                                 smart_folder=str(draft.destination), axes=draft.axes, permit=permit, saving=draft.saving,
+                                 created_root=created_root)
         else:
-            self.scan.start_scan(draft=draft, detector=detector, permit=permit)
+            self.scan.start_scan(draft=draft, detector=detector, permit=permit, created_root=created_root)
         if self.scan.worker and self.scan.worker.trial_frames is not None:
             self.previous = (self.scan.scan_number, draft, grid, context)
         panel.say(self.scan.scan_info.text())

@@ -113,6 +113,11 @@ class Workflow:
 
     def handle(self, phrase):
         p, scan = self.p, self.p.host.autoscan_tab
+        if phrase in ("skip maps", "skip the maps", "skip scan maps", "skip map generation"):
+            if not scan.worker:
+                return "No scan in progress."
+            scan.skip_maps()
+            return "Skipping maps. Scan photos will be kept."
         if phrase in ("hands free help", "what can i say", "voice commands"):
             return ("Try list detectors, load thin hBN at 5x, check this view, check focus, "
                     "show scan plan, scan status, or where is flake two. Motion has separate setup.")
@@ -200,6 +205,7 @@ class Workflow:
             edit = {"show scan plan":"show plan", "undo last scan edit":"undo", "redo last scan edit":"redo",
                     "preview trial":"try a trial", "preview two by two":"try a trial",
                     "show full plan":"use full plan"}.get(phrase, phrase)
-            if edit in ("undo","redo","show plan","try a trial","use full plan","try two by two"):
+            if edit in ("save previews", "save hits and previews", "save all frames", "save hits only",
+                        "undo","redo","show plan","try a trial","use full plan","try two by two"):
                 return p.scan_chat.handle(edit)
         return False

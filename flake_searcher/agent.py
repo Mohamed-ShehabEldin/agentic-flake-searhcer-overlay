@@ -121,7 +121,7 @@ for grid only. x_steps, y_steps: positive magnitudes 1..6000. speed: 0.008..0.4 
 up to three decimals, both axes. x_speed, y_speed and zigzag (yes/no) are grid only.
 first_axis: horizontal (X first) or vertical (Y first) for either scan mode. A pass
 is a row or column respectively. A verified corner determines the inward signs.
-Grid save_all yes/no defaults to flagged only with a detector. Smart framing yes/no defaults yes, overlap 5..50 defaults 15. Smart boundary is base (full non-chip) or edge. empty_frames 1..5 implies base.
+For any scan, save_all mixed (default) saves full hits plus small previews, yes saves all, no saves hits only. Smart framing yes/no defaults yes, overlap 5..50 defaults 15. Smart boundary is base (full non-chip) or edge. empty_frames 1..5 implies base.
 x_limit, y_limit are positive travel caps in steps, at most 20000. Never raise
 limits unless specifically requested. Ask for clarification if values are unclear.
 For undo or redo of draft edits use undo_scan or redo_scan. For a small test of an

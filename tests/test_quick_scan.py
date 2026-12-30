@@ -237,7 +237,8 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(self.chat.draft.values(), (8, 12, .1, 6, 10, .1))
         self.assertIn("Start X 0, Y 20", self.p.log.toPlainText())
         self.assertIs(active._model, pinned)
-        self.assertEqual(len(list(self.root.rglob("*.png"))), 8)
+        self.assertEqual(len(list(self.root.rglob("s*_x*_y*_z*.png"))), 8)
+        self.assertEqual(len(list(self.root.rglob("meta*/outline.png"))), 2)
         self.assertIsNone(self.scan.worker)
 
     def test_invalid_capture_stops_before_first_move(self):

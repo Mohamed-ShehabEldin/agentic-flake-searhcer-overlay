@@ -71,6 +71,7 @@
       <item><widget class="QGroupBox" name="saving_grp">
        <property name="title"><string>Saving mode</string></property>
        <layout class="QVBoxLayout" name="saving_layout">
+        <item><widget class="QRadioButton" name="save_mixed_rad"><property name="text"><string>Full hits + small previews</string></property><property name="toolTip"><string>Save hits as full PNGs and misses as small JPEGs in previews.</string></property></widget></item>
         <item><widget class="QRadioButton" name="save_relevant_rad"><property name="text"><string>Save detected frames</string></property></widget></item>
         <item><widget class="QRadioButton" name="save_all_rad"><property name="text"><string>Save all frames</string></property></widget></item>
        </layout>

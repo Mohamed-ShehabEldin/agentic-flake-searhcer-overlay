@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+from PyQt5.QtWidgets import (QComboBox, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                              QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                              QLabel, QMessageBox, QPushButton, QSpinBox)
 
@@ -156,11 +156,15 @@ class ScanPlan(QDialog):
         pipeline = scan.a_eye_tab.pipeline
         names = ([detector_name] if detector_name else
                  [display_name(p) for p in (pipeline.active_path, pipeline.second_path) if p])
-        mandatory = not names or bool(draft and (draft.smart or draft.photos_only or draft.trial_only))
-        self.save_all = QCheckBox("Save all frames (off saves flagged frames only)")
-        self.save_all.setChecked(mandatory or bool(draft and draft.save_all))
-        self.save_all.setEnabled(not mandatory)
-        layout.addRow(self.save_all)
+        from .scan_files import LABELS, ALL
+        mandatory = not names or bool(draft and (draft.photos_only or draft.trial_only))
+        self.saving = QComboBox()
+        for key, text in LABELS.items():
+            self.saving.addItem(text, key)
+        choice = ALL if mandatory else draft.saving if draft else scan.saving_mode()
+        self.saving.setCurrentIndex(self.saving.findData(choice))
+        self.saving.setEnabled(not mandatory)
+        layout.addRow("Save", self.saving)
         info = QLabel(" + ".join(names) or "No detector loaded")
         info.setTextFormat(Qt.PlainText)
         info.setWordWrap(True)
@@ -219,6 +223,12 @@ class ScanPlan(QDialog):
                 return
         self.travel.setText(f"{nx*ny} positions · Planned travel from start X 0…{(nx-1)*dx:+}, Y 0…{(ny-1)*dy:+} steps")
 
+    def preference(self):
+        from .scan_files import preference
+        if self.draft and not self.saving.isEnabled():
+            return self.draft.save_all
+        return preference(self.saving.currentData())
+
     def run_scan(self):
         if not self.destination:
             return
@@ -226,7 +236,8 @@ class ScanPlan(QDialog):
             target.setValue(control.value())
         (self.scan.fast_y_rad if self.vertical.isChecked() else self.scan.fast_x_rad).setChecked(True)
         self.scan.zigizag_chkbx.setChecked(self.zigzag.isChecked())
-        (self.scan.save_all_rad if self.save_all.isChecked() else self.scan.save_relevant_rad).setChecked(True)
+        {True: self.scan.save_all_rad, False: self.scan.save_relevant_rad,
+         None: self.scan.save_mixed_rad}[self.preference()].setChecked(True)
         self.scan.saving_folder_lineEdit.setText(self.destination)
         self.scan.start_scan()
 
