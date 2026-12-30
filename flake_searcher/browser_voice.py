@@ -62,6 +62,7 @@ class BrowserVoice(QObject):
         self.page = self.offer = self.answer = None
         self.sent = False
         self.speech = self.reconnecting = False
+        self.paused = False
         self.correction = None
         self.utterance = 0
         self.audio_problem = None
@@ -178,7 +179,7 @@ class BrowserVoice(QObject):
                 panel.playback.setText("Check audio")
                 panel.line("App", {
                     "audio-missing": "No local reply voice found. Check installed speech voices or choose live audio if available.",
-                    "audio-blocked": "Playback blocked. Allow sound in the voice tab and check the browser volume.",
+                    "audio-blocked": "Click Enable sound in the browser voice tab once to hear replies. Your call stays open.",
                     "audio-failed": "Playback failed. Check the output device and test another local voice in the voice tab.",
                 }[data])
         elif data.startswith("voice ") and not self.direct and len(data) <= 260:
@@ -192,6 +193,24 @@ class BrowserVoice(QObject):
             r.panel.busy(False)
             r.panel.voice_motion.refresh()
             r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
+        elif not self.live and data.startswith("startup-"):
+            reason = {"network": "Browser speech could not reach its recognition service.",
+                      "not-allowed": "Browser microphone permission denied.",
+                      "service-not-allowed": "Browser speech service blocked.",
+                      "audio-capture": "Browser could not open the microphone."}.get(
+                          data[8:], "The browser could not start listening.")
+            r.fail(reason + " Type in Agent or check the voice tab.")
+        elif self.speech and data.startswith("paused-"):
+            self.reconnecting = self.paused = True
+            self.correction = None
+            r.panel.voice_motion.end()
+            r.panel.preview_speech("")
+            reason = {"network": "Speech network interrupted", "timeout": "Microphone restart timed out",
+                      "not-allowed": "Microphone permission denied", "service-not-allowed": "Speech service blocked",
+                      "language-not-supported": "Recognition language unavailable", "audio-capture": "Microphone unavailable",
+                      "interruptions": "Listening repeatedly interrupted"}.get(data[7:], "Microphone paused")
+            r.panel.line("App", reason + ". You can type here. Use Resume microphone in the voice tab to talk again.")
+            r.panel.reset_mic()
         elif self.speech and data == "listening-gap":
             self.reconnecting = True
             self.correction = None
@@ -199,7 +218,7 @@ class BrowserVoice(QObject):
             r.panel.preview_speech("")
             r.panel.voice_status("Listening interrupted · resuming browser speech. Motion access off.")
         elif self.speech and data == "listening-resumed" and self.reconnecting:
-            self.reconnecting = False
+            self.reconnecting = self.paused = False
             r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
         elif self.speech and data.startswith(("draft ", "final ")):
             if self.reconnecting:

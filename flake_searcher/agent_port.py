@@ -33,10 +33,21 @@ def ports():
 
 def verified_controller(port, factory=None):
     xyz = False
+    problem = "could not open the serial port"
 
     def opened(*args, **kwargs):
-        nonlocal xyz
-        connection = (factory or serial.Serial)(*args, **kwargs)
+        nonlocal xyz, problem
+        try:
+            connection = (factory or serial.Serial)(*args, **kwargs)
+        except OSError as exc:
+            detail = str(exc).casefold()
+            if (isinstance(exc, PermissionError) or exc.errno in (13, 16)
+                    or getattr(exc, "winerror", None) in (5, 32)
+                    or any(s in detail for s in ("permissionerror", "access is denied", "resource busy"))):
+                problem = ("busy or access denied. Check for another Agentic window or serial monitor "
+                           "using this port. The firmware greeting could not be checked")
+            raise
+        problem = "opened but received no firmware greeting. Check the baud rate and reset settings"
         try:
             # Ignore bounded startup chatter, including ESP ROM messages. No writes.
             deadline = time.monotonic() + 4
@@ -48,7 +59,9 @@ def verified_controller(port, factory=None):
                 if not line:
                     break
                 if not line.endswith(b"\n"):
+                    problem = "received an incomplete firmware greeting"
                     break
+                problem = "received serial data but no matching stage firmware greeting"
                 banner = line[:-1].removesuffix(b"\r")
                 if banner in (BANNER, XYZ_BANNER):
                     xyz = banner == XYZ_BANNER
@@ -59,6 +72,7 @@ def verified_controller(port, factory=None):
             raise
 
     controller = MotionController(port, serial_factory=opened, boot_wait_ms=0)
+    controller.connection_problem = "" if controller.is_connected() else f"{port} · {problem}."
     if xyz and controller.is_connected():
         controller.capabilities = StageCapabilities(frozenset("XYZ"))
     return controller

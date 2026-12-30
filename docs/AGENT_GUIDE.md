@@ -382,7 +382,12 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    Browser recognition may send audio, including spoken codes, to its service.
 2. Click the waveform. With the stage idle and a reset safe, say “connect stage”
    in Direct browser speech or type it in Agent. A unique saved USB controller
-   is selected automatically. Otherwise say “connect COM three” for COM3, or
+   is selected automatically. A USB adapter without a serial number can be
+   checked when its port has saved directions and it is the only USB serial
+   adapter. Direct also tries that connection on a first “move up”, “move down”,
+   “move left” or “move right” request. No movement is queued across a reset.
+   If the port is busy, check for a minimized copy of Agentic holding it.
+   Otherwise say “connect COM three” for COM3, or
    use **Connect · reset…** to select idle, reset-safe ports. Agentic listens
    for the exact firmware greeting. It sends no motor commands.
 
@@ -472,8 +477,10 @@ during the call. If you see **Check audio**, look for the cause in Agent.
 For natural language switching with ChatGPT, choose **Start ChatGPT live audio**
 on the Expert page. This sends continuous audio to OpenAI and keeps movement
 approvals on screen. Browser speech uses one recognition language per call.
-Brief recognition interruptions may resume within the call. They cancel pending
-speech and end hands-free motion access. Ending the call stops retries.
+Use **Enable sound** if the browser blocks playback. Silence can restart
+listening during the call. A listening gap cancels pending speech and ends
+hands-free motion access. After repeated errors, type in Agent or click
+**Resume microphone** in the browser. Ending the call stops retries.
 
 Select a local reply voice on the Expert browser page. Agentic remembers it across
 model changes in this window. Switching providers ends the call and clears the

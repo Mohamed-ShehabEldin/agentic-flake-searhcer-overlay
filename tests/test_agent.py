@@ -57,6 +57,23 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(list(ports().values()), ["COM3", "COM4", "COM1", "COM2", "COM0"])
             opened.assert_not_called()
 
+    def test_port_busy_and_silent_and_wrong_device_are_distinct(self):
+        import serial
+        def busy(*args, **kwargs):
+            raise serial.SerialException("could not open port COM3: PermissionError(13, 'Access is denied.')")
+        mc = verified_controller("COM3", busy)
+        self.assertIn("busy or access denied", mc.connection_problem)
+        self.assertFalse(mc.is_connected())
+        for greeting, expected in ((b"", "no firmware greeting"), (b"other device\n", "no matching"),
+                                   (BANNER[:-2], "incomplete")):
+            device = FakeSerial([])
+            device.read_until = lambda marker, size: greeting
+            mc = verified_controller("COM3", lambda *a, **k: device)
+            self.assertFalse(mc.is_connected())
+            self.assertFalse(device.is_open)
+            self.assertFalse(device.writes)
+            self.assertIn(expected, mc.connection_problem)
+
     def test_port_verification_accepts_boot_messages_and_never_writes(self):
         self.assertIn(BANNER, (FIRMWARE_ROOT / "stage_controller.ino").read_bytes())
         for greeting in (BANNER, b"other serial device", b""):

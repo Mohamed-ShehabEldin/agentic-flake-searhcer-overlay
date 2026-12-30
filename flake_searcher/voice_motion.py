@@ -103,9 +103,14 @@ class VoiceMotion:
             return False
         from .port_check import local_request, forget_port
         request = local_request(words)
-        if not request:
+        # A fresh Direct jog can prepare a known stage, but is never queued
+        # or replayed after a reset. Do not reconnect a faulted session.
+        prepare = (not request and p.host.autoscan_tab.mc() is None and
+                   re.fullmatch(r"(?:please )?(?:move|jog) (?:the stage )?(up|down|left|right)",
+                                " ".join(words.casefold().split()).rstrip(".!")))
+        if not request and not prepare:
             return False
-        action, port = request
+        action, port = request or ("connect", None)
         source = self.source(connection=True) if spoken else None
         tab = p.host.tab_widget.currentWidget()
         before = p.travel.cancel_count
@@ -132,12 +137,15 @@ class VoiceMotion:
             p.dismiss()
             try:
                 status = apply_action(p, "connect", state_key(p.host), select_ports=True,
-                                      still_current=current, requested_port=port, automatic_only=spoken,
+                                      still_current=current, requested_port=port, automatic_only=bool(spoken or prepare),
                                       remember=action == "remember")
+                if prepare and p.host.autoscan_tab._controller_ready():
+                    status += f" Use Set up motion to check directions and travel before moving {prepare[1]}. No move queued."
             except (OSError, RuntimeError, ValueError):
                 status = "Connection failed. Check the stage and USB cable."
             p.refresh()
-        if spoken and source and self.source(connection=True) is source and not p.native.busy:
+        if (not p.native.busy and ((spoken and source and self.source(connection=True) is source)
+                                   or (not spoken and p.native.browser_speech and p.call_active()))):
             self.workflow.speak(status)
         else:
             p.line("App", status)
@@ -265,8 +273,8 @@ class VoiceMotion:
         if not self.scope:
             enabled = bool(self.session())
             self.button.setText("Set up motion…" if enabled else "Connect · reset…")
-            self.button.setToolTip("Direct checks a unique saved USB controller, otherwise select idle "
-                                   "ports. Opening a port may reset it. No motor commands during connection.")
+            self.button.setToolTip("Direct can open a known USB stage on Connect or a first jog request. "
+                                   "Opening a port may reset it. No motor commands during connection.")
             self.button.setEnabled(self.idle())
             listening = bool(self.source())
             self.caption.setText("Voice active" if p.hands_free.isChecked() else

@@ -171,12 +171,21 @@ class LiveVoiceTest(unittest.TestCase):
             speech.onend();end.onclick();
             check(!timers.some(Boolean) && socket.readyState===3);
             """,
-            """speech.onerror({error:"not-allowed"});check(closed&&!timers.some(Boolean));""",
+            """speech.onerror({error:"not-allowed"});
+               check(!closed && !speech && !timers.some(Boolean) && sent.pop()==="paused-not-allowed");
+               end.onclick();check(closed);""",
+            """for(let i=0;i<15;i++){speech.onerror({error:"no-speech"});fire()}
+               check(!closed && listeners.length===16);
+               finalText("still here");fire();check(sent.pop()==="final still here");
+               end.onclick();check(closed&&!timers.some(Boolean));""",
             """announced=false;automatic=true;speech.onerror({error:"not-allowed"});
                check(!closed && !speech && !browser.hidden && !timers.some(Boolean));
                browser.onclick();check(announced && listeners.length===2);""",
             """for(let i=0;i<3;i++){speech.onend();fire()}speech.onend();
-               check(closed&&listeners.length===4&&!timers.some(Boolean));"""
+               check(!closed && !speech && listeners.length===4 && !timers.some(Boolean));
+               check(sent.pop()==="paused-interruptions");
+               browser.onclick();check(sent.pop()==="listening-resumed");
+               end.onclick();check(closed);"""
         ]:
             engine = QJSEngine()
             result = engine.evaluate(shim + logic + "browser.onclick();" + case)
@@ -334,6 +343,39 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertFalse(self.r.realtime)
         self.listen.assert_not_called()
         self.mic.assert_not_called()
+
+    def test_startup_diagnostic_does_not_guess_firmware_or_account_failure(self):
+        self.p.hands_free.click()
+        b = self.r.browser_voice
+        b.page = Mock()
+        b.receive(b.page, "startup-network")
+        self.assertIn("recognition service", self.p.log.toPlainText())
+        self.assertFalse(self.r.realtime)
+        self.listen.assert_not_called()
+
+    def test_paused_recognizer_keeps_typed_replies_in_one_conversation(self):
+        p, r = self.p, self.r
+        p.hands_free.click()
+        b = r.browser_voice
+        b.page = page = Mock()
+        b.receive(page, "browser")
+        b.receive(page, "listening-gap")
+        b.receive(page, "paused-network")
+        b.receive(page, "final stale phrase")
+        self.rpc.assert_not_called()
+        self.assertIsNone(p.voice_motion.source())
+        self.assertTrue(b.paused)
+        p.entry.setText("Can you still hear my typed message?")
+        p.entry.returnPressed.emit()
+        self.assertEqual(self.rpc.call_args.kwargs["threadId"], "fixture")
+        r.done("I received your typed message.")
+        self.assertIn("your typed message", page.sendTextMessage.call_args.args[0])
+        self.assertIn("paused", p.hint.text())
+        b.receive(page, "listening-resumed")
+        self.assertFalse(b.paused)
+        self.assertIs(p.voice_motion.source(), b)
+        b.receive(page, "end")
+        self.assertFalse(r.realtime)
 
     def test_browser_speech_only_final_interrupt_and_end(self):
         p, r = self.p, self.r

@@ -654,6 +654,49 @@ class VoiceMotionTest(TestCase):
         self.assertTrue(self.p.hands_free.isChecked())
         self.assertFalse(self.mc.ser.writes)
 
+    def test_legacy_port_only_ch340_skips_com1_and_rechecks_before_attaching(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from flake_searcher.port_check import known_stage
+        stage = self.p.host.manual_tab
+        stage.motion_controller = None
+        usb = SimpleNamespace(device="COM3", vid=0x1a86, pid=0x7523, serial_number=None,
+                              location="1-9", description="USB-SERIAL CH340")
+        uart = SimpleNamespace(device="COM1", vid=None, pid=None, serial_number=None,
+                               description="Communications Port")
+        def mapping(key):
+            return Axes("right", "up") if key=="port:COM3" else None
+        with (TemporaryDirectory() as tmp,
+              patch("flake_searcher.port_check.library_root", return_value=Path(tmp)),
+              patch("flake_searcher.port_check.list_ports.comports", return_value=[uart,usb]) as enum,
+              patch("flake_searcher.port_check.saved_mapping", side_effect=mapping),
+              patch("flake_searcher.port_check.verified_controller", return_value=self.mc) as check):
+            self.p.entry.setText("connect to the stage")
+            self.p.entry.returnPressed.emit()
+            check.assert_called_once_with("COM3")
+            self.assertIs(stage.motion_controller, self.mc)
+            self.assertFalse(self.mc.ser.writes)
+            stage.motion_controller = None
+            check.reset_mock()
+            self.bridge.heard("move up")
+            check.assert_called_once_with("COM3")
+            self.assertIs(stage.motion_controller, self.mc)
+            self.assertIn("No move queued", self.p.log.toPlainText())
+            self.assertFalse(self.mc.ser.writes)
+            stage.motion_controller = None
+            enum.return_value = [uart,usb,usb]
+            self.assertIsNone(known_stage())
+            enum.return_value = [uart,usb]
+            def swap(port):
+                usb.location = "1-8"
+                return self.mc
+            check.side_effect = swap
+            self.bridge.heard("Connect stage")
+            self.assertIsNone(stage.motion_controller)
+            self.assertFalse(self.mc.is_connected())
+            self.assertEqual(check.call_count, 2)
+
     def test_explicit_dedicated_stage_without_serial_is_verified_each_time(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

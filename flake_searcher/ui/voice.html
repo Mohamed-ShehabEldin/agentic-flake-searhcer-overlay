@@ -121,7 +121,6 @@ voices.onchange=()=>{
 };
 let speech,buffer="",lastTurn=0,ignoreReply=false,speaking=false,submitTimer,utterance="";
 function cancelSpeech(){
-  if(!speech) return;
   if(speaking||pending.length||!unlock.hidden){
     clearOutput();
     playback("ready","");
@@ -207,6 +206,8 @@ function reply(m){
   if(m.turn!==lastTurn){
     if(!Number.isInteger(m.turn)||m.turn<lastTurn) return;
     lastTurn=m.turn;
+    // Never replay a backlog of stale answers after the user enables sound.
+    if(typeof unlock!=="undefined" && !unlock.hidden) clearOutput();
     buffer="";
     ignoreReply=false;
     words.textContent="";
@@ -234,7 +235,26 @@ function reply(m){
   }
   words.scrollTop=words.scrollHeight;
 }
-let restarting, watchdog, announced=false, gaps=[], automatic=false;
+let restarting, watchdog, announced=false, gaps=[], automatic=false, quietCount=0;
+function pauseInput(code, reason){
+  if(closed) return;
+  clearTimeout(restarting);
+  clearTimeout(watchdog);
+  clearTimeout(submitTimer);
+  utterance="";
+  if(speech){
+    const old=speech;
+    old.onstart=old.onresult=old.onerror=old.onend=null;
+    try {old.abort()} catch (error) {}
+    speech=null;
+  }
+  route.hidden=true;
+  route.textContent="";
+  if(socket.readyState===1) socket.send("paused-"+code);
+  browser.textContent="Resume microphone";
+  browser.hidden=browser.disabled=false;
+  statusLine.textContent=reason+" Type in Agent or resume the microphone.";
+}
 function needsClick(current){
   if(!automatic || announced || closed || speech!==current) return false;
   automatic=false;
@@ -249,6 +269,8 @@ function needsClick(current){
 browser.onclick=()=>{
   if(closed||speech||pc) return;
   stopTest();
+  gaps=[];
+  quietCount=0;
   browser.hidden=alt.hidden=start.hidden=info.hidden=true;
   listen();
 };
@@ -259,10 +281,11 @@ function listen(){
   current.lang=language.value || navigator.language;
   current.continuous=true;
   current.interimResults=true;
-  let transient="";
+  let transient="", began=0;
   current.onstart=()=>{
     if(closed || speech!==current) return;
     clearTimeout(watchdog);
+    began=Date.now();
     socket.send(announced?"listening-resumed":"browser");
     announced=true;
     stopStage.hidden=false;
@@ -277,6 +300,7 @@ function listen(){
       else draft+=segment[0].transcript;
     }
     if(!utterance&&!draft) return;
+    quietCount=0;
     if(!ignoreReply||speaking) cancelSpeech();
     clearTimeout(submitTimer);
     words.textContent=(utterance+" "+draft).trim();
@@ -293,7 +317,13 @@ function listen(){
     if(announced && ["no-speech","network"].includes(e.error)){
       transient=e.error;
       gap();
-    }else finish("Browser speech stopped ("+e.error+"). Check microphone access and network.","failed");
+    }else if(announced){
+      const code=["not-allowed","service-not-allowed","audio-capture","language-not-supported"].includes(e.error)
+        ? e.error : "input";
+      pauseInput(code,"Microphone paused ("+code+").");
+    }else finish("Browser speech stopped ("+e.error+"). Check microphone access and network.",
+                 "startup-"+(["not-allowed","service-not-allowed","audio-capture","network"].includes(e.error)
+                              ? e.error : "input"));
   };
   function gap(){
     if(closed || speech!==current) return;
@@ -308,20 +338,25 @@ function listen(){
     route.textContent="";
     route.hidden=true;
     const now=Date.now();
+    // Silence is normal when typing. Back off on immediate empty sessions.
+    const quiet=transient==="no-speech" || (!transient && began && now-began>=4000);
     gaps=gaps.filter(t=>now-t<30000);
-    if(gaps.length>=3){
-      finish("Listening repeatedly interrupted. Check the microphone and network.","failed");
+    if(!quiet && gaps.length>=3){
+      pauseInput(transient==="network"?"network":"interruptions","Listening repeatedly interrupted.");
       return;
     }
-    gaps.push(now);
-    statusLine.textContent="Listening interrupted · motion access off · reconnecting…";
-    restarting=setTimeout(listen, (transient==="network"?750:180)*gaps.length);
+    if(!quiet) gaps.push(now);
+    quietCount=quiet && now-began<1000 ? Math.min(quietCount+1,5) : 0;
+    const delay=quiet ? 180 * (2 ** quietCount) : (transient==="network"?750:180)*gaps.length;
+    statusLine.textContent="Resuming listening · motion access off";
+    restarting=setTimeout(listen, delay);
     clearTimeout(watchdog);
-    watchdog=setTimeout(()=>finish("Could not resume listening. Check microphone access.","failed"),10000);
+    watchdog=setTimeout(()=>pauseInput("timeout","Microphone restart timed out."),delay+10000);
   }
   current.onend=gap;
   try {current.start()} catch (error) {
-    if(!needsClick(current)) finish("Browser speech could not start.","failed");
+    if(announced) pauseInput("input","Microphone restart failed.");
+    else if(!needsClick(current)) finish("Browser speech could not start.","failed");
   }
 }
 function finish(reason,code="end"){
@@ -332,8 +367,8 @@ function finish(reason,code="end"){
   clearTimeout(watchdog);
   alt.hidden=true;
   clearTimeout(submitTimer);
+  if(announced) cancelSpeech();
   if(speech){
-    cancelSpeech();
     speech.onerror=speech.onend=null;
     speech.abort();
   }
@@ -420,12 +455,12 @@ async function receive(e){
       refreshVoices();
       return;
     }
-    if(speech && typeof answer.routeReview==="string"){
+    if(announced && typeof answer.routeReview==="string"){
       route.textContent=answer.routeReview;
       route.hidden=!answer.routeReview;
       return;
     }
-    if(speech){reply(answer);return}
+    if(announced){reply(answer);return}
     await pc.setRemoteDescription({type:"answer",sdp:answer.sdp});
     if(closed) return;
     statusLine.textContent="Allow microphone access in this tab";

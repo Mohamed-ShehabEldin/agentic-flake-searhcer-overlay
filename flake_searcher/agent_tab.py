@@ -483,6 +483,8 @@ class AgentTab(ProviderControls, QWidget):
                 self.line("App", "The dark waveform starts browser speech across tabs. Your browser may send "
                           "audio to its speech service. Final words go to the selected model. "
                           "Expert shows voice options before listening. The white mic fills a draft.")
+                self.line("App", "Direct can connect the saved stage on a first jog request. Opening a port may reset it. "
+                          "Switch to Review to select the port yourself.")
             self.reset_mic()
             return
         self.show_guide(provider, operator, active)
@@ -551,7 +553,9 @@ class AgentTab(ProviderControls, QWidget):
     def reset_mic(self):
         self.dictating = False
         self.talk.setChecked(False)
-        self.voice_status("Browser speech · microphone on · tap waveform to end" if self.native.browser_speech else
+        self.voice_status("Microphone paused · type here" if self.native.browser_speech and self.native.browser_voice.paused else
+                          "Resuming listening · motion off" if self.native.browser_speech and self.native.browser_voice.reconnecting else
+                          "Browser speech · microphone on · tap waveform to end" if self.native.browser_speech else
                           "Live · microphone on · tap waveform to end" if self.native.realtime and (
                           self.native.audio.mic or (self.native.browser_voice and self.native.browser_voice.live))
                           else "Voice chat on" if self.hands_free.isChecked() else "")

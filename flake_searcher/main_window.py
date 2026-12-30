@@ -67,7 +67,8 @@ class MainWindow(QMainWindow):
         self.stop_shortcut = QShortcut(QKeySequence("Esc"), self)
         self.stop_shortcut.activated.connect(self.agent.stop_scan)
         self.tab_widget.addTab(self.agent, "Agent")
-        self.setWindowTitle("Agentic Flake Searcher · Preview")
+        from . import __version__
+        self.setWindowTitle(f"Agentic Flake Searcher · v{__version__}")
         self.window_title_label.setText("Agentic")
         self.expert = QCheckBox("Expert")
         self.expert.setToolTip("Show manual training, detector settings and extra stage controls")

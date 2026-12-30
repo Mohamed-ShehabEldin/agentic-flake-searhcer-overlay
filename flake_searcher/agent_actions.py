@@ -298,7 +298,7 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
                     return "Connection cancelled."
                 mc = dialog.controller
                 if not mc:
-                    return "No matching firmware greeting. Selected ports closed."
+                    return " ".join(dialog.failures) or "No port verified."
                 port = mc.com_port
                 if remember and requested_port == port:
                     reserved = dialog.selected_signature
@@ -315,7 +315,7 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
             # Don't attach a serial device until the expected firmware identifies itself.
             mc = verified_controller(port)
         if not mc.is_connected():
-            return "No matching firmware greeting. Port closed. Check the board, port and reset settings."
+            return getattr(mc, "connection_problem", "") or "Could not verify the stage controller."
         if not unchanged():
             mc.disconnect()
             return "Stage changed. Connection cancelled."

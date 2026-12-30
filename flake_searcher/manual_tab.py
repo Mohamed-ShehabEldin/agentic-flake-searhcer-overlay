@@ -245,7 +245,8 @@ class ManualTab(QWidget):
         self.motion_controller = verified_controller(comPort)
         if not self.motion_controller.is_connected():
             print(f"Failed to connect on {comPort}!")
-            self._set_controller_status("Firmware greeting failed. Check board, port and baud rate. Position unknown", "error")
+            reason = getattr(self.motion_controller, "connection_problem", "") or "Firmware greeting failed."
+            self._set_controller_status(reason + " Position unknown.", "error")
             self._refresh_axis_controls()
             self._refresh_connection_controls()
             self.show_coords()

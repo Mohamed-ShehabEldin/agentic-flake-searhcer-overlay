@@ -268,7 +268,10 @@ exceptions. Keep the original tabs useful for manual work.
   Check each endpoint before starting and every command under the controller
   transaction lock, including after speed ACK. Revoke on Stop or session loss.
   Keep Z outside the voice grant. port_check.py listens on explicitly selected
-  ports or one unique saved USB identity after an explicit connect request.
+  ports or a single saved stage candidate on a local Direct connect request
+  or first explicit directional jog. For serial-less adapters require the
+  prior port mapping and exactly one recognized USB adapter, then verify
+  the greeting. Never queue movement across connection or retry a fault.
   Direct accepts typed or final browser/standard speech requests locally.
   Store dedicated-stage-port.json outside the repository only on explicit
   selection after greeting verification. Reject stale bindings and never
@@ -296,7 +299,9 @@ exceptions. Keep the original tabs useful for manual work.
   speaker selection are independent. The signed-in page can also offer
   explicit ChatGPT live audio. A brief recognition gap within an active call
   drops pending speech, revokes stage access and may resume listening only.
-  Never resume after End, permission denial or socket loss. Report local
+  Silence does not consume the network retry budget. Pause recognition on
+  repeated faults while retaining typed input and spoken output. Never
+  resume automatically after End, permission denial or socket loss. Report local
   playback errors without switching routes. Recognition may use the browser
   vendor's service. Send
   only final utterances to the selected model and synthesize locally.

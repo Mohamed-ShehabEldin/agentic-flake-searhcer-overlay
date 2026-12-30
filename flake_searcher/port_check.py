@@ -8,7 +8,7 @@ from PyQt5.QtCore import Qt, QThread, QTimer
 from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QListWidget,
                              QListWidgetItem, QPushButton, QVBoxLayout)
 
-from .agent_port import verified_controller
+from .agent_port import hint, verified_controller
 from .stage_map import saved_mapping
 from .library import library_root
 from serial.tools import list_ports
@@ -68,12 +68,17 @@ def known_stage():
             if len(rows) != 1:
                 return None
             return rows[0].device, identity
-        for port in ports:
-            if port.vid is None or port.pid is None or not (port.serial_number or "").strip():
-                continue
-            key = f"usb:{port.vid}:{port.pid}:{port.serial_number}"
-            if saved_mapping(key):
-                matches.append((port.device, key))
+        # Legacy Nano mappings can exist only under port:COMn. Use such a
+        # mapping to select a single USB candidate for a receive-only check.
+        # Never infer firmware or direction from the adapter. Skip built-in UARTs.
+        usb = [p for p in ports if p.vid is not None and p.pid is not None]
+        for port in usb:
+            if (port.serial_number or "").strip():
+                key = f"usb:{port.vid}:{port.pid}:{port.serial_number}"
+                if saved_mapping(key):
+                    matches.append((port.device, key))
+            elif (len(usb) == 1 and hint(port) != "Other" and saved_mapping("port:" + port.device)):
+                matches.append((port.device, signature(port)))
     except (OSError, AttributeError, ValueError):
         return None
     return matches[0] if len(matches) == 1 else None
@@ -97,6 +102,7 @@ class PortCheck(QDialog):
         super().__init__(parent)
         self.current = current
         self.controller = self.worker = None
+        self.failures = []
         self.cancelled = False
         self.selected_signature = None
         self.setWindowTitle("Identify controller")
@@ -184,6 +190,7 @@ class PortCheck(QDialog):
 
     def result_ready(self):
         controller = self.worker.controller
+        port = self.worker.port
         self.worker = None
         if controller and controller.is_connected():
             if self.cancelled or not self.current():
@@ -193,6 +200,8 @@ class PortCheck(QDialog):
                 self.controller = controller
                 self.accept()
         else:
+            self.failures.append(getattr(controller, "connection_problem", "")
+                                 or f"{port} · could not verify the controller.")
             self.advance()
 
     def reject(self):
