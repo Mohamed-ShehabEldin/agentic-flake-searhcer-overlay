@@ -259,7 +259,9 @@ exceptions. Keep the original tabs useful for manual work.
   Check each endpoint before starting and every command under the controller
   transaction lock, including after speed ACK. Revoke on Stop or session loss.
   Keep Z outside the voice grant. port_check.py listens on explicitly selected
-  ports only. auto_axes.py checks X then Y inside the local setup grant.
+  ports or one unique saved USB identity after an explicit connect request.
+  Direct is preselected at the top of Agent, with the mic and motors off.
+  auto_axes.py checks X then Y inside the local setup grant.
   Direct mode accepts only final local commands with a session prefix and
   unchanged settings. Model proposals always require review. voice_line.py
   handles short final follow-ups, measured one-field travel and straight passes

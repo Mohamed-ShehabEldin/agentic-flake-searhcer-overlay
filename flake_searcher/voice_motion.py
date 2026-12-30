@@ -5,7 +5,7 @@ from threading import Event
 from time import monotonic
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication, QLabel, QPushButton
+from PyQt5.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from .agent_actions import apply_action, state_key
 from .auto_axes import AxisCheck
@@ -42,13 +42,27 @@ class VoiceMotion:
         self.follow = FollowUps(self)
         self.button = QPushButton("Set up hands-free XY…")
         self.button.clicked.connect(self.setup)
+        self.bar = QWidget()
+        row = QHBoxLayout(self.bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.level = QComboBox()
+        self.level.addItems(["XY · Review", "XY · Direct"])
+        self.level.setCurrentIndex(1)
+        self.level.setAccessibleName("Hands-free XY level")
+        self.level.setToolTip("Direct enables short local commands after setup. Review asks for each route.")
+        self.caption = QLabel("Hands-free · XY off")
+        row.addWidget(self.caption, 1)
+        row.addWidget(self.button, 1)
+        row.addWidget(self.level)
+        self.button.setMinimumWidth(0)
+        self.button.hide()
+        panel.layout_box.insertWidget(0, self.bar)
         self.notice = QLabel()
         self.notice.setWordWrap(True)
         self.notice.setTextFormat(Qt.PlainText)
         self.notice.setStyleSheet("background:#fff2cd;color:#392b0d;padding:4px;")
-        for widget in (self.button, self.notice):
-            panel.layout_box.insertWidget(panel.layout_box.indexOf(panel.option_bar), widget)
-            widget.hide()
+        panel.layout_box.insertWidget(panel.layout_box.indexOf(panel.option_bar), self.notice)
+        self.notice.hide()
 
     def source(self):
         p = self.p
@@ -105,6 +119,7 @@ class VoiceMotion:
         try:
             if (dialog.exec_() and dialog.enable.isEnabled() and dialog.confirm.isChecked()
                     and identity == self.session() and key == state_key(p.host) and self.idle()):
+                self.level.setCurrentIndex(dialog.level.currentIndex())
                 self.arm([box.value() for box in dialog.distances], dialog.rgb,
                          minutes=dialog.minutes.value(), direct=dialog.level.currentIndex() == 1,
                          check=dialog.check)
@@ -126,6 +141,9 @@ class VoiceMotion:
             return
         self.p.dismiss()
         self.p.returns.clear()
+        self.level.setCurrentIndex(int(direct))
+        self.level.setEnabled(False)
+        self.caption.hide()
         self.direct = direct
         self.prefix = str(10 + secrets.randbelow(90)) if direct else None
         self.checking = bool(check)
@@ -182,6 +200,8 @@ class VoiceMotion:
             self.button.setText("Set up hands-free XY…")
             p.line("App", "Hands-free XY off.")
         self.button.hide()
+        self.caption.show()
+        self.level.setEnabled(True)
 
     def valid(self):
         return (self.scope is not None and not self.scope.revoked.is_set()
@@ -191,18 +211,21 @@ class VoiceMotion:
         p = self.p
         if not self.scope:
             enabled = bool(self.session())
-            self.button.setText("Set up hands-free XY…" if enabled else "Connect & set up XY…")
-            self.button.setToolTip('Check selected ports and configure supervised XY control.')
+            self.button.setText("Set up hands-free XY…" if enabled else "Connect XY · may reset…")
+            self.button.setToolTip("Direct checks a unique saved USB controller, otherwise select idle "
+                                   "ports. Opening a port may reset it. No motor commands during connection.")
             self.button.setEnabled(self.idle())
-            self.button.setVisible(bool(self.source()))
+            listening = bool(self.source())
+            self.caption.setVisible(not listening)
+            self.button.setVisible(listening)
             return
         if not self.valid():
             self.end()
             return
         self.button.setEnabled(True)
-        status = ("Checking directions" if self.checking else
-                  f"Direct · say “Stage {self.prefix} …”" if self.direct else "Review")
-        self.button.setText("End XY control · " + status)
+        status = (" · Checking axes" if self.checking else
+                  f" · say “Stage {self.prefix} …”" if self.direct else "")
+        self.button.setText("End XY" + status)
         self.button.setToolTip("Ends motor access only. Conversation stays on.")
         self.button.show()
         if self.checking:

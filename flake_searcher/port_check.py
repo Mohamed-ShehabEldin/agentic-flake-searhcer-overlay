@@ -1,9 +1,26 @@
 """Check only operator-selected ports, one at a time, by receiving the startup banner."""
-from PyQt5.QtCore import Qt, QThread
+from PyQt5.QtCore import Qt, QThread, QTimer
 from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QListWidget,
                              QListWidgetItem, QPushButton, QVBoxLayout)
 
 from .agent_port import verified_controller
+from .stage_map import saved_mapping
+from serial.tools import list_ports
+
+
+def known_stage():
+    """Require one unambiguous saved USB identity. A COM number can be reused."""
+    matches = []
+    try:
+        for port in list_ports.comports():
+            if port.vid is None or port.pid is None or not (port.serial_number or "").strip():
+                continue
+            key = f"usb:{port.vid}:{port.pid}:{port.serial_number}"
+            if saved_mapping(key):
+                matches.append((port.device, key))
+    except (OSError, AttributeError, ValueError):
+        return None
+    return matches[0] if len(matches) == 1 else None
 
 
 class Listen(QThread):
@@ -50,12 +67,25 @@ class PortCheck(QDialog):
         self.ports.itemChanged.connect(lambda: self.start.setEnabled(bool(self.selected())))
         self.resize(480, 330)
 
+    def match_saved(self):
+        identity = known_stage()
+        if identity:
+            for i in range(self.ports.count()):
+                item = self.ports.item(i)
+                if item.data(Qt.UserRole) == identity[0]:
+                    item.setCheckState(Qt.Checked)
+                    self.ports.setEnabled(False)
+                    original = self.current
+                    self.current = lambda: original() and known_stage() == identity
+                    QTimer.singleShot(0, self.begin)
+                    break
+
     def selected(self):
         rows = (self.ports.item(i) for i in range(self.ports.count()))
         return [item.data(Qt.UserRole) for item in rows if item.checkState() == Qt.Checked]
 
     def begin(self):
-        if not self.worker and self.selected():
+        if self.isVisible() and not self.worker and self.selected():
             self.start.setEnabled(False)
             self.ports.setEnabled(False)
             self.queue = self.selected()

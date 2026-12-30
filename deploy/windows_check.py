@@ -59,6 +59,7 @@ def main():
         assert window.tab_widget.currentWidget() is window.agent and not window.expert.isChecked()
         assert window.hands_free.isChecked() and not window.agent.hands_free.isChecked()
         assert window.agent.voice_motion.scope is None
+        assert window.agent.voice_motion.level.currentIndex() == 1
         assert window.agent.options == ("List models", "Check view", "Start scan")
         for i in range(window.tab_widget.count()):
             window.tab_widget.setCurrentIndex(i)

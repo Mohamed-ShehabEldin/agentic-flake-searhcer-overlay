@@ -352,11 +352,14 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    visible and stay at the microscope. Anyone audible could issue a command.
    Browser recognition may send audio, including spoken codes, to its service.
 2. In a temporary model chat choose the dark waveform and **Start browser speech**.
-   Return to Agent. If disconnected, choose **Connect & set up XY…**. Select only
-   idle ports you know can safely reset. The app listens on those ports, in order,
-   until one gives the exact firmware greeting. It sends no test commands.
-3. In **Set up hands-free XY…** enter the four distances you checked clear in raw
-   motor steps from here. Zero blocks that direction from the starting point.
+   Return to Agent. **XY · Direct** is preselected at the top of the tab. Only
+   when a reset is safe, choose **Connect XY · may reset…**. Direct selects a
+   unique saved USB identity automatically. If no unique match exists or you
+   selected Review, choose only idle, reset-safe ports. The app listens for
+   an exact firmware greeting on those ports in order. It sends no test commands.
+3. In **Set up hands-free XY…** verify the four distances in raw motor steps
+   from here. Direct suggests one Stage increment in each direction. You can
+   link all four values and enter a distance once. Zero blocks that direction.
    Check the entire rectangle, allowing for backlash. For edges or smart scans,
    click bare chip and verify the green mask. If directions are unknown, use a
    textured field. **Start direction check** moves positive X then positive Y
@@ -366,7 +369,7 @@ with 10 minutes selected initially. Conversation can continue after it ends.
 4. Choose **Review each route** or **Direct commands**. With known directions,
    **Enable XY** starts the session without moving. Say **stop** to end travel.
 
-**Review** is the initial level. Ask in your own words. Read the signed steps and
+**Review** asks for each route. Ask in your own words. Read the signed steps and
 speed in Agent or the browser. Say **approve** and the four displayed digits,
 or **cancel**. Changing the request invalidates the code. The app handles codes
 locally and leaves them out of spoken replies and model requests.
@@ -380,7 +383,7 @@ A jog uses up to 6,000 steps. A leg, frame or line uses at most 20,000 within th
 cleared area. A missing direction requires a previous straight move. Camera-guided
 frames and lines shorten the increment based on measured image motion and can
 slow to half speed near the target overlap. Model-generated routes still need
-spoken review. Use **End XY control** to disarm without ending conversation.
+spoken review. Use **End XY** to disarm without ending conversation.
 
 | Example request | What to check |
 | --- | --- |

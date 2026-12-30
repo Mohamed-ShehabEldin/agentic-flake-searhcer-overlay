@@ -28,6 +28,7 @@ class VoiceSetup(QDialog):
         layout.addLayout(controls)
         self.level = QComboBox()
         self.level.addItems(["Review each route", "Direct commands"])
+        self.level.setCurrentIndex(panel.voice_motion.level.currentIndex())
         self.minutes = QSpinBox()
         self.minutes.setRange(1, 60)
         self.minutes.setValue(10)
@@ -56,7 +57,7 @@ class VoiceSetup(QDialog):
         else:
             note(axes.describe())
         note(f"Clear travel from X {start[0]}, Y {start[1]} in motor steps. "
-             "Zero blocks that direction. Check the entire rectangle including backlash.")
+             "Check all four distances including backlash. Zero blocks that direction.")
         self.distances = []
         grid = QGridLayout()
         layout.addLayout(grid)
@@ -64,9 +65,24 @@ class VoiceSetup(QDialog):
             box = QSpinBox()
             box.setRange(0, MAX_SEARCH_STEPS)
             box.setAccessibleName(name + " clear steps")
+            if self.level.currentIndex():
+                n = values[name[-1]]["steps"]
+                if float(n).is_integer() and 1 <= n <= 6000:
+                    box.setValue(int(n))
             grid.addWidget(QLabel(name), i//2, 2*(i%2))
             grid.addWidget(box, i//2, 2*(i%2)+1)
             self.distances.append(box)
+        self.link = QCheckBox("Apply the next distance I edit to all four directions")
+        layout.addWidget(self.link)
+        def sync(value):
+            if self.link.isChecked():
+                for field in self.distances:
+                    if field.value() != value:
+                        previous = field.blockSignals(True)
+                        field.setValue(value)
+                        field.blockSignals(previous)
+        for field in self.distances:
+            field.valueChanged.connect(sync)
         self.rgb = None
         self.frame = frame
         self.info = note("Optional for Smart Scan and edges. Click bare chip below and verify the green area."

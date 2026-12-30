@@ -63,6 +63,7 @@ class VoiceMotionTest(TestCase):
             QTest.mouseClick(dialog.image, Qt.LeftButton)
             dialog.confirm.setChecked(True)
             dialog.enable.click()
+        self.v.level.setCurrentIndex(0)
         QTimer.singleShot(20, fill)
         self.v.setup()
         self.assertEqual(self.v.rgb, self.rgb)
@@ -497,3 +498,57 @@ class VoiceMotionTest(TestCase):
         speeds = [c.kwargs["speed"] for c in move.call_args_list]
         self.assertEqual(max(speeds), .04)
         self.assertLess(speeds[-1], speeds[0])
+
+    def test_direct_default_at_top_and_linked_limits(self):
+        self.assertTrue(self.v.level.isVisible())
+        self.assertEqual(self.v.level.currentIndex(), 1)
+        self.assertIsNone(self.v.scope)
+        self.assertLess(self.v.level.mapTo(self.p, self.v.level.rect().center()).y(), self.p.provider.y())
+        from flake_searcher.voice_setup import VoiceSetup
+        dialog = VoiceSetup(self.p, (0,0), self.frame)
+        self.assertEqual(dialog.level.currentIndex(), 1)
+        self.assertFalse(dialog.enable.isEnabled())
+        dialog.link.setChecked(True)
+        dialog.confirm.setChecked(True)
+        dialog.distances[2].setValue(12000)
+        self.assertFalse(dialog.confirm.isChecked())
+        self.assertEqual([b.value() for b in dialog.distances], [12000]*4)
+        dialog.reject()
+        self.assertFalse(self.mc.ser.writes)
+
+    def test_known_stage_requires_unique_usb_identity(self):
+        from types import SimpleNamespace
+        from flake_searcher.port_check import known_stage, PortCheck
+        stage = SimpleNamespace(vid=10, pid=23, serial_number="123", device="COM4")
+        other = SimpleNamespace(vid=10, pid=23, serial_number=None, device="COM2")
+        with patch("flake_searcher.port_check.list_ports.comports") as enum, \
+                patch("flake_searcher.port_check.saved_mapping", return_value=Axes("right","up")), \
+                patch("flake_searcher.port_check.verified_controller", return_value=self.mc) as check:
+            enum.return_value = [other]
+            self.assertIsNone(known_stage())
+            enum.return_value = [stage, stage]
+            self.assertIsNone(known_stage())
+            enum.return_value = [other, stage]
+            self.assertEqual(known_stage(), ("COM4","usb:10:23:123"))
+            dlg = PortCheck(self.p, {"a":"COM2","b":"COM4"}, 250000, lambda: True)
+            dlg.match_saved()
+            QTimer.singleShot(2000, dlg.reject)
+            self.assertTrue(dlg.exec_())
+            check.assert_called_once_with("COM4")
+            self.assertFalse(self.mc.ser.writes)
+
+    def test_direct_move_up_uses_local_route_only_after_setup(self):
+        self.p.host.manual_tab.y_angle_bx.setValue(6000)
+        self.p.host.manual_tab.y_speed_bx.setValue(.4)
+        self.mc.ser.delay = .0005
+        with patch.object(self.r, "ask") as ask:
+            self.bridge.heard("move up")
+            ask.assert_called_once_with("move up")
+            ask.reset_mock()
+            self.assertFalse(self.mc.ser.writes)
+            self.v.arm([6000]*4, None, direct=True)
+            self.bridge.heard(f"Stage {self.v.prefix}, move up")
+            self.assertIsNotNone(self.p.travel.active)
+            self.t.wait()
+            self.assertEqual(self.mc.get_y(), 6000)
+            ask.assert_not_called()

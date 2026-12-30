@@ -28,7 +28,7 @@ and redo plan edits. This cannot reverse physical travel.
 
 ## Moving by voice
 
-Start browser speech and choose **Connect & set up XY…** or
+Start browser speech and choose **Connect XY · may reset…** or
 [Set up hands-free XY…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
 “Could you do just the first row, eight pictures across?” can produce a grid
 proposal. “Actually make that six” can revise it. Verify the latest route in

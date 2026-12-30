@@ -111,6 +111,7 @@ class MainWindow(QMainWindow):
             self.agent.voice_motion.end()
             self.agent.hands_free.setChecked(False)
         self.agent.hands_free.setVisible(enabled)
+        self.agent.voice_motion.bar.setVisible(enabled)
         self.agent.voice_motion.refresh()
 
     def set_expert(self, enabled):

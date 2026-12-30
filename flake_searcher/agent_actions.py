@@ -270,6 +270,8 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
         if select_ports:
             from .port_check import PortCheck
             dialog = PortCheck(panel, choices, baud, unchanged)
+            if panel.voice_motion.level.currentIndex() == 1:
+                dialog.match_saved()
             try:
                 if not dialog.exec_():
                     return "Connection cancelled."
