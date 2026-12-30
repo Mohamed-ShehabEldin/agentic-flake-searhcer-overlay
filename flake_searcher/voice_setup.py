@@ -12,6 +12,15 @@ from .chip_scan import ChipPlan
 from .stage_map import MAX_SEARCH_STEPS
 
 
+def sample_patch(frame, x, y):
+    patch = frame[max(0,y-3):y+4, max(0,x-3):x+4]
+    rgb = tuple(map(int, np.median(patch, axis=(0, 1))))
+    mask = ChipPlan(rgb).validate().mask(frame)
+    if mask.mean() < .08:
+        raise ValueError("Too little chip. Choose a different bare patch.")
+    return rgb, mask
+
+
 class VoiceSetup(QDialog):
     def __init__(self, panel, start, frame):
         super().__init__(panel)
@@ -131,13 +140,9 @@ class VoiceSetup(QDialog):
         self.confirm.setChecked(False)
         h, w = self.frame.shape[:2]
         x, y = int(event.x()*w/self.image.width()), int(event.y()*h/self.image.height())
-        patch = self.frame[max(0,y-3):y+4, max(0,x-3):x+4]
         self.rgb = None
         try:
-            rgb = tuple(map(int, np.median(patch, axis=(0, 1))))
-            mask = ChipPlan(rgb).validate().mask(self.frame)
-            if mask.mean() < .08:
-                raise ValueError("Too little chip. Click a different bare patch.")
+            rgb, mask = sample_patch(self.frame, x, y)
             self.paint_sample(mask)
             self.rgb = rgb
             self.info.setText(f"Green covers {mask.mean():.0%}. Verify it follows the chip.")

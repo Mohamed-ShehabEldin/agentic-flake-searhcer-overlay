@@ -12,6 +12,7 @@ from .auto_axes import AxisCheck
 from .motion_draft import DIRECTIONS, stage_values, stage_settings
 from .voice_routes import Permit, review
 from .voice_setup import VoiceSetup
+from .spoken_setup import SpokenSetup
 from .voice_workflow import Workflow
 from .voice_line import FollowUps, shortcut, plan
 
@@ -42,6 +43,7 @@ class VoiceMotion:
         self.prefix = None
         self.follow = FollowUps(self)
         self.workflow = Workflow(self)
+        self.spoken = SpokenSetup(self)
         self.button = QPushButton("Set up motion…")
         self.button.clicked.connect(self.setup)
         self.bar = QWidget()
@@ -60,6 +62,8 @@ class VoiceMotion:
         self.button.setMinimumWidth(0)
         self.button.hide()
         panel.layout_box.insertWidget(0, self.bar)
+        self.notice_text = ""
+        self.compact_hidden = []
         self.notice = QLabel()
         self.notice.setWordWrap(True)
         self.notice.setTextFormat(Qt.PlainText)
@@ -140,7 +144,9 @@ class VoiceMotion:
                                       still_current=current, requested_port=port, automatic_only=bool(spoken or prepare),
                                       remember=action == "remember")
                 if prepare and p.host.autoscan_tab._controller_ready():
-                    status += f" Use Set up motion to check directions and travel before moving {prepare[1]}. No move queued."
+                    status += f" Say set up motion to check directions and travel before moving {prepare[1]}. No move queued."
+                elif p.host.autoscan_tab._controller_ready():
+                    status += " Say set up motion to use saved directions or check directions to measure them by camera."
             except (OSError, RuntimeError, ValueError):
                 status = "Connection failed. Check the stage and USB cable."
             p.refresh()
@@ -152,6 +158,7 @@ class VoiceMotion:
         return True
 
     def setup(self):
+        self.spoken.clear()
         if self.scope:
             self.end()
             return
@@ -230,10 +237,29 @@ class VoiceMotion:
         self.refresh()
 
     def show(self, message):
-        self.notice.setText(message)
+        self.notice_text = message
+        self.fit_notice()
         self.notice.setVisible(bool(message))
         if self.p.native.browser_speech:
             self.p.native.browser_voice.show_route(message)
+
+    def fit_notice(self):
+        p, text = self.p, self.notice_text
+        compact = bool(text and p.height() < 530)
+        if compact and not self.compact_hidden:
+            for widget in (p.provider, p.account, p.clear, p.model, p.effort, p.offline_btn, self.bar):
+                if not widget.isHidden():
+                    widget.hide()
+                    self.compact_hidden.append(widget)
+        elif not compact and self.compact_hidden:
+            for widget in self.compact_hidden:
+                widget.show()
+            self.compact_hidden.clear()
+        if compact and self.spoken.pending:
+            # The full summary remains in the scrollable chat and the browser.
+            text = text.split("\n")[-1]
+        if self.notice.text() != text:
+            self.notice.setText(text)
 
     def clear(self):
         self.offer = self.route = self.code = None
@@ -241,6 +267,7 @@ class VoiceMotion:
             self.show("")
 
     def end(self, *, stop=True):
+        self.spoken.clear()
         self.workflow.reset()
         if self.scope:
             self.scope.revoked.set()
@@ -270,6 +297,8 @@ class VoiceMotion:
 
     def refresh(self):
         p = self.p
+        if self.spoken.pending and not self.spoken.current():
+            self.spoken.clear()
         if not self.scope:
             enabled = bool(self.session())
             self.button.setText("Set up motion…" if enabled else "Connect · reset…")
@@ -311,13 +340,20 @@ class VoiceMotion:
         if len(self.used) >= 9000:
             self.end()
             return
+        code = self.new_code()
+        self.route, self.code = route, code
+        # Keep approval digits out of speech synthesis, chat and model tools.
+        self.show(route.label + "\nCheck path. Say “approve " + " ".join(code) + "” or “cancel”.")
+
+    def new_code(self):
+        if len(self.used) >= 9000:
+            self.end()
+            raise ValueError("Start a fresh session.")
         code = str(1000 + secrets.randbelow(9000))
         while code in self.used:
             code = str(1000 + secrets.randbelow(9000))
         self.used.add(code)
-        self.route, self.code = route, code
-        # Never put the challenge in the chat, speech synthesis or model tools.
-        self.show(route.label + "\nCheck path. Say “approve " + " ".join(code) + "” or “cancel”.")
+        return code
 
     def completed(self, job):
         if not self.scope:
@@ -378,6 +414,30 @@ class VoiceMotion:
     def heard(self, words):
         phrase = words.casefold().strip().rstrip(".!?")
         p = self.p
+        nav = re.fullmatch(r"(?:show|open|go to|switch to|return to) (?:the )?(stage|find|train|training|scan|agent)(?: tab| panel)", phrase)
+        if nav and p.call_active() and p.host.hands_free.isChecked():
+            if self.idle() and not p.pending:
+                tab = {"stage":p.host.manual_tab, "find":p.host.A_Eye_Tab, "train":p.host.ai_tab,
+                       "training":p.host.ai_tab, "scan":p.host.autoscan_tab, "agent":p}
+                p.host.tab_widget.setCurrentWidget(tab[nav[1]])
+                self.workflow.speak(nav[1].capitalize()+" tab.")
+            else:
+                p.line("App", "Finish or cancel the current task before switching tabs.")
+            return True
+        if phrase in ("mute replies", "mute your voice", "text replies only", "turn off spoken replies",
+                      "unmute replies", "speak replies", "turn on spoken replies", "read replies aloud"):
+            enabled = phrase in ("unmute replies", "speak replies", "turn on spoken replies", "read replies aloud")
+            (p.call_speak if p.native.realtime else p.speak).setChecked(enabled)
+            p.line("App", "Spoken replies on." if enabled else "Text replies only. Still listening.")
+            return True
+        try:
+            result = self.spoken.handle(words)
+        except (ValueError, OSError, RuntimeError) as exc:
+            self.spoken.clear()
+            result = str(exc) if isinstance(exc, ValueError) else "Setup failed. Check Stage."
+        if result is not None:
+            self.workflow.speak(result)
+            return True
         if self.request_connection(words, spoken=True):
             return True
         if (not self.checking and self.source() and not modal() and not p.native.busy

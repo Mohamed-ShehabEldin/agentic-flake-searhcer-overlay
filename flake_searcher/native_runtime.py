@@ -404,7 +404,8 @@ class NativeSession(QObject):
         elif kind in ("error", "closed"):
             self.fail(service_message(params.get("message"), "Live audio closed. Check OpenAI API realtime access and billing."))
         elif kind == "outputAudio/delta":
-            self.audio.playback(params["audio"])
+            if self.panel.call_speak.isChecked():
+                self.audio.playback(params["audio"])
         elif kind == "itemAdded" and isinstance(params.get("item"), dict):
             if params["item"].get("type") in ("input_audio_buffer.speech_started", "speech_started"):
                 self.audio.interrupt()

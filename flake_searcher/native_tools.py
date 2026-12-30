@@ -289,7 +289,7 @@ class NativeTools(InstrumentTools):
                              voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
                                         level="direct" if p.voice_motion.level.currentIndex() else "review",
                                         save_line_hits=p.voice_motion.follow.detect,
-                                        speak_replies=p.speak.isChecked(),
+                                        speak_replies=(p.call_speak if p.native.realtime else p.speak).isChecked(),
                                         interrupt_during_playback=p.interrupt_voice,
                                         realtime=self.runtime.realtime,
                                         personal_stop_phrase_count=len(p.lab.stops)),

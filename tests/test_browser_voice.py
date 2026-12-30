@@ -106,9 +106,12 @@ class LiveVoiceTest(unittest.TestCase):
         unlock.onclick();
         check(unlock.hidden && played[5].text==="Later.");
         played[5].onstart();played[5].onend();
-        available=[];reply({turn:3,done:"Missing."});timer();
+        muted=true;reply({turn:3,done:"Caption only."});
+        check(played.length===6 && words.textContent==="Caption only.");
+        muted=false;
+        available=[];reply({turn:4,done:"Missing."});timer();
         check(sent.pop()==="audio-missing" && !speaking);
-        available=[local];reply({turn:4,done:"Recovered."});
+        available=[local];reply({turn:5,done:"Recovered."});
         played[6].onstart();played[6].onend();
         check(sent.pop()==="audio-ready" && !speaking);
         """)
@@ -133,6 +136,33 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertTrue(p.playback.isHidden())
         self.speak.assert_not_called()
         self.rpc.assert_not_called()
+
+    def test_call_output_toggle_leaves_input_and_provider_intact(self):
+        import json
+        p = self.p
+        p.hands_free.click()
+        bridge = self.r.browser_voice
+        bridge.page = page = Mock()
+        bridge.receive(page, "browser")
+        self.assertTrue(p.call_speak.isVisible())
+        self.assertTrue(p.call_speak.isChecked())
+        with patch.object(self.r,"ask") as ask:
+            bridge.receive(page,"final mute replies")
+            self.assertFalse(p.call_speak.isChecked())
+            self.assertTrue(json.loads(page.sendTextMessage.call_args.args[0])["muted"])
+            self.assertTrue(p.call_active())
+            self.assertIs(self.r.browser_voice,bridge)
+            p.call_speak.click()
+            self.assertFalse(json.loads(page.sendTextMessage.call_args.args[0])["muted"])
+            bridge.receive(page,"final text replies only")
+            bridge.receive(page,"final speak replies")
+            self.assertTrue(p.call_speak.isChecked())
+            ask.assert_not_called()
+            bridge.receive(page,"final still here")
+            ask.assert_called_once_with("still here")
+        bridge.receive(page, "end")
+        self.assertTrue(p.call_speak.isHidden())
+        self.speak.assert_not_called()
 
     def test_listening_recovers_only_within_the_active_call(self):
         from PyQt5.QtQml import QJSEngine
@@ -174,10 +204,17 @@ class LiveVoiceTest(unittest.TestCase):
             """speech.onerror({error:"not-allowed"});
                check(!closed && !speech && !timers.some(Boolean) && sent.pop()==="paused-not-allowed");
                end.onclick();check(closed);""",
-            """for(let i=0;i<15;i++){speech.onerror({error:"no-speech"});fire()}
-               check(!closed && listeners.length===16);
+            """for(let i=0;i<1440;i++){speech.onerror({error:"no-speech"});fire()}
+               check(!closed && listeners.length===1441);
                finalText("still here");fire();check(sent.pop()==="final still here");
                end.onclick();check(closed&&!timers.some(Boolean));""",
+            """for(let i=0;i<20;i++){
+                 speech.onerror({error:"network"});
+                 let next=timers.filter(Boolean).sort((a,b)=>a.ms-b.ms)[0];
+                 check(next.ms===Math.min(30000,750*2**i));fire()
+               }
+               finalText("i am back");fire();check(sent.pop()==="final i am back");
+               speech.onerror({error:"network"});end.onclick();check(closed&&!timers.some(Boolean));""",
             """announced=false;automatic=true;speech.onerror({error:"not-allowed"});
                check(!closed && !speech && !browser.hidden && !timers.some(Boolean));
                browser.onclick();check(announced && listeners.length===2);""",
@@ -264,6 +301,21 @@ class LiveVoiceTest(unittest.TestCase):
         sock.close()
         self.wait(lambda: not r.realtime)
         self.assertFalse(p.hands_free.isChecked())
+
+    def test_spoken_tab_round_trip_keeps_voice(self):
+        p = self.p
+        p.hands_free.click()
+        b = self.r.browser_voice
+        b.page = Mock()
+        b.receive(b.page, "browser")
+        for name, target in (("Stage", p.host.manual_tab), ("Find", p.host.A_Eye_Tab),
+                             ("Train", p.host.ai_tab), ("Scan", p.host.autoscan_tab), ("Agent", p)):
+            b.receive(b.page, "final Switch to the "+name+" tab.")
+            QTest.qWait(20)
+            self.assertIs(p.host.tab_widget.currentWidget(), target)
+            self.assertIs(self.r.browser_voice, b)
+            self.assertTrue(b.live)
+        self.assertFalse(p.host.manual_tab.motion_controller.ser.writes)
 
     def test_one_call_survives_stage_connection_and_tabs(self):
         from flake_searcher.native_tools import NativeTools

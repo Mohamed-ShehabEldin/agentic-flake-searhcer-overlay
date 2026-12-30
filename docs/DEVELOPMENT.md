@@ -174,3 +174,11 @@ clipped frames abort the sweep. An endpoint maximum or at most 5% contrast
 between scores returns to the original plane. A hardware or capture fault
 halts further motion. Test these assumptions against the actual camera
 and stage before using the feature on a sample.
+
+## Browser continuity check
+
+Run `python tools/voice_soak.py --turns 300 --period 3000` in the test
+environment with Chrome or Edge installed. This exercises a real local browser
+socket, a tab switch, scripted recognition gaps, transient network errors and
+mute changes. It substitutes synthetic input, output and model replies.
+Check the actual microphone, provider, speakers and stage separately.

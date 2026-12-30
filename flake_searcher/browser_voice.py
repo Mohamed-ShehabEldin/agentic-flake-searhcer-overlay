@@ -171,6 +171,8 @@ class BrowserVoice(QObject):
             r.end_voice()
         elif data in ("audio-missing", "audio-blocked", "audio-failed", "audio-playing", "audio-ready"):
             panel = r.panel
+            if not panel.call_speak.isChecked() and self.live:
+                return
             if data in ("audio-playing", "audio-ready"):
                 panel.playback.setText("Speaking…" if data == "audio-playing" else "Call audio")
                 self.audio_problem = None
@@ -188,6 +190,8 @@ class BrowserVoice(QObject):
             self.speech = True
             r.deadline = None
             self.live = True
+            if not r.panel.call_speak.isChecked():
+                self.set_output(False)
             r.timer.stop()
             r.busy = False
             r.panel.busy(False)
@@ -234,6 +238,8 @@ class BrowserVoice(QObject):
             self.heard(words.strip())
         elif data == "live" and self.started and self.answer and not self.live:
             self.live = True
+            if not r.panel.call_speak.isChecked():
+                self.set_output(False)
             r.timer.stop()
             r.busy = False
             r.panel.busy(False)
@@ -268,6 +274,10 @@ class BrowserVoice(QObject):
             return
         p.line("You", words)
         r.ask(words)
+
+    def set_output(self, enabled):
+        if self.page and not self.closed and self.live:
+            self.page.sendTextMessage(json.dumps({"muted": not enabled}))
 
     def show_route(self, message):
         # Separate from the model turn and synthesizer. Do not speak the challenge.

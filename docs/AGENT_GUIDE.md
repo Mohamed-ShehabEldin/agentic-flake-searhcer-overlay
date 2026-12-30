@@ -366,7 +366,18 @@ needed for these requests in browser speech or standard hands-free.
 - Use “scroll up”, “bottom of chat” or “show scan folders”. Folder links
   remain local. Sign-in, file selection and sharing still use on-screen controls.
 
-Direct applies an explicit bundled detector choice. **Hands-free · Review**
+- Say “mute replies” to read while the mic stays on, or “speak replies”.
+  Try “switch to the Stage tab” and “show Agent tab”. Return to Agent
+  for local controls. Switching away ends motion permission.
+- Place a personal detector such as `Mohamed thin hBN 5x.flake.json` directly
+  in `%USERPROFILE%\Agentic Flake Searcher\models` on Windows. Say “list
+  my models” or “load Mohamed’s thin hBN model”. Matching uses the filename,
+  display name, material synonyms, method and objective. Ask for “the CNN
+  model for thin boron nitride at 5x” to search the bundled models too.
+  When several match, select by spoken number. Custom neural archives still
+  require a trusted file selection in Find.
+
+Direct applies an explicit detector choice. **Hands-free · Review**
 asks first. A model suggestion during browser speech also requires “use that
 detector” or “cancel” within one minute. More conversational wording can go
 to your selected model. Spoken input may go to the browser recognition service.
@@ -397,14 +408,25 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    serial numbers can look alike. Say “forget stage port” before reusing the
    port or changing hardware. A missing or changed reservation blocks automatic
    selection. The reservation grants no travel permission.
-3. In **Set up motion…** verify the four distances in raw motor steps
+3. Say “read stage settings” or “set both axes to 3000 steps at 0.2
+   revolutions per second”. “Set up motion” uses those panel values.
+   To remeasure even a known mapping say “check motor directions”.
+   Add “with 12000 steps each way for 10 minutes” only if that entire
+   area is clear. Check the displayed summary, then say “confirm clearance”
+   and its four digits, or “cancel”. The review expires in a minute.
+   For a corner or smart scan, say “sample bare chip at center” or name a
+   bare quarter such as “top right”. Try “find top left corner” and revise
+   with “change to the right edge” before approving the route.
+
+   Alternatively, in **Set up motion…** verify the four distances in raw motor steps
    from here. Direct suggests one Stage increment in each direction. You can
    link all four values and enter a distance once. Zero blocks that direction.
    Check the entire rectangle, allowing for backlash. For edges or smart scans,
    click bare chip and verify the green mask. If directions are unknown, use a
    textured field. **Start direction check** moves positive X then positive Y
-   by the displayed amounts, up to 1,000 steps each. Two settled measurements
-   must agree for each axis. The stage stays at its new counts. The mapping
+   by the displayed Stage amounts up to 6,000 steps per axis. Each segment
+   covers at most 1,000 steps. Two settled measurements must agree on
+   direction for each segment. The stage stays at its new counts. The mapping
    lasts for this connection. Failed checks end access without a retry.
 4. Choose **Review each route** or **Direct commands**. With known directions,
    **Enable XY** starts the session without moving. Say **stop** to end travel.
@@ -472,14 +494,15 @@ Direct live audio has no access to the spoken code path.
 In a temporary model chat the **dark waveform** defaults to **Browser speech**.
 Recognition starts with the browser language. Enable **Expert** first to choose a different recognition
 language if needed. **Test speaker** plays a local sample without microphone
-access. Your call speaks automatically. Its audio status replaces **Speak replies**
-during the call. If you see **Check audio**, look for the cause in Agent.
+access. Your call speaks automatically. Uncheck **Speak replies** or say “mute replies”
+to read responses while listening continues. If you see **Check audio**, look for the cause in Agent.
 For natural language switching with ChatGPT, choose **Start ChatGPT live audio**
 on the Expert page. This sends continuous audio to OpenAI and keeps movement
 approvals on screen. Browser speech uses one recognition language per call.
 Use **Enable sound** if the browser blocks playback. Silence can restart
 listening during the call. A listening gap cancels pending speech and ends
-hands-free motion access. After repeated errors, type in Agent or click
+hands-free motion access. Network errors retry within an active call, with
+delays up to 30 seconds. If listening pauses after other errors, type in Agent or click
 **Resume microphone** in the browser. Ending the call stops retries.
 
 Select a local reply voice on the Expert browser page. Agentic remembers it across

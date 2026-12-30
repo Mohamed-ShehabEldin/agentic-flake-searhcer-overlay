@@ -219,6 +219,10 @@ class AxisGuide:
         c = self.requested
         target = c + (" corner" if c in CORNERS else " edge")
         order = "Search vertically first, then horizontally." if c in CORNERS else "Search one axis only."
+        if self.panel.voice_motion.valid() and self.panel.voice_motion.rgb is not None:
+            self.propose("corner", f"Find the {target}. {order} Check the route before travel.",
+                         f"Preview {c}…", c)
+            return
         self.propose("corner", f"Find the {target} from inside one chip. {order} "
                      "Verify motion after each increment. Review X and Y limits. "
                      "Pick bare chip and verify limits in the preview.", f"Preview {c}…", c)

@@ -338,6 +338,8 @@ class ScanConversation:
         speed = min(.4, x["rev_s"], y["rev_s"])
         from .scan_files import preference
         return QuickScan(axes=axes, corner=self.panel.axes.corner(), save_all=preference(self.scan.saving_mode()),
+                         framing=self.scan.framing.isChecked(), overlap=self.scan.overlap.value(),
+                         boundary="base" if self.scan.boundary.currentIndex() else "edge",
                          stage_pitch=tuple(int(v["steps"]) if float(v["steps"]).is_integer() else 0
                                            for v in (x, y)),
                          initial_rates=(min(.4, x["rev_s"]), min(.4, y["rev_s"])), sx=speed, sy=speed)

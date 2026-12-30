@@ -36,7 +36,9 @@ offline. Review adds a spoken confirmation for detector changes.
 ## Moving by voice
 
 Start browser speech. When a reset is safe, say “connect stage” in Direct.
-You can also choose **Connect · reset…** or
+Say “read stage settings”, then “set up motion” or “check motor directions”
+to measure both axes from the live view. Review the travel area and speak
+the displayed clearance code. You can also choose **Connect · reset…** or
 [Set up motion…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
 “Could you do just the first row, eight pictures across?” can produce a grid
 proposal. “Actually make that six” can revise it. Verify the latest route in
@@ -221,7 +223,8 @@ OpenAI API, Claude, DeepSeek and Ollama the dark waveform opens a one-use
 loopback page and starts listening after authentication. Allow browser access
 if prompted. Enable Expert before starting to choose a language and reply voice.
 **Test speaker** plays a sample with the microphone off. Select **Start browser speech**
-for automatic spoken replies. During a call the audio status replaces **Speak replies**.
+for automatic spoken replies. Say “mute replies” or uncheck **Speak replies** to read silently.
+Say “speak replies” to restore audio.
 If you see **Check audio**, look for the specific reason in Agent.
 A temporary recognition interruption can restart listening within the same call.
 It cancels pending speech and hands-free travel access.

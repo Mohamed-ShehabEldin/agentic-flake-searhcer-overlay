@@ -860,3 +860,161 @@ class VoiceMotionTest(TestCase):
         self.assertFalse(result["isError"], result)
         self.wait_for_find()
         self.assertFalse(self.mc.ser.writes)
+
+    def test_spoken_setup_check_both_motors_from_live_stage_values(self):
+        self.prepare_auto()
+        hear = self.bridge.heard
+        stage = self.p.host.manual_tab
+        stage.x_angle_bx.setValue(6)
+        stage.x_speed_bx.setValue(.13)
+        stage.y_angle_bx.setValue(8)
+        stage.y_speed_bx.setValue(.31)
+        with (patch.object(self.r, "ask") as ask,
+              patch.object(self.mc, "move_x", wraps=self.mc.move_x) as x,
+              patch.object(self.mc, "move_y", wraps=self.mc.move_y) as y):
+            hear("Check the motor directions with 500 steps for 20 minutes")
+            proposal = self.v.spoken.pending
+            self.assertEqual(proposal.check.steps, (6,8))
+            self.assertEqual(proposal.check.speeds, (.13,.31))
+            self.assertFalse(self.mc.ser.writes)
+            self.assertNotIn(proposal.code, self.p.log.toPlainText())
+            hear("Confirm clearance " + proposal.code)
+            self.t.wait()
+            self.assertTrue(self.v.valid(), self.p.log.toPlainText())
+            self.assertEqual(self.p.axes.active(), Axes("down","left"))
+            self.assertEqual((x.call_args.kwargs["speed"], y.call_args.kwargs["speed"]), (.13,.31))
+            self.assertEqual((self.mc.get_x(),self.mc.get_y()), (6,8))
+            self.assertIsNone(QApplication.activeModalWidget())
+            hear("Confirm clearance " + proposal.code)
+            self.assertIsNone(self.p.travel.active)
+            ask.assert_not_called()
+
+    def test_wrong_stale_or_interrupted_setup_cannot_move(self):
+        hear = self.bridge.heard
+        with patch.object(self.r, "ask") as ask:
+            for reason in ("wrong", "expired", "gap", "stage", "cancel", "stop"):
+                hear("Check axes")
+                setup = self.v.spoken.pending
+                self.assertIsNotNone(setup)
+                if reason == "expired":
+                    self.v.spoken.pending = replace(setup, expires=0)
+                if reason == "gap":
+                    self.bridge.receive(self.bridge.page, "listening-gap")
+                    self.bridge.receive(self.bridge.page, "listening-resumed")
+                if reason == "stage":
+                    self.p.host.manual_tab.x_angle_bx.setValue(55)
+                if reason in ("cancel","stop"):
+                    hear(reason)
+                hear("confirm clearance " + ("0000" if reason == "wrong" else setup.code))
+                self.assertIsNone(self.v.scope, reason)
+                self.assertFalse(self.mc.ser.writes)
+            ask.assert_not_called()
+
+    def test_spoken_stage_edit_sample_corner_revise_scan_setting_and_cancel(self):
+        hear = self.bridge.heard
+        with patch.object(self.r, "ask") as ask:
+            hear("Set both axes to 3,000 steps at 0.2 revolutions per second")
+            stage = self.p.host.manual_tab
+            self.assertEqual(stage.y_angle_bx.value(), 3000)
+            self.assertEqual(stage.x_speed_bx.value(), .2)
+            hear("set up motion with 12000 steps")
+            hear("confirm clearance "+self.v.spoken.pending.code)
+            self.assertTrue(self.v.valid())
+            hear("sample bare chip at bottom right")
+            self.assertEqual(self.v.rgb, self.rgb)
+            hear("Find the top left corner")
+            code = self.v.code
+            self.assertIsNotNone(code, self.v.notice.text())
+            hear("change to the right edge")
+            self.assertIsNotNone(self.v.code)
+            self.assertNotEqual(code, self.v.code)
+            self.assertEqual(self.v.route.search.corner, "right")
+            hear("cancel")
+            hear("load thin hBN at five times")
+            self.t.scan.overlap.setValue(21)
+            hear("smart scan one chip")
+            self.assertIsNotNone(self.v.code, self.p.log.toPlainText())
+            self.assertEqual(self.v.route.chip.mode,"edge")
+            self.assertEqual(self.v.route.chip.overlap,21)
+            hear("multiple chips")
+            self.assertEqual(self.v.route.chip.mode,"base")
+            hear("set overlap to 18 percent")
+            self.assertEqual(self.v.route.chip.overlap,18)
+            hear("cancel")
+            self.assertFalse(self.mc.ser.writes)
+            hear("set X to 20 steps")
+            self.assertIsNone(self.v.scope)
+            self.assertEqual(self.p.scan_chat.fresh().dx,20)
+            ask.assert_not_called()
+
+    def test_detector_library_synonyms_and_ambiguity(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from flake_searcher.library import example_path
+        hear = self.bridge.heard
+        pipe = self.p.host.A_Eye_Tab.pipeline
+        with (TemporaryDirectory() as tmp, patch("flake_searcher.voice_detectors.library_root",return_value=Path(tmp)),
+              patch.object(self.r,"ask") as ask):
+            folder = Path(tmp)/"models"
+            folder.mkdir()
+            hear("Oh, let's use the CNN model for thin boron nitride at 5x")
+            self.assertEqual(pipe.active_path, example_path("bn-thin-5x", "Contours-CNN"))
+            path = folder/"Mohamed_hBN_thin.flake.json"
+            path.write_bytes(starter_path("bn-thin-5x").read_bytes())
+            hear("Load Mohamed’s thin H B N model")
+            self.assertEqual(pipe.active_path, path.resolve())
+            other = folder/"Mohamed_hBN_thin_100x.flake.json"
+            other.write_bytes(starter_path("bn-thin-100x").read_bytes())
+            hear("Load Mohamed's HBN thin model")
+            self.assertEqual(len(self.v.workflow.catalog[1]), 2)
+            self.assertEqual(pipe.active_path, path.resolve())
+            other.write_bytes(b'{}')
+            hear("load number two")
+            self.assertEqual(pipe.active_path, path.resolve())
+            hear("load unknown model for thin HBN")
+            self.assertEqual(pipe.active_path, path.resolve())
+            ask.assert_not_called()
+
+    def test_default_6000_camera_increment_multiple_fields(self):
+        stage = self.p.host.manual_tab
+        self.mc.ser.delay = 0
+        for a in "xy":
+            getattr(stage, a+"_angle_bx").setValue(6000)
+            getattr(stage, a+"_speed_bx").setValue(.4)
+        texture = np.random.default_rng(84).integers(30,225,(240,320,3),dtype=np.uint8)
+        shots = []
+        def camera():
+            x,y = self.mc.get_x(), self.mc.get_y()
+            shots.append((x,y))
+            return np.roll(texture,(y//25,-x//25),axis=(0,1))
+        self.p.host.image_frame_manager.get_screenshot = camera
+        self.bridge.heard("check directions")
+        code = self.v.spoken.pending.code
+        self.bridge.heard("confirm clearance "+code)
+        for i in range(1200):
+            if not self.p.travel.active:
+                break
+            QTest.qWait(25)
+        self.assertIsNone(self.p.travel.active)
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (6000,6000), self.p.log.toPlainText())
+        self.assertEqual(len(shots),36)
+        self.assertEqual(self.p.axes.active(), Axes("right","up"))
+        self.assertTrue(self.v.valid())
+        self.assertEqual({w for w in self.mc.ser.writes if w.startswith("S ")}, {"S 195"})
+
+    def test_spoken_regular_scan_and_return_without_click(self):
+        hear = self.bridge.heard
+        with patch.object(self.r, "ask") as ask:
+            hear("Set up motion with 10000 steps")
+            hear("Confirm clearance " + self.v.spoken.pending.code)
+            hear("Regular scan three by one and photos only")
+            self.assertIsNotNone(self.v.code, self.p.log.toPlainText())
+            self.confirm()
+            self.t.wait()
+            self.assertEqual(self.t.scan.scan_counts["positions"],3)
+            self.assertEqual(self.mc.get_x(),10)
+            hear("Return to scan start")
+            self.confirm()
+            self.t.wait()
+            self.assertEqual(self.mc.get_x(),0)
+            ask.assert_not_called()

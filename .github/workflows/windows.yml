@@ -212,6 +212,12 @@ jobs:
               assert "negative" in result and "motor" in result and ("1000" in result.replace(",", "") or "thousand" in result)
           '@ | & $env:APP_PYTHON -
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check browser speech recovery and mute in headless Chrome
+        if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          & $env:APP_PYTHON tools/voice_soak.py --turns 10 --period 1500
       - name: Exercise the full preview test suite
         if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
         env:

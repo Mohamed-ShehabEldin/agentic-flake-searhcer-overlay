@@ -6,6 +6,7 @@ from time import monotonic
 from .library import bundled_detectors, STARTERS, starter_path, public_label
 from .scan_memory import candidate_reading, normalize, number_of
 from .scan_alerts import alert_request
+from .voice_detectors import inventory, matches, stamp
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,7 @@ class Choice:
     label: str
     slot: str
     path: object
+    file_id: tuple | None
 
 
 def spoken(name):
@@ -66,13 +68,13 @@ class Workflow:
                 and not p.check_timer.isActive() and not p.instrument_link.moving()
                 and not (find.worker and find.worker.isRunning()))
 
-    def propose(self, slot, label):
+    def propose(self, slot, label, *, library=False):
         if not self.available():
             raise ValueError("Finish current work or cancel the preview before switching detectors.")
-        path = bundled_detectors().get(label)
+        path = (inventory() if library else bundled_detectors()).get(label)
         if slot not in ("A", "B") or (path is None and (slot != "B" or label)):
             raise ValueError("Choose a detector from the bundled list.")
-        self.choice = Choice(self.voice.source(), self.p.view_key(), monotonic()+60, label, slot, path)
+        self.choice = Choice(self.voice.source(), self.p.view_key(), monotonic()+60, label, slot, path, stamp(path))
         return (f"Find {slot} · {label or 'remove detector B'}. "
                 "Say “use that detector” or “cancel”.")
 
@@ -81,7 +83,7 @@ class Workflow:
         p = self.p
         if (not c or not self.available() or self.voice.source() is not c.source
                 or c.view != p.view_key() or monotonic() >= c.expires
-                or bundled_detectors().get(c.label) != c.path):
+                or inventory().get(c.label) != c.path or stamp(c.path) != c.file_id):
             raise ValueError("Detector review expired or the setup changed.")
         find = p.host.A_Eye_Tab
         find.select_model(c.path, second=c.slot == "B")
@@ -91,10 +93,18 @@ class Workflow:
         p.last_check = None
         return f"Find {c.slot} · {c.label or 'removed'}."
 
+    def choices(self, items, slot="A"):
+        labels = tuple(sorted(items))
+        self.catalog = (self.voice.source(), labels, monotonic()+180, slot,
+                        tuple((items[k], stamp(items[k])) for k in labels))
+        self.p.line("Find", "\n".join(f"{i}. {name}" for i,name in enumerate(labels, 1)))
+        summary = " ".join(f"{i}. {k}." for i,k in enumerate(labels, 1)) if len(labels) <= 4 else ""
+        return f"{len(labels)} detectors. {summary} Say load detector and its number, optionally in slot B."
+
     def hear(self, words):
         p = self.p
-        phrase = normalize(words)
-        phrase = re.sub(r"^(?:(?:can you|could you|would you|please|now|just) )+", "", phrase)
+        phrase = normalize(words.replace("×", "x").replace("’", "'"))
+        phrase = re.sub(r"^(?:(?:oh|can you|could you|would you|let's|let us|please|now|just) )+", "", phrase)
         phrase = phrase.removesuffix(" please")
         if self.choice and phrase in ("cancel", "cancel that", "no thanks"):
             self.choice = None
@@ -104,12 +114,65 @@ class Workflow:
             self.choice = None
         try:
             result = self.handle(phrase)
+            if result is False and self.voice.valid() and self.voice.idle() and not self.voice.checking:
+                result = self.plan(words)
         except (ValueError, OSError, RuntimeError) as exc:
             self.speak(str(exc) if isinstance(exc, ValueError) else "Local check unavailable. Check the view.")
             return True
         if isinstance(result, str):
             self.speak(result)
         return bool(result)
+
+    def plan(self, words):
+        """Use the ordinary scan editor and return validators, without opening a dialog."""
+        from .agent_actions import state_key
+        from .quick_scan import scan_request
+        from .scan_edits import local_edit
+        from .scan_memory import navigation
+        p = self.p
+        chat = p.scan_chat
+        text = " ".join(words.casefold().strip(" .!?").split())
+        text = re.sub(r"^(?:(?:please|can you|could you|let's|now) )+", "", text).removesuffix(" please")
+        if not p.pending and re.match(r"^(?:smart go|go|return|take me|back) ", text):
+            smart = text.startswith("smart go ")
+            target = navigation(text.removeprefix("smart "), True)
+            if target and target.action in ("origin", "visit"):
+                p.request_key = state_key(p.host)
+                p.receive(target, private=True, smart=smart and target.action=="visit")
+                self.voice.refresh()
+                return True
+        if p.pending and p.pending[0] != "scan":
+            return False
+        if p.pending and text in ("cancel plan", "cancel scan", "cancel"):
+            p.dismiss()
+            chat.clear()
+            return "Scan draft cancelled."
+        command = scan_request(text)
+        if command is None and not p.pending:
+            return False
+        if command is None and text in ("faster","slower"):
+            return False
+        edit = text if command is None else command
+        edit = re.sub(r"^(smart|regular) (?:for )?(.+)$", r"\1 and \2", edit)
+        edit = re.sub(r"\ball chips\b", "multiple chips", edit)
+        edit = re.sub(r"(\d+) percent", r"\1%", edit)
+        draft = chat.draft if p.pending and chat.public_state() else chat.fresh()
+        draft = local_edit(draft, edit) if edit else draft
+        if not draft:
+            return False
+        if draft.smart and self.voice.rgb is None:
+            return "Say sample bare chip at center or name a bare region, then request the scan."
+        if not p.pending:
+            chat.clear()
+        chat.prepare(updated=draft)
+        self.voice.refresh()
+        if self.voice.code:
+            return self.voice.route.label + ". Check the route, then say approve and the displayed digits or cancel."
+        if chat.operation == "load":
+            p.dismiss()
+            chat.clear()
+            return "Say load and a detector name, then request a new scan."
+        return self.voice.notice.text() or "Check the scan settings. No travel approved."
 
     def handle(self, phrase):
         p, scan = self.p, self.p.host.autoscan_tab
@@ -119,8 +182,8 @@ class Workflow:
             scan.skip_maps()
             return "Skipping maps. Scan photos will be kept."
         if phrase in ("hands free help", "what can i say", "voice commands"):
-            return ("Try list detectors, load thin hBN at 5x, check this view, check focus, "
-                    "show scan plan, scan status, or where is flake two. Motion has separate setup.")
+            return ("Try mute replies, list detectors, load thin hBN at 5x, connect stage, "
+                    "check directions, set up motion, sample bare chip at center, scan status, or where is flake two.")
         if phrase in ("scroll up", "scroll down", "top of chat", "bottom of chat"):
             bar = p.log.verticalScrollBar()
             bar.setValue({"scroll up": bar.value()-bar.pageStep(), "scroll down": bar.value()+bar.pageStep(),
@@ -153,10 +216,9 @@ class Workflow:
             return ". ".join(f"Find {slot} · {public_label(path) if path else 'empty'}"
                              for slot, path in (("A", pipe.active_path), ("B", pipe.second_path)))
         if phrase in ("list detectors", "show detectors", "list bundled detectors", "show detector list"):
-            labels = tuple(sorted(bundled_detectors()))
-            self.catalog = self.voice.source(), labels, monotonic()+180
-            p.line("Find", "\n".join(f"{i}. {name}" for i,name in enumerate(labels, 1)))
-            return f"{len(labels)} bundled detectors. Say load detector and its number, optionally in slot B."
+            return self.choices(bundled_detectors() if "bundled" in phrase else inventory())
+        if phrase in ("list my models", "list my detectors", "list library models", "list models"):
+            return self.choices(inventory())
         if phrase in ("load that detector", "use that detector", "use that model", "load that model"):
             if self.choice:
                 return self.select()
@@ -170,17 +232,30 @@ class Workflow:
         match = re.fullmatch(r"(?:load|select|use|switch to) (?:the )?(.+?)(?: in (?:slot )?([ab]))?", phrase)
         if match:
             name, slot = match[1], (match[2] or "a").upper()
-            numbered = re.fullmatch(r"detector (?:number )?(\w+)", name)
+            numbered = re.fullmatch(r"(?:(?:detector|model) (?:number )?|number )(\w+)", name)
             if numbered and number_of(numbered[1]):
                 index = number_of(numbered[1])-1
                 if (not self.catalog or self.catalog[0] is not self.voice.source()
                         or monotonic() >= self.catalog[2] or not 0 <= index < len(self.catalog[1])):
                     return "Say list detectors first and use a number from that list."
                 label = self.catalog[1][index]
+                slot = slot if match[2] else self.catalog[3]
+                path, file_id = self.catalog[4][index]
+                if inventory().get(label) != path or stamp(path) != file_id:
+                    self.catalog = None
+                    return "That file changed. Ask for a fresh detector list."
             else:
+                options = matches(name)
                 label = detector(name.removesuffix(" detector"))
+                if len(options) > 1 and (not label or any(k.startswith("Library · ") for k in options)):
+                    return self.choices(options, slot)
+                if not label and len(options) == 1:
+                    label = next(iter(options))
+                if not label and re.search(r"\b(?:model|detector|cnn|hbn|graphene)\b", name):
+                    return "No matching detector. Try another name, objective or method, or say list detectors."
             if label:
-                prompt = self.propose(slot, label)
+                self.catalog = None
+                prompt = self.propose(slot, label, library=True)
                 return self.select() if self.voice.level.currentIndex() else prompt
         if phrase in ("remove detector b", "clear detector b"):
             prompt = self.propose("B", "")

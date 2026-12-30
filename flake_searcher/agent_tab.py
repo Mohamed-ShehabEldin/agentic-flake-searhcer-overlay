@@ -239,10 +239,15 @@ class AgentTab(ProviderControls, QWidget):
         self.speak = QCheckBox("Speak replies", self)
         self.speak.toggled.connect(self.toggle_speech)
         self.hands_free.toggled.connect(self.conversation)
+        self.call_speak = QCheckBox("Speak replies", self)
+        self.call_speak.setChecked(True)
+        self.call_speak.setToolTip("Mute answers without stopping listening or captions.")
+        self.call_speak.toggled.connect(self.toggle_call_audio)
+        self.call_speak.hide()
         self.playback = QLabel("Call audio")
         self.playback.setToolTip("The call plays its own replies. Test the speaker on the browser page.")
         self.playback.hide()
-        self.row(self.quick, self.speak, self.playback)
+        self.row(self.quick, self.speak, self.call_speak, self.playback)
         self.hint = QLabel()
         self.hint.setProperty("secondary", True)
         self.hint.setWordWrap(True)
@@ -340,6 +345,8 @@ class AgentTab(ProviderControls, QWidget):
         self.hint.setVisible(bool(message) and self.height() > 360)
 
     def resizeEvent(self, event):
+        if hasattr(self, "voice_motion"):
+            self.voice_motion.fit_notice()
         self.hint.setVisible(bool(self.hint.text()) and self.height() > 360)
         self.option_bar.setVisible(bool(self.options) and self.height() > 390)
         super().resizeEvent(event)
@@ -573,6 +580,9 @@ class AgentTab(ProviderControls, QWidget):
         self.follow_log.start(30)
 
     def announce(self, message):
+        if self.native.browser_speech and self.call_active():
+            self.voice_motion.workflow.speak(message)
+            return
         # A completed operation should be audible even if listening already resumed.
         if self.hands_free.isChecked() and self.voice.listener and not self.dictating:
             self.voice.stop()
@@ -591,8 +601,17 @@ class AgentTab(ProviderControls, QWidget):
         if enabled:
             self.say("Spoken replies on.")
         else:
-            self.hands_free.setChecked(False)
             self.voice.silence()
+
+    def toggle_call_audio(self, enabled):
+        if not self.native.realtime:
+            return
+        bridge = self.native.browser_voice
+        if bridge:
+            bridge.set_output(enabled)
+        elif not enabled:
+            self.native.audio.interrupt()
+        self.playback.setText("Call audio" if enabled else "Muted")
 
     def conversation(self, active):
         from .provider_controls import OPENAI
@@ -789,7 +808,10 @@ class AgentTab(ProviderControls, QWidget):
         self.talk.setEnabled(not value and not self.hands_free.isChecked())
         self.speak.setEnabled(not self.native.realtime)
         self.speak.setVisible(not self.native.realtime)
+        self.call_speak.setVisible(self.native.realtime)
         self.playback.setVisible(self.native.realtime)
+        if self.native.realtime and not self.call_speak.isChecked():
+            self.playback.setText("Muted")
         if not self.native.realtime:
             self.playback.setText("Call audio")
         if value:

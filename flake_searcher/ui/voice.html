@@ -62,7 +62,7 @@ const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 const alt=document.querySelector("#alt"),browser=document.querySelector("#browser");
 const voices=document.querySelector("#voices");
 const unlock=document.querySelector("#unlock");
-let preferred="";
+let preferred="", muted=false;
 const testVoice=document.querySelector("#testVoice"), sound=document.querySelector("#sound");
 let generation=0, pending=[], startTimer, testing=false;
 const queued=new Set();
@@ -130,7 +130,7 @@ function cancelSpeech(){
 }
 function speak(text,test=false){
   text=text.replace(/[#*_~^]+/g,"").trim();
-  if(!text || closed || ignoreReply) return;
+  if(!text || closed || ignoreReply || (muted && !test)) return;
   if(!unlock.hidden && unlock.onclick){
     pending.push(text);
     return;
@@ -215,7 +215,7 @@ function reply(m){
   if(ignoreReply) return;
   if(m.delta){
     words.textContent+=m.delta;
-    buffer+=m.delta;
+    if(typeof muted==="undefined" || !muted) buffer+=m.delta;
     // Stream complete phrases without splitting decimals.
     for(;;){
       const ends=buffer.match(/^([\s\S]{10,}?(?:[!?。！？؟]|[^\d]\.|\d\.(?=\s)|[,;，،](?=\s)))(?:\s+|$)/);
@@ -235,7 +235,7 @@ function reply(m){
   }
   words.scrollTop=words.scrollHeight;
 }
-let restarting, watchdog, announced=false, gaps=[], automatic=false, quietCount=0;
+let restarting, watchdog, announced=false, gaps=[], automatic=false, quietCount=0, networkFailures=0;
 function pauseInput(code, reason){
   if(closed) return;
   clearTimeout(restarting);
@@ -300,7 +300,7 @@ function listen(){
       else draft+=segment[0].transcript;
     }
     if(!utterance&&!draft) return;
-    quietCount=0;
+    quietCount=networkFailures=0;
     if(!ignoreReply||speaking) cancelSpeech();
     clearTimeout(submitTimer);
     words.textContent=(utterance+" "+draft).trim();
@@ -341,14 +341,17 @@ function listen(){
     // Silence is normal when typing. Back off on immediate empty sessions.
     const quiet=transient==="no-speech" || (!transient && began && now-began>=4000);
     gaps=gaps.filter(t=>now-t<30000);
-    if(!quiet && gaps.length>=3){
-      pauseInput(transient==="network"?"network":"interruptions","Listening repeatedly interrupted.");
+    if(quiet) networkFailures=0;
+    if(transient==="network") networkFailures++;
+    if(!quiet && transient!=="network" && gaps.length>=3){
+      pauseInput("interruptions","Listening repeatedly interrupted.");
       return;
     }
-    if(!quiet) gaps.push(now);
+    if(!quiet && transient!=="network") gaps.push(now);
     quietCount=quiet && now-began<1000 ? Math.min(quietCount+1,5) : 0;
-    const delay=quiet ? 180 * (2 ** quietCount) : (transient==="network"?750:180)*gaps.length;
-    statusLine.textContent="Resuming listening · motion access off";
+    const delay=quiet ? 180 * (2 ** quietCount) :
+          transient==="network" ? Math.min(30000,750 * (2 ** Math.min(networkFailures-1,6))) : 180*gaps.length;
+    statusLine.textContent=transient==="network" ? "Speech service unavailable · retrying in "+Math.ceil(delay/1000)+"s · motion off" : "Resuming listening · motion access off";
     restarting=setTimeout(listen, delay);
     clearTimeout(watchdog);
     watchdog=setTimeout(()=>pauseInput("timeout","Microphone restart timed out."),delay+10000);
@@ -450,6 +453,16 @@ async function receive(e){
   }
   try {
     const answer=JSON.parse(e.data);
+    if(typeof answer.muted==="boolean"){
+      muted=answer.muted;
+      audio.muted=muted;
+      if(muted){
+        if(window.speechSynthesis) clearOutput();
+        buffer="";
+        sound.textContent="Text replies only · microphone unchanged";
+      }else sound.textContent="";
+      return;
+    }
     if(!direct && answer.preferredVoice && window.speechSynthesis){
       preferred=answer.preferredVoice;
       refreshVoices();

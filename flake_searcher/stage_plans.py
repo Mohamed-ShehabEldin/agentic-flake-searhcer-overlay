@@ -134,8 +134,9 @@ class Travel(QThread):
             if (not isinstance(self.axis_check, AxisCheck) or self.moves or self.line or self.search
                     or self.sweep or self.continuous or self.probe or not self.voice_permit
                     or not all(self.mc.supports_axis(a) for a in "XY")
+                    or len(self.axis_check.speeds) != 2 or any(not .008 <= s <= .4 for s in self.axis_check.speeds)
                     or self.speed != self.axis_check.speed or len(self.axis_check.steps) != 2
-                    or any(type(n) is not int or not 1 <= n <= 1000 for n in self.axis_check.steps)):
+                    or any(type(n) is not int or not 1 <= n <= MAX_JOG for n in self.axis_check.steps)):
                 return False
         elif self.line is not None:
             from .voice_line import Line
@@ -164,7 +165,7 @@ class Travel(QThread):
         if not self.mc.acquire_exclusive(self):
             return False
         self.revision = self.mc.revision
-        self.deadline = monotonic() + (5 if self.continuous else 180 if self.search else 60)
+        self.deadline = monotonic() + (5 if self.continuous else 180 if self.search or self.axis_check else 60)
         self.heartbeat = monotonic() + 1.5
         return True
 
@@ -204,6 +205,8 @@ class Travel(QThread):
             raise MotionError("Invalid step")
         command = {"X": self.mc.move_x, "Y": self.mc.move_y, "Z": self.mc.move_z}[axis]
         speed = min(self.speed, self.search.speeds[axis]) if self.search else self.speed
+        if self.axis_check:
+            speed = min(speed, self.axis_check.speeds["XY".index(axis)])
         if self.line and self.voice_permit.adaptive:
             speed = min(speed, max(.008, speed * self.approach_factor))
         command(delta, speed=speed, owner=self)

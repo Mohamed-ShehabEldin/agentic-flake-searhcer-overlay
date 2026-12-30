@@ -277,10 +277,14 @@ exceptions. Keep the original tabs useful for manual work.
   selection after greeting verification. Reject stale bindings and never
   infer identity from a COM name. Never let a model select or remember a port.
   Direct is preselected at the top of Agent, with the mic and motors off.
-  auto_axes.py checks X then Y inside the local setup grant.
+  spoken_setup.py binds a spoken clearance review to the active voice,
+  settings, view, controller and position. Keep digits out of synthesized
+  speech. auto_axes.py measures X then Y in segments up to 1,000 steps
+  using each Stage increment and speed inside the local setup grant.
   voice_workflow.py handles local final speech for detectors, focus, results,
-  scan edits, alerts and chat controls without a stage. Restrict selection
-  to bundled models. Bind detector reviews to voice source, view and expiry.
+  scan edits, alerts and chat controls without a stage. Keep model tools
+  limited to bundled detectors. voice_detectors.py also accepts direct
+  local requests for regular .flake.json files in the library models folder. Bind detector reviews to voice source, view and expiry.
   Direct motion accepts only final local commands with a session prefix and
   unchanged settings. Model proposals always require review. voice_line.py
   handles short final follow-ups, measured one-field travel and straight passes
@@ -299,8 +303,8 @@ exceptions. Keep the original tabs useful for manual work.
   speaker selection are independent. The signed-in page can also offer
   explicit ChatGPT live audio. A brief recognition gap within an active call
   drops pending speech, revokes stage access and may resume listening only.
-  Silence does not consume the network retry budget. Pause recognition on
-  repeated faults while retaining typed input and spoken output. Never
+  Recover temporary network errors with capped backoff. Pause on
+  repeated unexplained interruptions while retaining typed input and spoken output. Never
   resume automatically after End, permission denial or socket loss. Report local
   playback errors without switching routes. Recognition may use the browser
   vendor's service. Send
