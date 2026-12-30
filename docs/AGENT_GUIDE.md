@@ -454,7 +454,17 @@ Direct live audio has no access to the spoken code path.
 ## Voice and dictation
 
 In a temporary model chat the **dark waveform** defaults to **Browser speech**.
-Select an English reply voice on the browser page. Agentic remembers it across
+Recognition starts with the browser language. Choose a different recognition
+language if needed. **Test speaker** plays a local sample without microphone
+access. Your call speaks automatically. Its audio status replaces **Speak replies**
+during the call. If you see **Check audio**, look for the cause in Agent.
+For natural language switching with ChatGPT, choose **Start ChatGPT live audio**
+on the same page. This sends continuous audio to OpenAI and keeps movement
+approvals on screen. Browser speech uses one recognition language per call.
+Brief recognition interruptions may resume within the call. They cancel pending
+speech and end hands-free motion access. Ending the call stops retries.
+
+Select a local reply voice on the browser page. Agentic remembers it across
 model changes in this window. Switching providers ends the call and clears the
 previous provider's audio connection.
 
@@ -510,8 +520,8 @@ check the installed speech language. Windows results below 55% confidence
 are discarded. A missing level reading is inconclusive.
 
 The white mic fills an editable draft. For hands-free speech, choose a model in
-a temporary conversation. Click the **dark waveform** and select a local English
-voice. **Start browser speech** lets the browser recognize English and may send
+a temporary conversation. Click the **dark waveform** and select a local reply
+voice. **Start browser speech** uses the chosen recognition language and may send
 audio to its speech service, such as Google, even with Ollama. Start only with
 everyone's consent. Grant microphone access and keep the tab open. Tentative
 words appear as you speak. Conversation goes to your selected text model. Agentic handles voice approval codes separately.

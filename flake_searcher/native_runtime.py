@@ -19,6 +19,7 @@ from .native_tools import NativeTools
 from .provider_controls import CHATGPT, OPENAI, CLAUDE, DEEPSEEK, OLLAMA
 
 CONTEXT = """You are speaking directly to a person in Flake Searcher. General conversation is welcome.
+Follow natural language switches. In spoken conversation lead with a brief answer.
 Stay in this conversation for questions, planning, inspection, training advice and operation.
 Interpret everyday paraphrases and follow-up edits in context. Keep uncertain material names open.
 For one fixed row use edit_scan grid with rows=1 and requested columns, or ask how many.
@@ -331,7 +332,8 @@ class NativeSession(QObject):
         self.panel.voice_status("Starting ChatGPT live audio…")
         self.rpc(6, "thread/realtime/start", threadId=self.thread, outputModality="audio", version="v3",
                  transport=dict(type="webrtc", sdp=offer), includeStartupContext=False,
-                 prompt=("Speak naturally and briefly. Allow interruptions. Delegate app requests to "
+                 prompt=("Speak naturally and briefly. Follow the speaker's language as it changes. "
+                         "Allow interruptions. Delegate app requests to "
                          "the backing agent. Never claim a motor moved without its result. "
                          "Keep hardware approvals on screen. " + CONVERSATION))
 

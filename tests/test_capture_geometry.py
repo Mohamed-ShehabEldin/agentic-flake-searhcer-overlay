@@ -42,10 +42,10 @@ class CaptureGeometryTests(unittest.TestCase):
             self.app.processEvents()
 
             self.assertEqual(window.image_frame.size(), QSize(621, 611))
-            self.assertEqual(window.image_frame.mapToGlobal(QPoint(0, 0)), QPoint(100, 80))
+            self.assertEqual(window.image_frame.mapToGlobal(QPoint(0, 0)), QPoint(100 + window.panel_width, 80))
 
             region, image = self._capture(window.image_frame_manager)
-            self.assertEqual(region, (115, 95, 591, 581))
+            self.assertEqual(region, (115 + window.panel_width, 95, 591, 581))
             self.assertEqual(image.shape, (581, 591, 3))
 
             capture_rect = QRect(QPoint(region[0], region[1]), QSize(region[2], region[3]))
@@ -54,6 +54,13 @@ class CaptureGeometryTests(unittest.TestCase):
                 window.all_tabWidget.size(),
             )
             self.assertFalse(capture_rect.intersects(panel_rect))
+            self.assertLess(panel_rect.right(), capture_rect.left())
+            for left in (False, True):
+                window.side_btn.click()
+                self.app.processEvents()
+                self.assertEqual(window.control_panel.x(), 0 if left else 621)
+                self.assertEqual(window.image_frame_manager.region(), region)
+                self.assertEqual(window.move_mark_2.x(), region[0] - CAPTURE_TRIM)
             self.assertTrue(window.rect().contains(window.image_frame.geometry()))
             self.assertTrue(window.rect().contains(window.all_tabWidget.geometry()))
         finally:

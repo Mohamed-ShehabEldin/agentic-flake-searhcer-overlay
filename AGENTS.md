@@ -29,6 +29,8 @@ environment setup usable without a Python editor.
 - `main.py` launches `flake_searcher/main_window.py`. The overlay captures
   a trimmed screen rectangle via `image_frame_manager.py`. It is sensitive
   to monitor scale, occlusion, camera lag, exposure and white balance.
+  The control panel starts on the left. Switching sides must preserve the
+  global capture rectangle, including the trim and external move handle.
 - **Stage** uses `manual_tab.py`, `motion_controller.py` and the stage firmware
   under `firmware/`. A port name or USB vendor is insufficient evidence of a
   compatible controller. Arduino and ESP hardware still need a compatible
@@ -274,7 +276,14 @@ exceptions. Keep the original tabs useful for manual work.
   default to browser speech via browser_voice.py and ui/voice.html. Keep the
   waveform and local voice preferences independent of the model. Clear the
   old account's audio route on provider changes. Require explicit Start
-  for each call. Recognition may use the browser vendor's service. Send
+  for each call. The speaker test runs locally before capture. Browser
+  recognition defaults to the browser locale. Its language and the local
+  speaker selection are independent. The signed-in page can also offer
+  explicit ChatGPT live audio. A brief recognition gap within an active call
+  drops pending speech, revokes stage access and may resume listening only.
+  Never resume after End, permission denial or socket loss. Report local
+  playback errors without switching routes. Recognition may use the browser
+  vendor's service. Send
   only final utterances to the selected model and synthesize locally.
   Direct ChatGPT WebRTC and OpenAI realtime require distinct opt-ins.
   Keep credentials in the isolated runtime and never change audio paths

@@ -73,7 +73,7 @@ class VoiceMotion:
             return None
         if p.native.realtime:
             bridge = p.native.browser_voice
-            if not (p.native.browser_speech and bridge.live and not bridge.closed
+            if not (p.native.browser_speech and bridge.live and not bridge.closed and not bridge.reconnecting
                     and p.native.current() == p.native.identity):
                 return None
             return bridge

@@ -217,7 +217,12 @@ the chat ends sampling. For every detection, use the separate local Flake alerts
 
 The white mic dictates into the input box. In temporary chats with ChatGPT,
 OpenAI API, Claude, DeepSeek and Ollama the dark waveform opens a one-use
-loopback page. Choose a local English voice, then **Start browser speech**.
+loopback page. Choose a recognition language and a local reply voice.
+**Test speaker** plays a sample with the microphone off. Select **Start browser speech**
+for automatic spoken replies. During a call the audio status replaces **Speak replies**.
+If you see **Check audio**, look for the specific reason in Agent.
+A temporary recognition interruption can restart listening within the same call.
+It cancels pending speech and hands-free travel access.
 The browser may send audio to its recognition service even with a local
 model. No microphone starts on page load. Only completed phrases go to the
 selected text model. Agent displays assistant text as it arrives and replaces
@@ -225,8 +230,10 @@ the draft with the formatted answer. The browser reads it aloud in short
 segments when a local voice is available. Use **End** or tap the waveform
 again to finish.
 
-In [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation) choose **ChatGPT
-live audio** to try direct voice instead. **Start live voice** opens a WebRTC
+With a ChatGPT sign-in, **Start ChatGPT live audio** on the waveform page
+supports conversation across languages without choosing a recognition locale.
+You can also choose it in [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation).
+Starting live audio opens a WebRTC
 session through Codex and sends microphone audio to OpenAI after connection
 and browser permission. This experimental path depends on account access.
 Switching modes requires an explicit choice. Direct live audio cannot approve travel.

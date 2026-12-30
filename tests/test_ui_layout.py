@@ -50,7 +50,8 @@ class ResponsiveMainWindowTests(unittest.TestCase):
                 self.assertEqual(actual, requested)
                 self.assertEqual(self.window.image_frame.size(), requested)
                 self.assertEqual(self.window.image_frame.mapToGlobal(QPoint()), top_left)
-                self.assertEqual(self.window.control_panel.x(), requested.width())
+                self.assertEqual(self.window.control_panel.x(), 0)
+                self.assertEqual(self.window.image_frame.x(), self.window.panel_width)
                 self.assertEqual(self.window.control_panel.width(), self.window.panel_width)
                 self.assertEqual(self.window.width(), requested.width() + self.window.panel_width)
                 self.assertGreaterEqual(self.window.height(), requested.height())
@@ -74,16 +75,14 @@ class ResponsiveMainWindowTests(unittest.TestCase):
         self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
 
     def test_window_controls_are_outside_capture_and_accessible(self):
-        frame_right = self.window.image_frame.mapToGlobal(
-            QPoint(self.window.image_frame.width(), 0)
-        ).x()
+        frame_left = self.window.image_frame.mapToGlobal(QPoint()).x()
         for button, name in (
             (self.window.minimize_btn, "Minimize"),
             (self.window.maximize_restore_btn, "Maximize"),
             (self.window.close_btn, "Close"),
         ):
             with self.subTest(name=name):
-                self.assertGreaterEqual(button.mapToGlobal(QPoint()).x(), frame_right)
+                self.assertLessEqual(button.mapToGlobal(QPoint()).x()+button.width(), frame_left)
                 self.assertEqual(button.accessibleName(), name)
                 self.assertEqual(button.toolTip(), name)
 

@@ -231,7 +231,10 @@ class AgentTab(ProviderControls, QWidget):
         self.speak = QCheckBox("Speak replies", self)
         self.speak.toggled.connect(self.toggle_speech)
         self.hands_free.toggled.connect(self.conversation)
-        self.row(self.quick, self.speak)
+        self.playback = QLabel("Call audio")
+        self.playback.setToolTip("The call plays its own replies. Test the speaker on the browser page.")
+        self.playback.hide()
+        self.row(self.quick, self.speak, self.playback)
         self.hint = QLabel()
         self.hint.setProperty("secondary", True)
         self.hint.setWordWrap(True)
@@ -449,8 +452,9 @@ class AgentTab(ProviderControls, QWidget):
                       "Your agent can read settings and run Find on this PC for counts. "
                       "Sharing images or files and moving the stage require approval.")
             if self.voice.waveform_mode(self) == "browser" and not self.voice.local_only:
-                self.line("App", "For Browser speech, click the dark waveform and choose Start browser speech. "
-                          "The white mic fills an editable draft.")
+                audio = (" Choose ChatGPT live audio for natural conversation or browser speech "
+                         "for hands-free stage commands." if provider == CHATGPT else " Choose Start browser speech.")
+                self.line("App", "Click the dark waveform." + audio + " The white mic fills a draft.")
             self.reset_mic()
             return
         self.show_guide(provider, operator, active)
@@ -752,6 +756,10 @@ class AgentTab(ProviderControls, QWidget):
             widget.setEnabled(not value)
         self.talk.setEnabled(not value and not self.hands_free.isChecked())
         self.speak.setEnabled(not self.native.realtime)
+        self.speak.setVisible(not self.native.realtime)
+        self.playback.setVisible(self.native.realtime)
+        if not self.native.realtime:
+            self.playback.setText("Call audio")
         if value:
             self.voice_status("Waiting…")
         elif not self.voice.listener:

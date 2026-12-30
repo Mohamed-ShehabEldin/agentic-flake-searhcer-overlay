@@ -23,17 +23,22 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <main>
 <header>AGENTIC &nbsp; / &nbsp; LIVE VOICE</header>
 <h1 id="status" role="status">Connecting to Agentic…</h1>
-<p id="info" hidden>Share microphone audio continuously with OpenAI through ChatGPT. Anyone nearby may be heard. Account limits apply. The reply voice is AI generated.</p>
+
 <section id="alt" hidden>
-<p>Your browser may send audio to its speech service, such as Google. Completed phrases go to <b>__PROVIDER__</b> as text. Use headphones to interrupt without echo.</p>
-<label>Reply voice on this computer<select id="voices"><option value="">Default English voice</option></select></label>
+<p><b>Browser speech</b> supports hands-free stage controls. Your browser may send audio to its speech service, such as Google. Completed phrases go to <b>__PROVIDER__</b> as text. Use headphones to interrupt without echo. Short listening gaps restart automatically during this call and end motion access.</p>
+<label>Recognition language<select id="language"></select></label>
+<label>Reply voice on this computer<select id="voices"><option value="">Default local voice</option></select></label>
+<button id="testVoice">Test speaker</button>
+<small>Plays a sample locally before you start the microphone.</small>
 </section>
+<p id="sound" role="status"></p>
 <button id="browser" hidden disabled>Start browser speech</button>
-<button id="start" hidden disabled>Start live voice</button>
+<p id="info" hidden><b>ChatGPT live audio</b> for natural conversation and language switching. Sends continuous microphone audio to OpenAI. Anyone nearby may be heard. Account limits apply. The reply voice is AI generated. Stage approvals stay on screen.</p>
+<button id="start" hidden disabled>Start ChatGPT live audio</button>
 <button id="end">End</button>
 <button id="stopStage" hidden>Stop stage</button>
 <p id="route" hidden></p>
-<p id="words"></p>
+<p dir="auto" id="words"></p>
 <small>Keep this tab open. You can return to Agent and interrupt by speaking. Use Agentic’s Stop button for stage motion. Ending the call also cancels hands-free XY travel. A command already sent can finish.</small>
 <audio autoplay></audio>
 </main>
@@ -49,18 +54,61 @@ const statusLine = document.querySelector("h1"), info = document.querySelector("
       audio = document.querySelector("audio"), words = document.querySelector("#words");
 let pc,stream,closed=false,channel,role="",socket;
 const direct=__DIRECT__;
+const liveAvailable=__LIVE_AVAILABLE__;
+const language=document.querySelector("#language");
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 const alt=document.querySelector("#alt"),browser=document.querySelector("#browser");
 const voices=document.querySelector("#voices");
 let preferred="";
+const testVoice=document.querySelector("#testVoice"), sound=document.querySelector("#sound");
+let generation=0, pending=[], startTimer, testing=false;
+const queued=new Set();
+function playback(code,message){
+  if(closed) return;
+  sound.textContent=message;
+  if(socket.readyState===1) socket.send("audio-"+code);
+}
+function clearOutput(){
+  ++generation;
+  clearTimeout(startTimer);
+  pending=[];
+  queued.clear();
+  testing=speaking=false;
+  speechSynthesis.cancel();
+}
+testVoice.onclick=()=>{
+  if(closed||pc||speech) return;
+  clearOutput();
+  speak("Agentic speaker test.",true);
+};
+function stopTest(){
+  if(testing) clearOutput();
+  sound.textContent="";
+}
 function localVoices(){
-  return speechSynthesis.getVoices().filter(v=>v.localService && /^en([-_]|$)/i.test(v.lang));
+  return speechSynthesis.getVoices().filter(v=>v.localService);
 }
 function refreshVoices(){
   const available=localVoices();
-  voices.replaceChildren(new Option(available.length?"Default English voice":"No local English voice · captions only",""));
+  const selected=language.value || navigator.language;
+  const languages=new Set([selected,...(navigator.languages||[]),...available.map(v=>v.lang)]);
+  language.replaceChildren();
+  for(const tag of languages){
+    if(!tag) continue;
+    let name=tag;
+    try {name=new Intl.DisplayNames([navigator.language],{type:"language"}).of(tag)} catch (error) {}
+    language.add(new Option(name,tag));
+  }
+  language.value=selected;
+  voices.replaceChildren(new Option(available.length?"Default local voice":"No local voice · captions only",""));
   for(const v of available) voices.add(new Option(v.name+" · "+v.lang,v.name));
   if(available.some(v=>v.name===preferred)) voices.value=preferred;
+  if(!closed && available.length && pending.length){
+    clearTimeout(startTimer);
+    const waiting=pending;
+    pending=[];
+    for(const text of waiting) speak(text,testing);
+  }
 }
 voices.onchange=()=>{
   preferred=voices.value;
@@ -69,26 +117,72 @@ voices.onchange=()=>{
 let speech,buffer="",lastTurn=0,ignoreReply=false,speaking=false,submitTimer,utterance="";
 function cancelSpeech(){
   if(!speech) return;
-  speechSynthesis.cancel();
-  speaking=false;
+  if(speaking||pending.length){
+    clearOutput();
+    playback("ready","");
+  }
   buffer="";
   ignoreReply=true;
 }
-function speak(text){
+function speak(text,test=false){
   text=text.replace(/[#*_~^]+/g,"").trim();
   if(!text || closed || ignoreReply) return;
+  testing=test;
+  // Let the browser queue speech immediately and retain each utterance through playback.
+  const id=generation;
+  function problem(code,message){
+    if(id!==generation || closed) return;
+    clearOutput();
+    playback(code,message);
+  }
   const available=localVoices();
-  const voice=available.find(v=>v.name===preferred)||available[0];
+  const voice=available.find(v=>v.name===preferred)||
+      available.find(v=>v.lang===language.value)||
+      available.find(v=>v.lang.split("-")[0]===language.value.split("-")[0])||available[0];
   if(!voice){
-    statusLine.textContent="Microphone on · no local English voice. Read the reply below.";
+    // Windows sometimes publishes the voice list after page load.
+    pending.push(text);
+    if(pending.length===1){
+      clearTimeout(startTimer);
+      startTimer=setTimeout(()=>problem("missing","No local voice found. Check installed speech voices."),2000);
+    }
     return;
   }
+  if(pending.length){
+    refreshVoices();
+    if(id!==generation) return;
+  }
   const sentence=new SpeechSynthesisUtterance(text);
+  queued.add(sentence);
   sentence.voice=voice;
+  sentence.lang=voice.lang;
   sentence.rate=1.05;
-  sentence.onend=()=>{speaking=speechSynthesis.speaking};
+  const valid=()=>!closed && id===generation && queued.has(sentence);
+  sentence.onstart=()=>{
+    if(!valid()) return;
+    clearTimeout(startTimer);
+    playback("playing","Speaking · "+voice.name);
+  };
+  sentence.onend=()=>{
+    if(!valid()) return;
+    clearTimeout(startTimer);
+    queued.delete(sentence);
+    if(queued.size) return;
+    playback("ready",testing?"Sample finished. If silent, check the tab and default speakers.":"");
+    speaking=testing=false;
+  };
+  sentence.onerror=e=>{
+    if(valid()) problem(e.error==="not-allowed"?"blocked":"failed",
+      "Playback failed. Check browser sound permissions and the selected voice.");
+  };
   speaking=true;
-  speechSynthesis.speak(sentence);
+  if(queued.size===1) startTimer=setTimeout(()=>{
+    if(valid()) playback("failed","Waiting for playback. Check your browser sound and output device.");
+  },4000);
+  try {
+    if(speechSynthesis.paused) speechSynthesis.resume();
+    speechSynthesis.speak(sentence);
+  } catch (error) {problem("failed","Could not play the selected voice.")}
 }
 function reply(m){
   if(m.turn!==lastTurn){
@@ -102,9 +196,9 @@ function reply(m){
   if(m.delta){
     words.textContent+=m.delta;
     buffer+=m.delta;
-    // Combine short openings with the following sentence. Keep decimals intact.
+    // Stream complete phrases without splitting decimals.
     for(;;){
-      const ends=buffer.match(/^([\s\S]{10,}?(?:[!?]|[^\d]\.|\d\.(?=\s)))(?:\s+|$)/);
+      const ends=buffer.match(/^([\s\S]{10,}?(?:[!?。！？؟]|[^\d]\.|\d\.(?=\s)|[,;，،](?=\s)))(?:\s+|$)/);
       if(!ends) break;
       speak(ends[1]);
       buffer=buffer.slice(ends[0].length);
@@ -121,22 +215,31 @@ function reply(m){
   }
   words.scrollTop=words.scrollHeight;
 }
+let restarting, watchdog, announced=false, gaps=[];
 browser.onclick=()=>{
   if(closed||speech||pc) return;
+  stopTest();
   browser.hidden=alt.hidden=start.hidden=info.hidden=true;
-  statusLine.textContent="Allow browser speech access";
-  speech=new Recognition();
-  speech.lang="en-US";
-  speech.continuous=true;
-  speech.interimResults=true;
-  speech.onstart=()=>{
-    if(closed) return;
-    socket.send("browser");
+  listen();
+};
+function listen(){
+  if(closed || socket.readyState!==1) return;
+  statusLine.textContent=announced ? "Resuming listening…" : "Allow browser speech access";
+  const current=speech=new Recognition();
+  current.lang=language.value || navigator.language;
+  current.continuous=true;
+  current.interimResults=true;
+  let transient="";
+  current.onstart=()=>{
+    if(closed || speech!==current) return;
+    clearTimeout(watchdog);
+    socket.send(announced?"listening-resumed":"browser");
+    announced=true;
     stopStage.hidden=false;
-    statusLine.textContent="Browser speech · microphone on";
+    statusLine.textContent="Browser speech · microphone on · "+current.lang;
   };
-  speech.onresult=e=>{
-    if(closed) return;
+  current.onresult=e=>{
+    if(closed || speech!==current || transient) return;
     let draft="";
     for(let i=e.resultIndex;i<e.results.length;i++){
       const segment=e.results[i];
@@ -149,18 +252,51 @@ browser.onclick=()=>{
     words.textContent=(utterance+" "+draft).trim();
     socket.send("draft "+words.textContent);
     if(utterance&&!draft.trim()) submitTimer=setTimeout(()=>{
-      if(closed) return;
+      if(closed || speech!==current || !utterance || transient || socket.readyState!==1) return;
       socket.send("final "+utterance);
       utterance="";
     },260);
   };
-  speech.onerror=e=>finish("Browser speech stopped ("+e.error+"). Check microphone access and network.","failed");
-  speech.onend=()=>finish("Browser listening ended. Open the waveform for another conversation.");
-  try {speech.start()} catch {finish("Browser speech could not start.","failed")}
-};
+  current.onerror=e=>{
+    if(closed || speech!==current) return;
+    if(announced && ["no-speech","network"].includes(e.error)){
+      transient=e.error;
+      gap();
+    }else finish("Browser speech stopped ("+e.error+"). Check microphone access and network.","failed");
+  };
+  function gap(){
+    if(closed || speech!==current) return;
+    current.onstart=current.onresult=current.onerror=current.onend=null;
+    clearTimeout(submitTimer);
+    utterance="";
+    if(!announced || socket.readyState!==1){
+      finish("Browser could not start listening. Check microphone access.","failed");
+      return;
+    }
+    socket.send("listening-gap");
+    route.textContent="";
+    route.hidden=true;
+    const now=Date.now();
+    gaps=gaps.filter(t=>now-t<30000);
+    if(gaps.length>=3){
+      finish("Listening repeatedly interrupted. Check the microphone and network.","failed");
+      return;
+    }
+    gaps.push(now);
+    statusLine.textContent="Listening interrupted · motion access off · reconnecting…";
+    restarting=setTimeout(listen, (transient==="network"?750:180)*gaps.length);
+    clearTimeout(watchdog);
+    watchdog=setTimeout(()=>finish("Could not resume listening. Check microphone access.","failed"),10000);
+  }
+  current.onend=gap;
+  try {current.start()} catch (error) {finish("Browser speech could not start.","failed")}
+}
 function finish(reason,code="end"){
   if(closed) return;
   closed=true;
+  stopTest();
+  clearTimeout(restarting);
+  clearTimeout(watchdog);
   alt.hidden=true;
   clearTimeout(submitTimer);
   if(speech){
@@ -197,14 +333,23 @@ function caption(e){
 }
 start.onclick=async()=>{
   if(closed||pc||speech) return;
+  stopTest();
   alt.hidden=start.hidden=true;
   info.hidden=true;
   statusLine.textContent="Checking live voice access…";
   try {
     pc=new RTCPeerConnection();
+    audio.onplaying=()=>playback("ready","");
+    audio.onerror=()=>playback("failed","Check the live audio output.");
     pc.ontrack=e=>{audio.srcObject=new MediaStream([e.track])};
+    let disconnectTimer;
     pc.onconnectionstatechange=()=>{
-      if(["failed","disconnected","closed"].includes(pc.connectionState))
+      clearTimeout(disconnectTimer);
+      if(pc.connectionState==="disconnected"){
+        statusLine.textContent="Live audio interrupted · waiting for connection…";
+        disconnectTimer=setTimeout(()=>finish("Connection lost. Check Agentic.","failed"),5000);
+      }else if(pc.connectionState==="connected" && stream) statusLine.textContent="Live · microphone on";
+      else if(["failed","closed"].includes(pc.connectionState))
         finish("Voice connection lost. Check Agentic.","failed");
     };
     pc.addTransceiver("audio",{direction:"sendrecv"});
@@ -219,22 +364,23 @@ async function receive(e){
   if(closed) return;
   if(e.data==="ready"){
     statusLine.textContent="Talk with __PROVIDER__";
-    if(direct){
+    if(liveAvailable && window.RTCPeerConnection && navigator.mediaDevices){
       info.hidden=start.hidden=false;
       start.disabled=false;
-    }else if(Recognition && window.speechSynthesis){
+    }
+    if(!direct && Recognition && window.speechSynthesis){
       speechSynthesis.onvoiceschanged=refreshVoices;
       refreshVoices();
       alt.hidden=browser.hidden=false;
       browser.disabled=false;
-    }else{
+    }else if(start.hidden){
       statusLine.textContent="Speech recognition unavailable. Try Chrome or choose system speech in Agent.";
     }
     return;
   }
   try {
     const answer=JSON.parse(e.data);
-    if(!direct && answer.preferredVoice){
+    if(!direct && answer.preferredVoice && window.speechSynthesis){
       preferred=answer.preferredVoice;
       refreshVoices();
       return;
@@ -264,7 +410,10 @@ async function receive(e){
       });
     }
     if(closed) return;
-    audio.play().catch(()=>finish("Playback blocked. Allow audio in this tab.","failed"));
+    audio.play().catch(()=>{
+      playback("blocked","Allow audio in this tab.");
+      finish("Playback blocked. Allow audio in this tab.","end");
+    });
     socket.send("live");
     statusLine.textContent="Live · microphone on";
   } catch (error) {

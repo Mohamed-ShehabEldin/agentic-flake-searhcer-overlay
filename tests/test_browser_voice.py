@@ -64,6 +64,118 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertEqual(result.toString(), "Yes. The speed is 0.4 rev/s. / "
                          "Yes. The speed is 0.4 rev/s.|All done.|This reply ends here.|Final only.")
 
+    def test_browser_synthesis_from_stream_with_interruptions_and_device_failures(self):
+        from PyQt5.QtQml import QJSEngine
+        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        script = page[page.index('let preferred='):page.index("let restarting,")]
+        shim = """
+        let closed=false, pc, language={value:"nl-NL",replaceChildren(){},add(){}},
+            document={querySelector(){return {}}}, navigator={language:"nl-NL"},
+            voices={replaceChildren(){},add(){}}, words={}, sent=[], played=[], timer,
+            socket={readyState:1,send(x){sent.push(x)}},
+            local={lang:"nl-NL",name:"Local",localService:true},
+            available=[{lang:"nl-NL",name:"Cloud",localService:false},local],
+            speechSynthesis={getVoices(){return available},speak(u){played.push(u)},cancel(){}};
+        function Option(){}
+        function SpeechSynthesisUtterance(text){this.text=text}
+        function setTimeout(f){timer=f;return 1}
+        function clearTimeout(){timer=null}
+        function check(v){if(!v)throw Error("Unexpected playback state "+sent.join("|"))}
+        """
+        engine = QJSEngine()
+        result = engine.evaluate(shim + script + """
+        testVoice.onclick();
+        check(!speech && played.length===1 && played[0].voice===local);
+        played[0].onstart(); played[0].onend();
+        check(sent.join("|")==="audio-playing|audio-ready");
+        speech={};
+        reply({turn:1,delta:"First sentence. Next sentence. "});
+        check(played.length===3 && played[1].text==="First sentence.");
+        reply({turn:1,done:"First sentence. Next sentence. More."});
+        check(played.length===4 && played[3].text==="More.");
+        played[1].onstart(); cancelSpeech();
+        played[2].onerror({error:"not-allowed"});
+        check(!speaking && sent.indexOf("audio-blocked")<0);
+        available=[];
+        reply({turn:2,done:"Later."});
+        check(played.length===4);
+        available=[local];refreshVoices();
+        check(played.length===5 && played[4].text==="Later.");
+        played[4].onerror({error:"not-allowed"});
+        check(sent.pop()==="audio-blocked");
+        available=[];reply({turn:3,done:"Missing."});timer();
+        check(sent.pop()==="audio-missing" && !speaking);
+        available=[local];reply({turn:4,done:"Recovered."});
+        played[5].onstart();played[5].onend();
+        check(sent.pop()==="audio-ready" && !speaking);
+        """)
+        self.assertFalse(result.isError(), result.toString())
+
+    def test_playback_status_is_separate_from_the_desktop_reader(self):
+        p = self.p
+        p.hands_free.click()
+        bridge = self.r.browser_voice
+        bridge.page = page = Mock()
+        bridge.receive(page, "browser")
+        self.assertTrue(p.speak.isHidden())
+        self.assertFalse(p.playback.isHidden())
+        bridge.receive(page, "audio-missing")
+        self.assertEqual(p.playback.text(), "Check audio")
+        self.assertIn("No local reply voice", p.log.toPlainText())
+        bridge.receive(page, "audio-playing")
+        self.assertEqual(p.playback.text(), "Speaking…")
+        bridge.receive(page, "end")
+        self.assertFalse(p.speak.isHidden())
+        self.assertTrue(p.speak.isEnabled())
+        self.assertTrue(p.playback.isHidden())
+        self.speak.assert_not_called()
+        self.rpc.assert_not_called()
+
+    def test_listening_recovers_only_within_the_active_call(self):
+        from PyQt5.QtQml import QJSEngine
+        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        logic = page[page.index("let restarting,"):page.index("function caption(")]
+        shim = """
+        let closed=false, speech, pc, stream, utterance="", speaking=false, ignoreReply=false,
+            submitTimer, sent=[], timers=[], listeners=[], language={value:"fr-FR"}, navigator={},
+            statusLine={}, start={}, end={}, alt={}, info={}, browser={}, route={}, audio={}, words={},
+            stopStage={}, window={addEventListener(){}},
+            socket={readyState:1,send(msg){sent.push(msg)},close(){this.readyState=3}};
+        function setTimeout(call,ms){timers.push({call,ms});return timers.length}
+        function clearTimeout(id){if(id)timers[id-1]=null}
+        function fire(){const a=timers.filter(Boolean).sort((a,b)=>a.ms-b.ms)[0];
+                        timers[timers.indexOf(a)]=null;a.call()}
+        function stopTest(){}
+        function cancelSpeech(){ignoreReply=true}
+        function Recognition(){
+            listeners.push(this);
+            this.start=()=>this.onstart();
+            this.abort=()=>{};
+        }
+        function finalText(text){let a=[{transcript:text}]; a.isFinal=true;
+                                 speech.onresult({resultIndex:0,results:[a]});}
+        function check(value){if(!value)throw Error("Unexpected state "+sent.join("|"))}
+        """
+        for case in [
+            """
+            finalText("stale phrase");speech.onend();fire();
+            check(speech.lang==="fr-FR" && listeners.length===2);
+            finalText("salut");fire();
+            check(sent.indexOf("final stale phrase")<0 && sent.filter(x=>x==="final salut").length===1);
+            speech.onerror({error:"network"});fire();
+            check(sent.filter(x=>x==="browser").length===1);
+            check(sent.filter(x=>x==="listening-resumed").length===2);
+            speech.onend();end.onclick();
+            check(!timers.some(Boolean) && socket.readyState===3);
+            """,
+            """speech.onerror({error:"not-allowed"});check(closed&&!timers.some(Boolean));""",
+            """for(let i=0;i<3;i++){speech.onend();fire()}speech.onend();
+               check(closed&&listeners.length===4&&!timers.some(Boolean));"""
+        ]:
+            engine = QJSEngine()
+            result = engine.evaluate(shim + logic + "browser.onclick();" + case)
+            self.assertFalse(result.isError(), result.toString())
+
     def test_no_downgrade_to_text_or_microphone(self):
         self.p.voice.local_only = True
         self.p.hands_free.click()
@@ -89,7 +201,7 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertTrue(r.busy)
         self.assertEqual(self.open.call_args.args[0].fragment(), b.token)
         self.assertNotIn(b.token.encode(), b.html)
-        self.assertIn(b"Start live voice", b.html)
+        self.assertIn(b"Start ChatGPT live audio", b.html)
         self.assertNotIn(b"__BRIDGE__", b.html)
         self.rpc.assert_not_called()
         url = QUrl(f"ws://127.0.0.1:{b.ws.serverPort()}")
@@ -185,6 +297,17 @@ class LiveVoiceTest(unittest.TestCase):
         self.mic.assert_not_called()
         self.listen.assert_not_called()
         self.speak.assert_not_called()
+
+    def test_live_opt_in_from_browser_default(self):
+        self.p.hands_free.click()
+        b = self.r.browser_voice
+        self.assertFalse(b.direct)
+        self.assertIn(b"const liveAvailable=true", b.html)
+        b.page = Mock()
+        self.rpc.assert_not_called()
+        b.receive(b.page, "v=0\r\nfixture")
+        self.assertTrue(b.direct)
+        self.assertEqual(self.rpc.call_args.args, (6, "thread/realtime/start"))
 
     def test_failure_redacts_details_and_reports_phase(self):
         p, r = self.p, self.r

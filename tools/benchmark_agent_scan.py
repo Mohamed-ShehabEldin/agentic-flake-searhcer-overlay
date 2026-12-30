@@ -45,6 +45,11 @@ def measure(root, chat, n, settle):
     frame[250:320, 400:470] = [198, 98, 96]
     window.image_frame_manager.get_screenshot = lambda: frame
     window.tab_widget.setCurrentWidget(window.agent if chat else scan)
+    # Compare identical requested paths even across releases with different defaults.
+    scan.x_angle_bx.setValue(1000)
+    scan.y_angle_bx.setValue(1000)
+    scan.x_speed_bx.setValue(.4)
+    scan.y_speed_bx.setValue(.4)
     scan.x_multible.setValue(4)
     scan.y_multible.setValue(5)
     scan.zigizag_chkbx.setChecked(True)
@@ -61,7 +66,7 @@ def measure(root, chat, n, settle):
     if chat:
         timer.timeout.connect(talk)
         timer.start(100)
-    durations = []
+    durations, acquisition = [], []
     signatures = []
     for _ in range(n + 1):
         with tempfile.TemporaryDirectory() as dest:
@@ -69,16 +74,20 @@ def measure(root, chat, n, settle):
             loop = QEventLoop()
             start = time.perf_counter()
             scan.start_scan()
+            collected = []
+            if hasattr(scan.worker, "mapping"):
+                scan.worker.mapping.connect(lambda: collected.append(time.perf_counter() - start))
             scan.worker.finished.connect(loop.quit)
             loop.exec_()
             durations.append(time.perf_counter() - start)
+            acquisition.append(collected[0] if collected else durations[-1])
             paths = sorted(Path(dest).glob("*.png"))
             assert len(paths) == 20 and all("_AB_" in f.name for f in paths)
             signatures.append(hashlib.sha256(b"".join(
                 f.name.encode() + f.read_bytes() for f in paths)).hexdigest())
     timer.stop()
     window.close()
-    print(json.dumps(dict(seconds=durations[1:], digests=signatures, turns=len(turns),
+    print(json.dumps(dict(seconds=durations[1:], capture=acquisition[1:], digests=signatures, turns=len(turns),
                           commands=stage.writes)))
 
 
@@ -104,7 +113,8 @@ def main():
         assert data["digests"] == results[0]["digests"]
         assert data["commands"] == results[0]["commands"]
         print(root.name, "chat" if chatting else "scan", f"{statistics.median(data['seconds']):.4f}s",
-              "per 20 frames, turns including warmup", data["turns"])
+              "per 20 frames including maps,", f"{statistics.median(data['capture']):.4f}s",
+              "through capture, turns including warmup", data["turns"])
     print("Matched serial commands, names and image bytes across all runs.")
 
 

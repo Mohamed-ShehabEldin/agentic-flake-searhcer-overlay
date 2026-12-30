@@ -56,6 +56,14 @@ def main():
     window = MainWindow()
     try:
         assert window.tab_widget.count() == 5
+        app.processEvents()
+        assert window.control_panel.x() == 0
+        capture = window.image_frame_manager.region()
+        for left in (False, True):
+            window.side_btn.click()
+            app.processEvents()
+            assert (window.control_panel.x() == 0) == left
+            assert window.image_frame_manager.region() == capture
         assert window.tab_widget.currentWidget() is window.agent and not window.expert.isChecked()
         assert window.hands_free.isChecked() and not window.agent.hands_free.isChecked()
         assert window.agent.voice_motion.scope is None

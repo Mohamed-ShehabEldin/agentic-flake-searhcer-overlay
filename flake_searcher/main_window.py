@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QShortcut, QApplication, QCheckBox, QMainWindow, QStyle, QTabBar, QTabWidget
+from PyQt5.QtWidgets import QBoxLayout, QToolButton, QShortcut, QApplication, QCheckBox, QMainWindow, QStyle, QTabBar, QTabWidget
 from PyQt5 import uic
 from PyQt5.QtGui import QKeySequence
 import sys
@@ -156,6 +156,7 @@ class MainWindow(QMainWindow):
         self.panel_width = PANEL_MAX_WIDTH if sys.platform == "win32" else min(PANEL_MAX_WIDTH, requested)
         # Lock the session width after font-aware selection so tab contents cannot
         # negotiate a different capture-frame size later.
+        self.main_layout.setDirection(QBoxLayout.RightToLeft)
         self.control_panel.setFixedWidth(self.panel_width)
         self.control_panel.setMinimumHeight(PANEL_MIN_HEIGHT)
         self.setMinimumSize(
@@ -174,9 +175,27 @@ class MainWindow(QMainWindow):
             button.setToolTip(name)
             button.setAccessibleName(name)
             button.setFocusPolicy(Qt.NoFocus)
+        self.window_header_layout.setContentsMargins(6, 3, 3, 3)
+        self.side_btn = QToolButton()
+        self.side_btn.setFixedSize(24, 26)
+        self.side_btn.setAutoRaise(True)
+        self.side_btn.setFocusPolicy(Qt.NoFocus)
+        self.side_btn.clicked.connect(self.switch_side)
+        self.window_header_layout.insertWidget(4, self.side_btn)
         self.minimize_btn.clicked.connect(self.showMinimized)
         self.maximize_restore_btn.clicked.connect(self.toggle_maximize_restore)
         self.close_btn.clicked.connect(self.close)
+        self._update_maximize_control()
+
+    def switch_side(self):
+        if self.isMaximized():
+            return
+        origin = self.image_frame.mapToGlobal(QPoint())
+        left = self.main_layout.direction() == QBoxLayout.RightToLeft
+        self.main_layout.setDirection(QBoxLayout.LeftToRight if left else QBoxLayout.RightToLeft)
+        self.main_layout.activate()
+        self.move(self.pos() + (origin - self.image_frame.mapToGlobal(QPoint())))
+        self._position_external_move_handle()
         self._update_maximize_control()
 
     def _configure_external_move_handle(self):
@@ -253,6 +272,13 @@ class MainWindow(QMainWindow):
 
     def _update_maximize_control(self):
         restored = self.isMaximized()
+        left = self.main_layout.direction() == QBoxLayout.RightToLeft
+        self.side_btn.setArrowType(Qt.RightArrow if left else Qt.LeftArrow)
+        side = "right" if left else "left"
+        label = f"Move controls to the {side}"
+        self.side_btn.setAccessibleName(label)
+        self.side_btn.setEnabled(not restored)
+        self.side_btn.setToolTip("Restore the window to switch sides" if restored else label)
         name = "Restore" if restored else "Maximize"
         icon = QStyle.SP_TitleBarNormalButton if restored else QStyle.SP_TitleBarMaxButton
         self.maximize_restore_btn.setIcon(self.style().standardIcon(icon))

@@ -11,6 +11,12 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+**In this source build** · Controls start on the left. Use the arrow in the header
+to switch sides without moving the capture area. Restore a maximized window first.
+The waveform offers a speaker test before microphone access and reports playback
+failures in Agent. Brief browser recognition gaps can resume listening during
+the same call. A gap ends hands-free motion access and drops pending speech.
+
 **New in v0.5.18** · [Hands-free Agent](docs/AGENT_GUIDE.md#hands-free-agent) handles detector selection,
 focus, local checks and scan results by voice even with the stage disconnected.
 Review moves, corners, scan lines, smart scans and candidate returns by voice.
@@ -225,7 +231,11 @@ Sign out in Agent and in your browser. Use a separate OS account per operator.
 1. **Microphone** puts one phrase in the message box. Check the text and click
    **Send**. Even a dictated “stop” stays in the draft until sent.
 2. **Waveform** opens browser speech for a temporary model chat. Select a
-   local English reply voice and choose **Start browser speech**. The browser
+   recognition language and a local reply voice. Try **Test speaker**, then
+   **Start browser speech**. Calls play replies automatically. For natural
+   language switching, signed-in ChatGPT users can choose **Start ChatGPT live
+   audio** on that page. This sends continuous audio to OpenAI and keeps stage
+   approvals on screen. With browser speech the browser
    may send audio to its speech service even with Ollama. Get everyone's
    consent first. Conversation goes to the selected model. Agentic handles approval codes locally. Keep the tab
    open and watch the answer appear in Agent. Use **Shortcuts → Voice and

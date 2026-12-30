@@ -60,9 +60,10 @@ class BrowserVoice(QObject):
         self.token = secrets.token_urlsafe(32)
         self.page = self.offer = self.answer = None
         self.sent = False
-        self.speech = False
+        self.speech = self.reconnecting = False
         self.correction = None
         self.utterance = 0
+        self.audio_problem = None
         self.started = self.live = self.closed = False
 
     def open(self):
@@ -72,6 +73,7 @@ class BrowserVoice(QObject):
         self.html = (Path(__file__).parent / "ui" / "voice.html").read_bytes().replace(
             b"__BRIDGE__", f"ws://127.0.0.1:{self.ws.serverPort()}".encode())
         self.html = self.html.replace(b"__PROVIDER__", PROVIDERS[self.provider].encode())
+        self.html = self.html.replace(b"__LIVE_AVAILABLE__", b"true" if self.provider == CHATGPT else b"false")
         self.html = self.html.replace(b"__DIRECT__", b"true" if self.direct else b"false")
         if not QDesktopServices.openUrl(QUrl(self.origin + "/#" + self.token)):
             raise OSError("Could not open browser")
@@ -142,6 +144,19 @@ class BrowserVoice(QObject):
             r.end_voice()
         elif r.current() != r.identity or not r.panel.hands_free.isChecked():
             r.end_voice()
+        elif data in ("audio-missing", "audio-blocked", "audio-failed", "audio-playing", "audio-ready"):
+            panel = r.panel
+            if data in ("audio-playing", "audio-ready"):
+                panel.playback.setText("Speaking…" if data == "audio-playing" else "Call audio")
+                self.audio_problem = None
+            elif self.audio_problem != data:
+                self.audio_problem = data
+                panel.playback.setText("Check audio")
+                panel.line("App", {
+                    "audio-missing": "No local reply voice found. Check installed speech voices or choose live audio if available.",
+                    "audio-blocked": "Playback blocked. Allow sound in the voice tab and check the browser volume.",
+                    "audio-failed": "Playback failed. Check the output device and test another local voice in the voice tab.",
+                }[data])
         elif data.startswith("voice ") and not self.direct and len(data) <= 260:
             r.panel.voice.browser_voice_name = data[6:]
         elif data == "browser" and not self.direct and not self.offer and not self.live:
@@ -152,7 +167,18 @@ class BrowserVoice(QObject):
             r.busy = False
             r.panel.busy(False)
             r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
+        elif self.speech and data == "listening-gap":
+            self.reconnecting = True
+            self.correction = None
+            r.panel.voice_motion.end()
+            r.panel.preview_speech("")
+            r.panel.voice_status("Listening interrupted · resuming browser speech. Motion access off.")
+        elif self.speech and data == "listening-resumed" and self.reconnecting:
+            self.reconnecting = False
+            r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
         elif self.speech and data.startswith(("draft ", "final ")):
+            if self.reconnecting:
+                return
             kind, words = data.split(" ", 1)
             if len(words) > 2000:
                 r.fail("Speech was too long. Try a shorter phrase.")
@@ -168,7 +194,8 @@ class BrowserVoice(QObject):
             r.busy = False
             r.panel.busy(False)
             r.panel.voice_status("Live · microphone on · tap waveform to end")
-        elif self.direct and data.startswith("v=0\r\n") and not self.offer and not self.speech:
+        elif self.provider == CHATGPT and data.startswith("v=0\r\n") and not self.offer and not self.speech:
+            self.direct = True
             self.offer = data
             r.start_webrtc(data)
         else:

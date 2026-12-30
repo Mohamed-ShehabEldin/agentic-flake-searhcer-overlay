@@ -555,6 +555,25 @@ class VoiceMotionTest(TestCase):
             self.assertEqual(self.mc.get_y(), 6000)
             ask.assert_not_called()
 
+    def test_listening_gap_preserves_conversation_but_never_rearms(self):
+        self.arm()
+        code = self.propose()
+        b = self.bridge
+        b.correction = "move up"
+        with patch.object(self.r, "ask") as ask:
+            b.receive(b.page, "listening-gap")
+            self.assertFalse(self.v.scope)
+            self.assertFalse(self.v.source())
+            self.assertIsNone(b.correction)
+            b.receive(b.page, "final approve " + code)
+            ask.assert_not_called()
+            b.receive(b.page, "listening-resumed")
+            self.assertTrue(self.v.source())
+            self.assertFalse(self.v.scope)
+            b.receive(b.page, "final hello")
+            ask.assert_called_once_with("hello")
+        self.assertFalse(self.mc.ser.writes)
+
     def test_non_motion_direct_without_controller(self):
         hear = self.bridge.heard
         pipe = self.p.host.A_Eye_Tab.pipeline

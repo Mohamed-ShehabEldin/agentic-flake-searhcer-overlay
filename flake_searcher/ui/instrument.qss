@@ -56,9 +56,9 @@ QFrame#control_panel QPushButton#check_an_img_btn:enabled {
 }
 
 QFrame#control_panel QWidget#window_header QPushButton {
-    min-width: 30px;
+    min-width: 25px;
     min-height: 26px;
-    max-width: 30px;
+    max-width: 25px;
     max-height: 26px;
     padding: 0;
     border: 1px solid transparent;
