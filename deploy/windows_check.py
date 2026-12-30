@@ -57,6 +57,8 @@ def main():
     try:
         assert window.tab_widget.count() == 5
         assert window.tab_widget.currentWidget() is window.agent and not window.expert.isChecked()
+        assert window.hands_free.isChecked() and not window.agent.hands_free.isChecked()
+        assert window.agent.voice_motion.scope is None
         assert window.agent.options == ("List models", "Check view", "Start scan")
         for i in range(window.tab_widget.count()):
             window.tab_widget.setCurrentIndex(i)
@@ -145,7 +147,9 @@ def main():
         stage = window.manual_tab
         defaults = (2, stage.x_angle_bx.value(), stage.x_speed_bx.value(),
                     2, stage.y_angle_bx.value(), stage.y_speed_bx.value())
-        assert defaults == (2, 1000, .4, 2, 1000, .4)
+        assert defaults == (2, 6000, .4, 2, 6000, .4), defaults
+        assert (scan.x_angle_bx.value(), scan.x_speed_bx.value(),
+                scan.y_angle_bx.value(), scan.y_speed_bx.value()) == (6000, .4, 6000, .4)
         assert panel.scan_chat.draft.values() == defaults
         assert panel.scan_chat.draft.framing and panel.scan_chat.draft.overlap == 15
         panel.heard("X twelve steps, Y eight steps and half speed")
@@ -167,7 +171,7 @@ def main():
         app.processEvents()
         print("Beginner panel and independent small capture geometry passed.", flush=True)
         panel.trial_btn.click()
-        assert panel.scan_chat.draft.trial_only and panel.scan_chat.draft.step_y == -1000
+        assert panel.scan_chat.draft.trial_only and panel.scan_chat.draft.step_y == -defaults[4]
         assert panel.scan_chat.draft.values() == defaults
         assert scan.worker is None
         panel.clear_chat()
