@@ -961,6 +961,8 @@ class VoiceMotionTest(TestCase):
             self.assertEqual(pipe.active_path, example_path("bn-thin-5x", "Contours-CNN"))
             path = folder/"Mohamed_hBN_thin.flake.json"
             path.write_bytes(starter_path("bn-thin-5x").read_bytes())
+            hear("list my models")
+            self.assertEqual(self.v.workflow.catalog[1], ("Library · Mohamed_hBN_thin",))
             hear("Load Mohamed’s thin H B N model")
             self.assertEqual(pipe.active_path, path.resolve())
             other = folder/"Mohamed_hBN_thin_100x.flake.json"

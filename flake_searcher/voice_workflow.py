@@ -6,7 +6,7 @@ from time import monotonic
 from .library import bundled_detectors, STARTERS, starter_path, public_label
 from .scan_memory import candidate_reading, normalize, number_of
 from .scan_alerts import alert_request
-from .voice_detectors import inventory, matches, stamp
+from .voice_detectors import inventory, matches, personal, stamp
 
 
 @dataclass(frozen=True)
@@ -52,8 +52,8 @@ class Workflow:
     def speak(self, message):
         p = self.p
         if p.native.browser_speech:
-            if not p.native.busy:
-                b = p.native.browser_voice
+            b = p.native.browser_voice
+            if not p.native.busy and b and b.page and not b.closed:
                 b.begin_reply()
                 b.reply("done", message)
         else:
@@ -94,6 +94,9 @@ class Workflow:
         return f"Find {c.slot} · {c.label or 'removed'}."
 
     def choices(self, items, slot="A"):
+        if not items:
+            self.catalog = None
+            return "No personal detectors found. Put a .flake.json detector directly in Agentic Flake Searcher’s models folder."
         labels = tuple(sorted(items))
         self.catalog = (self.voice.source(), labels, monotonic()+180, slot,
                         tuple((items[k], stamp(items[k])) for k in labels))
@@ -217,8 +220,8 @@ class Workflow:
                              for slot, path in (("A", pipe.active_path), ("B", pipe.second_path)))
         if phrase in ("list detectors", "show detectors", "list bundled detectors", "show detector list"):
             return self.choices(bundled_detectors() if "bundled" in phrase else inventory())
-        if phrase in ("list my models", "list my detectors", "list library models", "list models"):
-            return self.choices(inventory())
+        if phrase in ("list my models", "list my detectors", "list library models"):
+            return self.choices(personal())
         if phrase in ("load that detector", "use that detector", "use that model", "load that model"):
             if self.choice:
                 return self.select()
