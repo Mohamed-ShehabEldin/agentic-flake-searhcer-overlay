@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtWidgets import QWidget, QComboBox
 from PyQt5.QtCore import Qt
 from PyQt5 import uic
 import serial.tools.list_ports
@@ -30,6 +30,19 @@ class ManualTab(QWidget):
 
         ports = [port.device for port in serial.tools.list_ports.comports()]
         self.combo_connect_M.addItems(ports)
+        self.stage_rate = QComboBox(self)
+        self.stage_rate.setAccessibleName("Stage baud rate")
+        from .motion_controller import stage_baud
+        try:
+            default_rate = f"{stage_baud():,} baud · launcher"
+        except ValueError:
+            default_rate = "Invalid launcher rate"
+        self.stage_rate.addItem(default_rate, None)
+        self.stage_rate.addItem("250,000 baud", 250000)
+        self.stage_rate.addItem("2,000,000 baud", 2000000)
+        self.stage_rate.setToolTip("For Stage and Agent in this window. Match your firmware before connecting.")
+        self.connection_layout.insertWidget(1, self.stage_rate)
+        self.stage_rate.hide()
         self.push_connect_M.clicked.connect(self.connect_M_device)
         self.disconnect_M_btn.clicked.connect(self.disconnect_M_device)
 
@@ -118,6 +131,7 @@ class ManualTab(QWidget):
 
     def _refresh_connection_controls(self):
         connected = self._controller_connected()
+        self.stage_rate.setEnabled(not connected and not self._scan_active)
         self.combo_connect_M.setEnabled(not self._scan_active)
         self.push_connect_M.setEnabled(not self._scan_active)
         self.push_connect_M.setText("Reconnect" if connected else "Connect")
@@ -231,6 +245,8 @@ class ManualTab(QWidget):
         if self._scan_active:
             self._set_controller_status("Auto scan owns stage; use Disconnect for safety", "busy")
             return
+        if getattr(self, "_checking_port", False):
+            return
 
         comPort = self.combo_connect_M.currentText()
         if not comPort:
@@ -242,7 +258,18 @@ class ManualTab(QWidget):
         if self.motion_controller:
             self.motion_controller.disconnect()
         from .agent_port import verified_controller
-        self.motion_controller = verified_controller(comPort)
+        rate = self.stage_rate.currentData()
+        from .port_check import check_one
+        self._checking_port = True
+        self._set_controller_status(f"Checking {comPort} firmware…", "busy")
+        try:
+            result = check_one(self, comPort, verified_controller, rate)
+        finally:
+            self._checking_port = False
+        if not result:
+            self._set_controller_status(f"Could not check {comPort}. Position unknown.", "error")
+            return
+        self.motion_controller = result
         if not self.motion_controller.is_connected():
             print(f"Failed to connect on {comPort}!")
             reason = getattr(self.motion_controller, "connection_problem", "") or "Firmware greeting failed."
@@ -252,7 +279,8 @@ class ManualTab(QWidget):
             self.show_coords()
             return
         print(f"Connected on {comPort}")
-        self._set_controller_status("Connected", "connected")
+        rate = getattr(self.motion_controller, "connection_baud", None)
+        self._set_controller_status(f"Verified · {comPort} · {rate:,} baud" if rate else "Connected", "connected")
         self._refresh_axis_controls()
         self._refresh_connection_controls()
         self.show_coords()

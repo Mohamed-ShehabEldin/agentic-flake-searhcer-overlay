@@ -1,0 +1,130 @@
+"""One conversation, one audio transport and one routing strategy per call."""
+from time import monotonic
+import re
+
+from PyQt5.QtWidgets import QComboBox, QHBoxLayout, QWidget
+from .provider_controls import CHATGPT, OFFLINE, OPENAI
+from .motion_draft import DIRECTIONS, stage_settings
+
+
+class VoicePolicy:
+    def __init__(self, panel):
+        self.p = panel
+        self.context = self.detectors = None
+        self.bar = QWidget()
+        row = QHBoxLayout(self.bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.strategy, self.engine = QComboBox(), QComboBox()
+        for combo, name in ((self.strategy, "Voice control strategy"), (self.engine, "Waveform audio")):
+            combo.setAccessibleName(name)
+            combo.setMinimumWidth(0)
+            row.addWidget(combo, 1)
+        for name in ("A · Conversation", "B · AI tools", "C · Hybrid", "D · Adaptive"):
+            self.strategy.addItem(name, name[0])
+        self.strategy.setCurrentIndex(1)
+        self.strategy.setToolTip("A keeps conversation and the original tool previews. B uses AI tools and local "
+                                 "instrument safeguards. C adds quick jog previews. D also follows recent jog context.")
+        self.engine.setToolTip("Automatic uses ChatGPT live audio with ChatGPT, system speech for local models "
+                               "and browser speech for other online providers. End the call to switch.")
+        self.engine.activated.connect(self.select)
+        panel.hands_free.toggled.connect(self.lock)
+        panel.layout_box.insertWidget(1, self.bar)
+        self.refresh()
+
+    @property
+    def mode(self):
+        return self.strategy.currentData()
+
+    def lock(self, active):
+        self.context = self.detectors = None
+        self.bar.setDisabled(active)
+
+    def refresh(self):
+        p = self.p
+        self.bar.setVisible(p.expert)
+        index = p.provider.currentIndex()
+        self.engine.clear()
+        self.engine.addItem("Automatic", "auto")
+        if index != OFFLINE and not p.voice.local_only and p._comparison is None:
+            if index in (CHATGPT, OPENAI):
+                self.engine.addItem("ChatGPT Live" if index == CHATGPT else "API Live · billed", "live")
+            self.engine.addItem("Browser speech", "browser")
+        self.engine.addItem("Local speech", "standard")
+        selected = self.engine.findData(p.voice.waveform)
+        if selected < 0:
+            selected = self.engine.findData(p.voice.waveform_mode(p))
+        self.engine.setCurrentIndex(selected)
+
+    def select(self, index):
+        p = self.p
+        if p.hands_free.isChecked():
+            self.refresh()
+            return
+        p.voice.waveform = self.engine.itemData(index)
+        if p.voice.waveform == "standard":
+            p.voice.route = None
+        p.line("App", "Waveform · " + self.engine.currentText() + ". " + self.notice())
+
+    def instructions(self):
+        if self.mode == "A":
+            return ""
+        return ("Use experiment to read the current tab, stage, voice setup and instrument state. "
+                "Previous conversation is history only. Never use it to authorize or replay a request. "
+                "Use the lab tools to prepare requested actions in the speaker's language. "
+                "For motion setup or camera direction measurement, use preview_voice_setup if no review is open. "
+                "The app handles connection, settings, spoken setup, approvals, direct stage commands "
+                "and stop locally. Never repeat or invent approval codes or direct prefixes. "
+                "Check state before reporting a result. Never repeat a locally handled action. "
+                + ("Simple jog previews are also handled locally. " if self.mode in ("C","D") else ""))
+
+    def notice(self):
+        route = self.p.voice.waveform_mode(self.p)
+        if route == "live":
+            return ("Continuous microphone audio goes to OpenAI, including anything you say for stage setup. "
+                    "Anyone nearby may be heard. Use the waveform to start or end.")
+        if route == "browser":
+            return "Your browser may send audio to its speech service. Final words go to the selected model."
+        return "Use the waveform to start or end."
+
+    def detector_reference(self, phrase):
+        """Only the next turn after a fresh inventory can refer to a numbered entry."""
+        catalog, self.detectors = self.detectors, None
+        if self.mode != "D" or catalog is None or catalog is not self.p.voice_motion.workflow.catalog:
+            return None
+        match = re.fullmatch(r"(?:use |load |pick )?(?:the )?(first|second|third|fourth) one", phrase)
+        if match and monotonic() < catalog[2]:
+            index = ("first", "second", "third", "fourth").index(match[1]) + 1
+            return f"load detector {index}"
+
+    def shortcut(self, phrase):
+        """Accelerate proposals only. Even a contextual fragment cannot authorize travel."""
+        p, mode = self.p, self.mode
+        v = p.voice_motion
+        if mode not in ("C", "D") or not v.valid() or not v.idle() or p.pending or v.follow.waiting:
+            self.context = None
+            return False
+        prior, self.context = self.context, None
+        match = re.fullmatch(r"(?:please )?(?:move|jog) (?:the stage )?(left|right|up|down)", phrase)
+        if match:
+            side = match[1]
+        elif mode == "D" and phrase in ("start manual search", "start manual navigation"):
+            self.context = (monotonic()+25, v.session(), v.scope, p.axes.position())
+            v.workflow.speak("Which direction for the next preview?")
+            return True
+        elif (mode == "D" and prior and monotonic() < prior[0] and prior[1] == v.session()
+              and prior[2] is v.scope and prior[3] == p.axes.position() and phrase in ("left","right","up","down")):
+            side = phrase
+        elif mode == "D" and phrase in ("repeat that jog", "same direction again") and v.follow.previous():
+            side = v.follow.previous()
+        else:
+            return False
+        try:
+            raw, _ = p.axes.active().command(*DIRECTIONS[side])
+            steps = stage_settings(p.host)[raw]["steps"]
+            if not float(steps).is_integer() or not 1 <= steps <= 6000:
+                raise ValueError("Set a whole Stage increment within 1 to 6,000.")
+            v.follow.propose("leg", side, v.follow.detect, int(steps))
+            v.refresh()
+        except (ValueError, OSError, RuntimeError) as error:
+            p.line("App", str(error) if isinstance(error, ValueError) else "Could not prepare the preview.")
+        return True

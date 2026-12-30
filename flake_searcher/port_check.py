@@ -88,13 +88,48 @@ class Listen(QThread):
     def __init__(self, parent, port):
         super().__init__(parent)
         self.port = port
+        self.verify = verified_controller
+        self.rate_override = None
         self.controller = None
 
     def run(self):
         try:
-            self.controller = verified_controller(self.port)
+            rate = self.rate_override
+            self.controller = self.verify(self.port, baud=rate) if rate else self.verify(self.port)
         except (ValueError, OSError, RuntimeError):
             self.controller = None
+
+
+def check_one(parent, port, verify, override):
+    """Keep Qt processing speech and Stop while checking one operator-selected device."""
+    class Check(QDialog):
+        cancelled = False
+
+        def reject(self):
+            self.cancelled = True
+            label.setText("Cancelling after the port check…")
+            cancel.setDisabled(True)
+
+    dialog = Check(parent)
+    dialog.setWindowTitle("Checking stage")
+    layout = QVBoxLayout(dialog)
+    label = QLabel(f"Waiting for {port} firmware greeting…")
+    cancel = QPushButton("Cancel")
+    layout.addWidget(label)
+    layout.addWidget(cancel)
+    cancel.clicked.connect(dialog.reject)
+    worker = Listen(dialog, port)
+    worker.verify, worker.rate_override = verify, override
+    worker.finished.connect(dialog.accept, Qt.QueuedConnection)
+    worker.start()
+    dialog.exec_()
+    worker.wait()
+    result = worker.controller
+    if dialog.cancelled and result:
+        result.disconnect()
+        result = None
+    dialog.deleteLater()
+    return result
 
 
 class PortCheck(QDialog):
@@ -185,6 +220,7 @@ class PortCheck(QDialog):
         port = self.queue.pop(0)
         self.status.setText("Listening on " + port + "…")
         self.worker = Listen(self, port)
+        self.worker.rate_override = getattr(self, "rate_override", None)
         self.worker.finished.connect(self.result_ready)
         self.worker.start()
 

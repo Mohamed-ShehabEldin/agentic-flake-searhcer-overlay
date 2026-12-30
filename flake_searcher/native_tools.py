@@ -140,6 +140,10 @@ class NativeTools(InstrumentTools):
             spec("notebook", "Offer an editable text report, or ask operator to choose a text, code or CSV file. "
                  "Only text explicitly shared by the user comes back. Pass empty draft for import.",
                  draft=dict(type="string", maxLength=8000)),
+            spec("preview_voice_setup", "Only during signed-in ChatGPT live voice, offer a supervised "
+                 "XY setup review using current Stage settings. Set measure to true for camera-based "
+                 "direction checks. Never confirms, opens a port, or moves the instrument.",
+                 measure=dict(type="boolean")),
             spec("preview_line", "Offer a hands-free XY line. Frame measures one field with overlap. "
                  "Leg uses remaining clearance. Edge stops at the first edge, base at full off-chip. "
                  "Use detect=true to run Find and save hit frames on the way. Same needs prior motion.",
@@ -193,7 +197,7 @@ class NativeTools(InstrumentTools):
         if p.host.autoscan_tab._controller_ready():
             return text(dict(already_connected=True, stage=measure(p.host, "stage")))
         if self.runtime.realtime:
-            return text("In Direct browser speech say “connect stage” or name the idle, reset-safe "
+            return text("In a Direct voice call say “connect stage” or name the idle, reset-safe "
                         "port, for example “connect COM three”. Otherwise use Stage. The call stays active.", True)
         if self.connection_requested:
             return text("Connection already requested this turn. Do not retry.", True)
@@ -283,10 +287,14 @@ class NativeTools(InstrumentTools):
             except ValueError as error:
                 return text(str(error), True)
         if name == "experiment":
-            return text(dict(active_tab=p.host.tab_widget.tabText(p.host.tab_widget.currentIndex()),
+            return text(dict(previous_conversation=(self.runtime.recent[-2:] if self.runtime.realtime and
+                                                     not self.runtime.browser_speech else []),
+                             active_tab=p.host.tab_widget.tabText(p.host.tab_widget.currentIndex()),
                              stage=measure(p.host, "stage"),
                              training=p.training_summary, orientation=p.axes.direction(),
                              voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
+                                        strategy=p.policy.mode, awaiting_clearance=bool(p.voice_motion.spoken.pending),
+                                        awaiting_route=bool(p.voice_motion.code),
                                         level="direct" if p.voice_motion.level.currentIndex() else "review",
                                         save_line_hits=p.voice_motion.follow.detect,
                                         speak_replies=(p.call_speak if p.native.realtime else p.speak).isChecked(),
@@ -302,8 +310,19 @@ class NativeTools(InstrumentTools):
             self.owner = self.motion_receipt = None
             p.stop_scan(from_runtime=True)
             return text("Stop requested. An in-flight command can still finish.")
+        bridge = self.runtime.browser_voice
+        if self.runtime.realtime and bridge and bridge.direct and bridge.local_turn:
+            return text("The app handled this turn locally. Read experiment for current status. Do not retry.", True)
         if self.read_only:
             return text("Only readings are available until the operator sends another message.", True)
+        if name == "preview_voice_setup":
+            motion = p.voice_motion
+            if (not self.runtime.realtime or not bridge or not bridge.direct or not motion.source()
+                    or motion.spoken.pending or type(args.get("measure")) is not bool):
+                return text("No new live setup review available. Read experiment. No movement.", True)
+            status = motion.spoken.prepare(None, 10, retest=args["measure"])
+            p.line("App", status)
+            return text(dict(preview=bool(motion.spoken.pending), executed=False, status=status))
         if name == "watch_scan" and not self.runtime.realtime and p.isVisible():
             ok = self.runtime.observer.configure(args["goal"])
             return text("Observation enabled." if ok else "No observation authorized.", not ok)
@@ -323,7 +342,7 @@ class NativeTools(InstrumentTools):
             find = p.host.A_Eye_Tab
             def current():
                 return find.pipeline.second_path if slot == "B" else find.pipeline.active_path
-            if self.runtime.browser_speech and current() != path:
+            if self.runtime.realtime and p.voice_motion.source() and current() != path:
                 prompt = p.voice_motion.workflow.propose(slot, label)
                 p.line("App", prompt)
                 return text(dict(applied=False, voice_review=prompt))
@@ -352,7 +371,7 @@ class NativeTools(InstrumentTools):
             view = p.view_key()
             find = p.host.A_Eye_Tab
             def can_inspect():
-                return available(self) or (self.runtime.browser_speech and self.runtime.can_call()
+                return available(self) or (self.runtime.realtime and self.runtime.can_call()
                                            and self.runtime.tools is self and p.voice_motion.workflow.available())
             if (p.capture_context or p.check_timer.isActive() or p.pending or not can_inspect()
                     or (find.worker and find.worker.isRunning())):

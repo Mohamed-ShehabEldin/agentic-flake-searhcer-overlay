@@ -46,7 +46,7 @@ Object.defineProperty(window,"SpeechRecognition",{value:class {
 Object.defineProperty(window,"SpeechSynthesisUtterance",{value:class {constructor(text){this.text=text}}});
 Object.defineProperty(window,"speechSynthesis",{value:{
   getVoices(){return [{lang:"en-US",name:"Fake",localService:true}]},
-  speak(u){spokenCount++;u.onstart();setTimeout(()=>u.onend(),10)},cancel(){}
+  speak(u){if(u.volume===0)return;spokenCount++;u.onstart();setTimeout(()=>u.onend(),10)},cancel(){}
 }});
 """
 def run(args):

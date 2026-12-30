@@ -117,7 +117,7 @@ class Voice(QObject):
         self.listener = None
         self.overlap = False
         self.draft = False
-        self.waveform = "browser"
+        self.waveform = "auto"
         self.browser_voice_name = ""
         self.building = False
         self.last_error = ""
@@ -190,10 +190,12 @@ class Voice(QObject):
         job.closeWriteChannel()
 
     def waveform_mode(self, parent):
-        from .provider_controls import CHATGPT, OPENAI, OFFLINE
+        from .provider_controls import CHATGPT, OPENAI, OFFLINE, OLLAMA
         index = parent.provider.currentIndex()
-        if index == OFFLINE or parent._comparison is not None:
+        if index == OFFLINE or parent._comparison is not None or (self.local_only and self.waveform == "auto"):
             return "standard"
+        if self.waveform == "auto":
+            return "live" if index == CHATGPT else "standard" if index == OLLAMA else "browser"
         if self.waveform == "live" and index not in (CHATGPT, OPENAI):
             return "browser"
         return self.waveform
@@ -207,13 +209,13 @@ class Voice(QObject):
         modes = {}
         if index != OFFLINE:
             options.addSection("Hands-free waveform")
-            labels = {"browser": "Browser speech", "standard": "Use dictation and spoken replies"}
+            labels = {"auto": "Automatic", "browser": "Browser speech", "standard": "Use dictation and spoken replies"}
             if index in (CHATGPT, OPENAI):
                 labels["live"] = "ChatGPT live audio" if index == CHATGPT else "OpenAI realtime API · billed"
             for mode, title in labels.items():
                 action = options.addAction(title)
                 action.setCheckable(True)
-                action.setChecked(self.waveform_mode(parent) == mode)
+                action.setChecked(self.waveform == mode)
                 action.setEnabled(mode == "standard" or not self.local_only)
                 modes[action] = mode
         options.addSection("White mic and spoken replies")
@@ -240,9 +242,12 @@ class Voice(QObject):
         self.stop()
         if chosen in modes:
             self.waveform = modes[chosen]
+            parent.policy.refresh()
             warning = (" Continuous microphone audio will go to OpenAI. Anyone nearby may be heard."
                        if self.waveform == "live" else " Your browser may send audio to its speech service."
                        if self.waveform == "browser" else "")
+            if self.waveform == "auto":
+                warning = " " + parent.policy.notice()
             parent.line("App", "Waveform · " + labels[self.waveform] + "." + warning + " Tap the waveform to begin.")
             return
         if chosen == overlap:
@@ -358,7 +363,12 @@ class Voice(QObject):
             build = HERE / "build.py"
             self.building = (not BINARY.is_file() or
                              BINARY.stat().st_mtime < max(source.stat().st_mtime, build.stat().st_mtime))
-            program, args = (sys.executable, ["-I", str(build)]) if self.building else (str(BINARY), ["--local-only"] if self.local_only else [])
+            from .provider_controls import OFFLINE, OLLAMA
+            panel = self.parent()
+            local = self.local_only or (not draft and hasattr(panel, "provider")
+                                        and panel.provider.currentIndex() in (OFFLINE, OLLAMA))
+            program, args = ((sys.executable, ["-I", str(build)]) if self.building
+                             else (str(BINARY), ["--local-only"] if local else []))
         elif sys.platform == "win32":
             path = Path(os.environ.get("SystemRoot", "C:/Windows"))
             program = str(path / "System32/WindowsPowerShell/v1.0/powershell.exe")

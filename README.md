@@ -11,6 +11,14 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+**New in v0.5.23** · In a signed-in ChatGPT conversation the waveform starts
+Live Audio. Microphone audio, including spoken stage commands, goes to OpenAI.
+Get permission from everyone in earshot before starting. Choose **Expert**
+to change [audio and control strategy](docs/AGENT_GUIDE.md#voice-and-dictation)
+independently. The defaults are Automatic audio and B · AI tools.
+Stage and Agent share a firmware check and Expert baud setting. A split
+startup greeting can now arrive over several reads of the same port.
+
 **New in v0.5.22** · [Hands-free setup](docs/AGENT_GUIDE.md#hands-free-agent)
 can read and edit Stage settings, measure motor directions from camera frames,
 select library detectors and revise a scan by voice. Say “mute replies” to
@@ -46,7 +54,7 @@ Hands-free is checked beside Expert. Agent starts on **Hands-free · Direct**. S
 Choose Direct for short spoken commands or Review for single-use route codes. Try “move by frame”, “slower” or “scan to the end of the line”.
 Starting a conversation alone never arms the motors.
 
-**New in v0.5.17** · Browser speech is the default for temporary model chats.
+**New in v0.5.17** · Browser speech became available across temporary model chats.
 Choose your reply voice independently. Follow answers as they arrive in Agent.
 [Voice and privacy](docs/AGENT_GUIDE.md#voice-and-dictation).
 
@@ -137,14 +145,14 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.22**. To go back,
+   the internet to see new releases. Choose **v0.5.23**. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
    Next time, use **Start Agentic Flake Searcher.cmd**.
 
 Older copies of **Check Agentic Windows.cmd** look for the old model folders.
-Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.22\deploy`
+Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.23\deploy`
 or extract the latest small launcher ZIP. The existing Start and Choose
 shortcuts still work.
 
@@ -252,15 +260,12 @@ Sign out in Agent and in your browser. Use a separate OS account per operator.
 
 1. **Microphone** puts one phrase in the message box. Check the text and click
    **Send**. Even a dictated “stop” stays in the draft until sent.
-2. **Waveform** starts browser speech for a temporary model chat. Allow microphone
-   access if asked. Keep the tab open. **Expert** adds the recognition language,
-   reply voice, speaker test and Start controls. For natural language switching,
-   signed-in ChatGPT users can choose **ChatGPT live audio** under Voice and dictation. This sends continuous audio to OpenAI and keeps stage
-   approvals on screen. With browser speech the browser
-   may send audio to its speech service even with Ollama. Get everyone's
-   consent first. Conversation goes to the selected model. Agentic handles approval codes locally. Keep the tab
-   open and watch the answer appear in Agent. Use **Shortcuts → Voice and
-   dictation** for alternate modes. Offline guide uses standard hands-free.
+2. **Waveform** starts the selected audio mode. Automatic uses Live Audio
+   for signed-in ChatGPT, local speech for Offline guide and Ollama, and
+   Browser speech for other compatible providers. Allow microphone access
+   if asked. Leave the voice tab open when using browser audio. Browser speech
+   may send audio to a recognition service even with a local model. Say
+   “mute replies” to keep listening and read responses instead.
 3. When a reset is safe, say “connect stage” in Direct or choose **Connect · reset…**.
    [Stage connection and setup](docs/AGENT_GUIDE.md#hands-free-xy) explains dedicated ports.
    Review clearance before starting a camera direction check.
@@ -391,8 +396,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.22/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.22/models/examples/` | All 70 bundled detectors |
+| `app/v0.5.23/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.23/models/examples/` | All 70 bundled detectors |
 | `flakes/` | 112 shared example photos grouped by material, target and magnification |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
@@ -402,8 +407,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.22` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.22/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.23` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.23/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

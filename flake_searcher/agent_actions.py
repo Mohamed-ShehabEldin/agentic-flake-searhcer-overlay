@@ -270,6 +270,8 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
     if find.worker and find.worker.isRunning():
         return "Wait for the current image check."
     if action == "connect":
+        if getattr(stage, "_checking_port", False):
+            return "Already checking the stage port."
         if stage._controller_connected():
             return "Stage already connected. Disconnect in Stage before testing another port."
         choices = ports()
@@ -277,13 +279,15 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
             return "No ports detected. Check USB cable and driver, then try again."
         from .motion_controller import stage_baud
         try:
-            baud = stage_baud()
+            override = stage.stage_rate.currentData()
+            baud = override or stage_baud()
         except ValueError as exc:
             return str(exc)
         reserved = None
         if select_ports:
             from .port_check import PortCheck, remember_port
             dialog = PortCheck(panel, choices, baud, unchanged)
+            dialog.rate_override = override
             try:
                 matched = panel.voice_motion.level.currentIndex() == 1 and dialog.match_saved(requested_port)
                 if not matched and (automatic_only or requested_port):
@@ -313,7 +317,10 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
                 return "Connection cancelled."
             port = choices[name]
             # Don't attach a serial device until the expected firmware identifies itself.
-            mc = verified_controller(port)
+            from .port_check import check_one
+            mc = check_one(panel, port, verified_controller, override)
+            if mc is None:
+                return f"Could not check {port} at {baud:,} baud."
         if not mc.is_connected():
             return getattr(mc, "connection_problem", "") or "Could not verify the stage controller."
         if not unchanged():
@@ -324,7 +331,7 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
         if combo.findText(port) < 0:
             combo.addItem(port)
         combo.setCurrentText(port)
-        stage._set_controller_status("Verified firmware · connected", "connected")
+        stage._set_controller_status(f"Verified firmware · {port} · {baud:,} baud", "connected")
         stage._refresh_axis_controls()
         stage.z_axis_group.setVisible(window.expert.isChecked() or mc.supports_axis("Z"))
         stage._refresh_connection_controls()

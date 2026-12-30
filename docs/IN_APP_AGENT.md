@@ -35,7 +35,7 @@ offline. Review adds a spoken confirmation for detector changes.
 
 ## Moving by voice
 
-Start browser speech. When a reset is safe, say “connect stage” in Direct.
+Start the waveform with B, C or D. When a reset is safe, say “connect stage” in Direct.
 Say “read stage settings”, then “set up motion” or “check motor directions”
 to measure both axes from the live view. Review the travel area and speak
 the displayed clearance code. You can also choose **Connect · reset…** or
@@ -218,10 +218,12 @@ the chat ends sampling. For every detection, use the separate local Flake alerts
 
 ## Voice
 
-The white mic dictates into the input box. In temporary chats with ChatGPT,
-OpenAI API, Claude, DeepSeek and Ollama the dark waveform opens a one-use
-loopback page and starts listening after authentication. Allow browser access
-if prompted. Enable Expert before starting to choose a language and reply voice.
+The white mic dictates into the input box. In temporary chats the waveform starts
+the selected audio engine. Automatic uses signed-in ChatGPT Live Audio,
+local speech with Ollama or Offline guide and Browser speech with other
+online providers. Live Audio sends continuous audio to OpenAI, including
+spoken codes. Obtain everyone’s consent before starting.
+For Browser speech, allow microphone access if prompted. Enable Expert before starting to choose a language and reply voice.
 **Test speaker** plays a sample with the microphone off. Select **Start browser speech**
 for automatic spoken replies. Say “mute replies” or uncheck **Speak replies** to read silently.
 Say “speak replies” to restore audio.
@@ -242,7 +244,7 @@ You can also choose it in [Voice and dictation](AGENT_GUIDE.md#voice-and-dictati
 Starting live audio opens a WebRTC
 session through Codex and sends microphone audio to OpenAI after connection
 and browser permission. This experimental path depends on account access.
-Switching modes requires an explicit choice. Direct live audio cannot approve travel.
+Switching modes requires an explicit choice. Only matched final user segments in B, C or D can enter spoken review. Model tool calls cannot approve travel.
 
 With headphones, optional interruption mode listens during playback and cuts it
 when speech is recognized. In a native text turn, an interruption cancels the

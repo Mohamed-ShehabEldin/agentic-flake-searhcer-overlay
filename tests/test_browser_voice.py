@@ -19,6 +19,7 @@ class LiveVoiceTest(unittest.TestCase):
         self.addCleanup(stack.close)
         self.p = fixture(stack, Path(stack.enter_context(tempfile.TemporaryDirectory()))).p
         p = self.p
+        p.voice.waveform = "browser"  # This fixture explicitly exercises Browser speech.
         p.provider.setCurrentIndex(CHATGPT)
         p.transport.signed_in = True
         p.catalog_ready([dict(id="test-model", checked=True, effort=[], tools=True, vision=True)])
@@ -242,6 +243,48 @@ class LiveVoiceTest(unittest.TestCase):
         self.listen.assert_not_called()
         self.speak.assert_not_called()
         self.mic.assert_not_called()
+
+    def test_auto_audio_and_expert_control_are_independent(self):
+        from flake_searcher.provider_controls import OFFLINE, CLAUDE, DEEPSEEK, OLLAMA, OPENAI
+        p = self.p
+        p.voice.waveform = "auto"
+        self.assertTrue(p.policy.bar.isHidden())
+        p.set_expert(True)
+        self.assertFalse(p.policy.bar.isHidden())
+        self.assertEqual(p.policy.strategy.count(), 4)
+        self.assertEqual(p.policy.mode, "B")
+        with patch.object(p,"account_action"):
+            for provider, audio in ((CHATGPT,"live"), (OLLAMA,"standard"), (OFFLINE,"standard"),
+                                    (CLAUDE,"browser"), (DEEPSEEK,"browser"), (OPENAI,"browser")):
+                p.provider.setCurrentIndex(provider)
+                for idx in range(4):
+                    p.policy.strategy.setCurrentIndex(idx)
+                    self.assertEqual(p.voice.waveform_mode(p),audio)
+        self.open.assert_not_called()
+        self.listen.assert_not_called()
+
+    def test_blocked_sound_before_first_utterance(self):
+        from PyQt5.QtQml import QJSEngine
+        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        script = page[page.index("function checkSound()"):page.index("async function receive(e)")]
+        engine = QJSEngine()
+        result = engine.evaluate("""
+            let muted=false, closed=false, speaking=false, generation=0, unlock={hidden:true},
+                window={speechSynthesis:{},SpeechSynthesisUtterance:{}}, played=[], status="";
+            function localVoices(){return [{localService:true}]}
+            function playback(code){status=code}
+            function SpeechSynthesisUtterance(text){this.text=text}
+            const speechSynthesis={speak(u){played.push(u); if(played.length===1) u.onerror({error:"not-allowed"})}};
+        """ + script + """
+            checkSound();
+            if(unlock.hidden || status!=="blocked" || played[0].volume!==0) throw Error("missing preflight");
+            unlock.onclick();
+            muted=true;
+            checkSound();
+            unlock.hidden && played.length===2 && status==="ready"
+        """)
+        self.assertFalse(result.isError(),result.toString())
+        self.assertTrue(result.toBool())
 
     def test_consent_and_two_way_transport(self):
         p, r = self.p, self.r
@@ -490,7 +533,7 @@ class LiveVoiceTest(unittest.TestCase):
         self.rpc.assert_called_once()
         self.listen.assert_not_called()
 
-    def test_browser_default_for_every_connected_model_and_independent_voice(self):
+    def test_explicit_browser_for_every_connected_model_and_independent_voice(self):
         from flake_searcher.provider_controls import OPENAI, CLAUDE, DEEPSEEK, OLLAMA, PROVIDERS
         p, r = self.p, self.r
         with patch.object(p, "account_action"):

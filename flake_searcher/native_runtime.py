@@ -105,6 +105,7 @@ class NativeSession(QObject):
         self.browser_voice = None
         self.live_words = ""
         self.segments = {}
+        self.live_question = None
         self.proc = self.server = self.temp = self.tools = None
         self.thread = self.turn = self.pending = self.identity = None
         self.active = self.busy = self.vision = self.realtime = False
@@ -194,6 +195,7 @@ class NativeSession(QObject):
     def reset(self, *, preserve_text=False):
         self.panel.log.discard_reply()
         self.segments.clear()
+        self.live_question = None
         self.stop_sharing()
         self.timer.stop()
         self.cancelling = False
@@ -330,6 +332,7 @@ class NativeSession(QObject):
         return self.active and self.realtime
 
     def start_webrtc(self, offer):
+        p = self.panel
         self.timer.start(45000)
         self.panel.voice_status("Starting ChatGPT live audio…")
         self.rpc(6, "thread/realtime/start", threadId=self.thread, outputModality="audio", version="v3",
@@ -337,7 +340,7 @@ class NativeSession(QObject):
                  prompt=("Speak naturally and briefly. Follow the speaker's language as it changes. "
                          "Allow interruptions. Delegate app requests to "
                          "the backing agent. Never claim a motor moved without its result. "
-                         "Keep hardware approvals on screen. " + CONVERSATION))
+                         "Keep hardware approvals on screen. " + p.policy.instructions() + CONVERSATION))
 
     def end_voice(self):
         if not self.realtime:
@@ -353,7 +356,7 @@ class NativeSession(QObject):
         p.line("App", "Live voice ended. " + ("Your next text message can use prior completed text. Clear to forget."
                                               if restore else "The next message starts a fresh session."))
 
-    def audio_event(self, kind, params):
+    def audio_event(self, kind, params, *, verified=False):
         if not self.realtime:
             return
         p = self.panel
@@ -376,9 +379,17 @@ class NativeSession(QObject):
             return
         if kind == "item/completed":
             item = params.get("item", {})
-            self.segments.pop(item.get("id"), None)
+            key = item.get("id")
+            prior = self.segments.pop(key, None)
             if item.get("type") == "transcriptSegment" and isinstance(item.get("text"), str):
-                self.audio_event("transcript/done", item)
+                if bridge and isinstance(key, str) and key:
+                    if key in bridge.completed:
+                        return
+                    bridge.completed.add(key)
+                    if prior and prior != item.get("role"):
+                        return
+                self.audio_event("transcript/done", item, verified=bool(
+                    isinstance(key, str) and key and prior == "user" and item.get("role") == "user"))
             return
         if bridge and kind == "sdp":
             if not bridge.offer or bridge.answer or not isinstance(params.get("sdp"), str):
@@ -421,14 +432,36 @@ class NativeSession(QObject):
                 self.live_words = ""
                 p.preview_speech("")
                 text = params["text"]
-                p.line("You", text)
+                self.live_question = None
+                if not isinstance(text, str):
+                    return
                 if p.requests_stop(text):
                     p.stop_scan()
+                    return
+                if text.casefold().strip(" .!?") == "stop listening":
+                    self.end_voice()
+                    return
+                if bridge and bridge.direct:
+                    bridge.local_turn = False
+                    if (verified and bridge.live and bridge.page and not bridge.closed
+                            and not bridge.reconnecting and self.current() == self.identity
+                            and p.call_active() and p.model_ready() and 0 < len(text) <= 2000):
+                        # Never feed local commands back into the model as a second user turn.
+                        bridge.local_turn = True
+                        if p.voice_motion.heard(text.strip()):
+                            return
+                        bridge.local_turn = False
+                        if not text.casefold().strip().startswith(("approve", "confirm clearance", "stage ")):
+                            self.live_question = text
+                p.line("You", text)
         elif kind == "transcript/delta" and params.get("role") == "assistant":
             p.log.stream_reply(params.get("delta", params.get("text")))
         elif kind == "transcript/done" and params.get("role") == "assistant":
             p.log.discard_reply()
             p.line("Assistant", params["text"])
+            if self.live_question and isinstance(params["text"], str):
+                self.remember_pair(self.live_question, params["text"])
+                self.live_question = None
 
     def ask(self, message, *, observation=False, picture=None, sample=None):
         p = self.panel
@@ -704,6 +737,11 @@ class NativeSession(QObject):
         if self.browser_speech:
             self.browser_voice.reply("delta", delta)
 
+    def remember_pair(self, question, reply):
+        self.recent.append(dict(user=question[:2000], assistant=reply.strip()[:3000]))
+        while len(self.recent) > 12 or sum(len(v) for d in self.recent for v in d.values()) > 12000:
+            self.recent.pop(0)
+
     def done(self, reply):
         if not self.can_call() or not self.busy:
             return
@@ -737,9 +775,7 @@ class NativeSession(QObject):
                     self.archive.checkpoint(self, self.question, reply.strip())
                 except native_archive.ERRORS:
                     self.panel.line("App", "Checkpoint failed. This reply was not saved. Check disk space and runtime support.")
-            self.recent.append(dict(user=self.question[:2000], assistant=reply.strip()[:3000]))
-            while len(self.recent) > 12 or sum(len(v) for d in self.recent for v in d.values()) > 12000:
-                self.recent.pop(0)
+            self.remember_pair(self.question, reply)
             self.question = None
         self.observing = False
         self.sample = None
@@ -909,6 +945,7 @@ class NativeSession(QObject):
                 self.turn = params["turn"]["id"]
             elif method == "turn/completed":
                 self.turn = None
+                self.panel.voice_motion.refresh()
         if method and i is not None:
             if (method != "item/tool/call" or not self.turn or params.get("turnId") != self.turn or
                     params.get("threadId") != self.thread or params.get("namespace") is not None):

@@ -31,12 +31,18 @@ def ports():
     return {f"{p.device} · {hint(p)} · {p.description}": p.device for p in ranked}
 
 
-def verified_controller(port, factory=None):
+def verified_controller(port, factory=None, *, baud=None):
+    """One open and one receive-only check. Keep the requested rate for this connection."""
+    if baud is not None and baud not in (250000, 2000000):
+        raise ValueError("Unknown stage baud rate.")
+    rate = None
     xyz = False
     problem = "could not open the serial port"
 
     def opened(*args, **kwargs):
-        nonlocal xyz, problem
+        nonlocal xyz, problem, rate
+        rate = kwargs["baudrate"] = baud or kwargs["baudrate"]
+        kwargs["timeout"] = .25  # Configure before open so Windows need not reconfigure during boot.
         try:
             connection = (factory or serial.Serial)(*args, **kwargs)
         except OSError as exc:
@@ -51,16 +57,23 @@ def verified_controller(port, factory=None):
         try:
             # Ignore bounded startup chatter, including ESP ROM messages. No writes.
             deadline = time.monotonic() + 4
-            for _ in range(32):
-                connection.timeout = max(0, deadline - time.monotonic())
-                if not connection.timeout:
+            partial = b""
+            # Some USB drivers split a greeting across reads. Keep incomplete
+            # bytes from this open only. Never join across a line terminator.
+            for _ in range(64):
+                if time.monotonic() >= deadline:
                     break
-                line = connection.read_until(b"\n", size=256)
-                if not line:
-                    break
+                chunk = connection.read_until(b"\n", size=256-len(partial))
+                if not chunk:
+                    continue
+                line = partial + chunk
                 if not line.endswith(b"\n"):
                     problem = "received an incomplete firmware greeting"
-                    break
+                    if len(line) >= 256:
+                        break
+                    partial = line
+                    continue
+                partial = b""
                 problem = "received serial data but no matching stage firmware greeting"
                 banner = line[:-1].removesuffix(b"\r")
                 if banner in (BANNER, XYZ_BANNER):
@@ -72,7 +85,9 @@ def verified_controller(port, factory=None):
             raise
 
     controller = MotionController(port, serial_factory=opened, boot_wait_ms=0)
-    controller.connection_problem = "" if controller.is_connected() else f"{port} · {problem}."
+    controller.connection_baud = rate
+    controller.connection_problem = "" if controller.is_connected() else (
+        f"{port} · {rate:,} baud · {problem}." if rate else "Invalid stage baud setting.")
     if xyz and controller.is_connected():
         controller.capabilities = StageCapabilities(frozenset("XYZ"))
     return controller

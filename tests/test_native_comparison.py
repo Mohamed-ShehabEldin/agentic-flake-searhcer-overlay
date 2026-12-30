@@ -73,7 +73,7 @@ class NativeComparisonTests(unittest.TestCase):
         with patch("PyQt5.QtWidgets.QMessageBox.question", return_value=0x4000), \
                 patch("PyQt5.QtWidgets.QInputDialog.getItem",return_value=("cedar",True)):
             self.p.voice.select_route(self.p, "openai")
-        self.assertEqual(self.p.voice.waveform, "browser")
+        self.assertEqual(self.p.voice.waveform, "auto")
         self.p.voice.waveform = "standard"
         self.assertEqual(self.p.voice.route, {"provider":"openai","voice":"cedar"})
         with patch.object(self.p.native,"start_voice") as realtime, \

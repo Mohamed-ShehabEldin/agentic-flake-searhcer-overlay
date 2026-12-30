@@ -34,7 +34,7 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <p id="sound" role="status"></p>
 <button id="unlock" hidden>Enable sound</button>
 <button id="browser" hidden disabled>Start browser speech</button>
-<p id="info" hidden><b>ChatGPT live audio</b> for natural conversation and language switching. Sends continuous microphone audio to OpenAI. Anyone nearby may be heard. Account limits apply. The reply voice is AI generated. Stage approvals stay on screen.</p>
+<p id="info" hidden><b>ChatGPT live audio</b> for natural conversation and language switching. Sends continuous microphone audio to OpenAI. Anyone nearby may be heard. Account limits apply. The reply voice is AI generated. Setup and route codes appear here. Spoken codes are part of the audio.</p>
 <button id="start" hidden disabled>Start ChatGPT live audio</button>
 <button id="end">End</button>
 <button id="stopStage" hidden>Stop stage</button>
@@ -53,7 +53,7 @@ history.replaceState(null,"","/");
 const statusLine = document.querySelector("h1"), info = document.querySelector("#info"),
       start = document.querySelector("#start"), end = document.querySelector("#end"),
       audio = document.querySelector("audio"), words = document.querySelector("#words");
-let pc,stream,closed=false,channel,role="",socket;
+let pc,stream,closed=false,channel,role="",socket,liveStarted=false;
 const expert=__EXPERT__;
 const direct=__DIRECT__;
 const liveAvailable=__LIVE_AVAILABLE__;
@@ -287,6 +287,7 @@ function listen(){
     clearTimeout(watchdog);
     began=Date.now();
     socket.send(announced?"listening-resumed":"browser");
+    if(!announced && typeof checkSound==="function") checkSound();
     announced=true;
     stopStage.hidden=false;
     statusLine.textContent="Browser speech · microphone on · "+current.lang;
@@ -413,13 +414,21 @@ start.onclick=async()=>{
     audio.onplaying=()=>playback("ready","");
     audio.onerror=()=>playback("failed","Check the live audio output.");
     pc.ontrack=e=>{audio.srcObject=new MediaStream([e.track])};
-    let disconnectTimer;
+    let disconnectTimer, interrupted=false;
     pc.onconnectionstatechange=()=>{
       clearTimeout(disconnectTimer);
       if(pc.connectionState==="disconnected"){
+        if(liveStarted && !closed && socket.readyState===1 && !interrupted){
+          interrupted=true;
+          socket.send("listening-gap");
+        }
         statusLine.textContent="Live audio interrupted · waiting for connection…";
         disconnectTimer=setTimeout(()=>finish("Connection lost. Check Agentic.","failed"),5000);
-      }else if(pc.connectionState==="connected" && stream) statusLine.textContent="Live · microphone on";
+      }else if(pc.connectionState==="connected" && stream){
+        if(interrupted && !closed && socket.readyState===1) socket.send("listening-resumed");
+        interrupted=false;
+        statusLine.textContent="Live · microphone on";
+      }
       else if(["failed","closed"].includes(pc.connectionState))
         finish("Voice connection lost. Check Agentic.","failed");
     };
@@ -431,6 +440,28 @@ start.onclick=async()=>{
     if(!closed) socket.send(offer.sdp);
   } catch {finish("WebRTC unavailable. Try a current browser.","failed")}
 };
+// Probe only a local voice. A blocked first reply should be visible before the first question.
+function checkSound(){
+  if(muted || closed || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+  const voice=localVoices()[0];
+  if(!voice) return;
+  const probe=new SpeechSynthesisUtterance(".");
+  probe.voice=voice;
+  probe.volume=0;
+  const id=generation;
+  probe.onerror=e=>{
+    if(e.error!=="not-allowed" || closed || muted || speaking || id!==generation) return;
+    playback("blocked","Enable sound once to hear replies. Listening stays on.");
+    unlock.hidden=false;
+    unlock.onclick=()=>{
+      unlock.hidden=true;
+      unlock.onclick=null;
+      playback("ready","");
+      checkSound();
+    };
+  };
+  try {speechSynthesis.speak(probe)} catch (err) {}
+}
 async function receive(e){
   if(closed) return;
   if(e.data==="ready"){
@@ -457,10 +488,17 @@ async function receive(e){
       muted=answer.muted;
       audio.muted=muted;
       if(muted){
-        if(window.speechSynthesis) clearOutput();
+        if(window.speechSynthesis && !pc) clearOutput();
+        unlock.hidden=true;
         buffer="";
         sound.textContent="Text replies only · microphone unchanged";
-      }else sound.textContent="";
+      }else {
+        sound.textContent="";
+        if(pc && liveStarted) audio.play().catch(()=>{
+          if(!closed && !muted){unlock.hidden=false;unlock.onclick=()=>audio.play().then(()=>{unlock.hidden=true}).catch(()=>{});}
+        });
+        else if(announced) checkSound();
+      }
       return;
     }
     if(!direct && answer.preferredVoice && window.speechSynthesis){
@@ -468,7 +506,7 @@ async function receive(e){
       refreshVoices();
       return;
     }
-    if(announced && typeof answer.routeReview==="string"){
+    if((announced||pc) && typeof answer.routeReview==="string"){
       route.textContent=answer.routeReview;
       route.hidden=!answer.routeReview;
       return;
@@ -503,6 +541,8 @@ async function receive(e){
       };
     }
     audio.play().catch(enableSound);
+    stopStage.hidden=false;
+    liveStarted=true;
     socket.send("live");
     statusLine.textContent="Live · microphone on";
   } catch (error) {

@@ -73,13 +73,13 @@ class VoiceMotion:
 
     def source(self, *, connection=False):
         p = self.p
-        if not p.call_active() or not p.host.hands_free.isChecked():
+        if p.policy.mode == "A" or not p.call_active() or not p.host.hands_free.isChecked():
             return None
         if not p.isVisible() and not (connection and p.host.manual_tab.isVisible()):
             return None
         if p.native.realtime:
             bridge = p.native.browser_voice
-            if not (p.native.browser_speech and bridge.live and not bridge.closed and not bridge.reconnecting
+            if not (bridge and (bridge.speech or bridge.direct) and bridge.page and bridge.live and not bridge.closed and not bridge.reconnecting
                     and p.native.current() == p.native.identity):
                 return None
             return bridge
@@ -240,7 +240,7 @@ class VoiceMotion:
         self.notice_text = message
         self.fit_notice()
         self.notice.setVisible(bool(message))
-        if self.p.native.browser_speech:
+        if self.p.native.browser_voice and self.p.native.realtime:
             self.p.native.browser_voice.show_route(message)
 
     def fit_notice(self):
@@ -267,6 +267,7 @@ class VoiceMotion:
             self.show("")
 
     def end(self, *, stop=True):
+        self.p.policy.context = self.p.policy.detectors = None
         self.spoken.clear()
         self.workflow.reset()
         if self.scope:
@@ -414,8 +415,11 @@ class VoiceMotion:
     def heard(self, words):
         phrase = words.casefold().strip().rstrip(".!?")
         p = self.p
+        reference = p.policy.detector_reference(phrase)
+        if reference:
+            words = reference
         nav = re.fullmatch(r"(?:show|open|go to|switch to|return to) (?:the )?(stage|find|train|training|scan|agent)(?: tab| panel)", phrase)
-        if nav and p.call_active() and p.host.hands_free.isChecked():
+        if nav and p.policy.mode != "A" and p.call_active() and p.host.hands_free.isChecked():
             if self.idle() and not p.pending:
                 tab = {"stage":p.host.manual_tab, "find":p.host.A_Eye_Tab, "train":p.host.ai_tab,
                        "training":p.host.ai_tab, "scan":p.host.autoscan_tab, "agent":p}
@@ -430,6 +434,10 @@ class VoiceMotion:
             (p.call_speak if p.native.realtime else p.speak).setChecked(enabled)
             p.line("App", "Spoken replies on." if enabled else "Text replies only. Still listening.")
             return True
+        if p.policy.mode == "A":
+            return False
+        if p.policy.context and phrase not in ("left", "right", "up", "down"):
+            p.policy.context = None
         try:
             result = self.spoken.handle(words)
         except (ValueError, OSError, RuntimeError) as exc:
@@ -439,6 +447,8 @@ class VoiceMotion:
             self.workflow.speak(result)
             return True
         if self.request_connection(words, spoken=True):
+            return True
+        if self.scope and not self.checking and self.source() and p.policy.shortcut(phrase):
             return True
         if (not self.checking and self.source() and not modal() and not p.native.busy
                 and not p.transport.job and not p.turn and self.workflow.hear(words)):

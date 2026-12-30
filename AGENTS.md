@@ -271,8 +271,14 @@ exceptions. Keep the original tabs useful for manual work.
   ports or a single saved stage candidate on a local Direct connect request
   or first explicit directional jog. For serial-less adapters require the
   prior port mapping and exactly one recognized USB adapter, then verify
-  the greeting. Never queue movement across connection or retry a fault.
-  Direct accepts typed or final browser/standard speech requests locally.
+  the greeting. Stage and Agent share one receive-only check and baud
+  override. Keep fragmented reads within one open and a four-second
+  deadline. Never queue movement across connection or retry a fault.
+  Direct accepts typed or final voice requests locally. Bind Live Audio control
+  to the active signed-in bridge, a matching user start and completion ID
+  and valid local state. Never dispatch deltas, model replies or duplicate IDs.
+  Never insert local challenge digits into a prompt. The user’s spoken audio,
+  including codes, goes to the selected recognition service. Disclose this.
   Store dedicated-stage-port.json outside the repository only on explicit
   selection after greeting verification. Reject stale bindings and never
   infer identity from a COM name. Never let a model select or remember a port.
@@ -290,8 +296,11 @@ exceptions. Keep the original tabs useful for manual work.
   handles short final follow-ups, measured one-field travel and straight passes
   using the existing scan worker and local detector. Do not extend a moving
   job or exceed its reviewed speed when processing a follow-up. Test with
-  tests/test_voice_motion.py and simulated serial. Dictation fills a draft. Temporary model chats
-  default to browser speech via browser_voice.py and ui/voice.html. Keep the
+  tests/test_voice_motion.py and simulated serial. Dictation fills a draft. Use voice_policy.py for independent
+  strategy and engine selection. Automatic uses signed-in ChatGPT WebRTC,
+  local speech for Offline guide and Ollama, and Browser speech for other
+  compatible providers. B is the default. A retains conversational tools.
+  C and D can accelerate proposals, never bypassing clearance. Keep the
   waveform and local voice preferences independent of the model. Clear the
   old account's audio route on provider changes. The waveform explicitly
   starts the selected mode after page authentication. Expert adds browser

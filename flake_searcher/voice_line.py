@@ -355,6 +355,6 @@ class FollowUps:
             return False
         if not self.p.pending or self.p.pending[0] != "voice_line":
             self.p.line("App", result)
-            if self.p.native.browser_speech:
+            if self.p.native.browser_voice:
                 self.p.native.browser_voice.show_route(result)
         return True

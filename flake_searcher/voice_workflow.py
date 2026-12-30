@@ -100,6 +100,8 @@ class Workflow:
         labels = tuple(sorted(items))
         self.catalog = (self.voice.source(), labels, monotonic()+180, slot,
                         tuple((items[k], stamp(items[k])) for k in labels))
+        if self.p.policy.mode == "D":
+            self.p.policy.detectors = self.catalog
         self.p.line("Find", "\n".join(f"{i}. {name}" for i,name in enumerate(labels, 1)))
         summary = " ".join(f"{i}. {k}." for i,k in enumerate(labels, 1)) if len(labels) <= 4 else ""
         return f"{len(labels)} detectors. {summary} Say load detector and its number, optionally in slot B."

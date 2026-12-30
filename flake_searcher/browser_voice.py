@@ -62,6 +62,8 @@ class BrowserVoice(QObject):
         self.page = self.offer = self.answer = None
         self.sent = False
         self.speech = self.reconnecting = False
+        self.local_turn = False
+        self.completed = set()
         self.paused = False
         self.correction = None
         self.utterance = 0
@@ -163,7 +165,7 @@ class BrowserVoice(QObject):
                 peer.sendTextMessage(json.dumps(dict(preferredVoice=name)))
             return
         r = self.runtime
-        if data == "stage-stop" and self.speech:
+        if data == "stage-stop" and self.live:
             r.panel.stop_scan()
         elif data == "end":
             r.end_voice()
@@ -215,15 +217,18 @@ class BrowserVoice(QObject):
                       "interruptions": "Listening repeatedly interrupted"}.get(data[7:], "Microphone paused")
             r.panel.line("App", reason + ". You can type here. Use Resume microphone in the voice tab to talk again.")
             r.panel.reset_mic()
-        elif self.speech and data == "listening-gap":
+        elif self.live and data == "listening-gap":
+            r.segments.clear()
+            r.live_question = None
             self.reconnecting = True
             self.correction = None
             r.panel.voice_motion.end()
             r.panel.preview_speech("")
-            r.panel.voice_status("Listening interrupted · resuming browser speech. Motion access off.")
-        elif self.speech and data == "listening-resumed" and self.reconnecting:
+            r.panel.voice_status("Listening interrupted · reconnecting. Motion access off.")
+        elif self.live and data == "listening-resumed" and self.reconnecting:
             self.reconnecting = self.paused = False
-            r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
+            r.segments.clear()
+            r.panel.voice_status(("Live" if self.direct else "Browser speech") + " · microphone on · tap waveform to end")
         elif self.speech and data.startswith(("draft ", "final ")):
             if self.reconnecting:
                 return
@@ -244,6 +249,7 @@ class BrowserVoice(QObject):
             r.busy = False
             r.panel.busy(False)
             r.panel.voice_status("Live · microphone on · tap waveform to end")
+            r.panel.voice_motion.refresh()
         elif self.provider == CHATGPT and data.startswith("v=0\r\n") and not self.offer and not self.speech:
             self.direct = True
             self.offer = data
@@ -281,7 +287,7 @@ class BrowserVoice(QObject):
 
     def show_route(self, message):
         # Separate from the model turn and synthesizer. Do not speak the challenge.
-        if self.page and self.speech and not self.closed:
+        if self.page and self.live and not self.closed:
             self.page.sendTextMessage(json.dumps(dict(routeReview=message)))
 
     def begin_reply(self):

@@ -26,6 +26,7 @@ class VoiceMotionTest(TestCase):
         self.v, self.mc = self.p.voice_motion, self.t.mc
         self.p.axes.binding, self.p.axes.mapping = self.mc.connection_id, Axes("right", "up")
         self.r.realtime, self.r.busy = True, False
+        self.p.voice.waveform = "browser"
         self.bridge = self.r.browser_voice = BrowserVoice(self.r)
         self.bridge.speech = self.bridge.live = True
         self.bridge.page = Mock()
@@ -1020,3 +1021,127 @@ class VoiceMotionTest(TestCase):
             self.t.wait()
             self.assertEqual(self.mc.get_x(),0)
             ask.assert_not_called()
+
+    def live_input(self):
+        self.bridge.direct, self.bridge.speech = True, False
+        from itertools import count
+        serial = count()
+        def send(text, role="user", key=None):
+            item = dict(id=key or str(next(serial)), type="transcriptSegment", role=role)
+            self.r.audio_event("item/started", dict(item=item))
+            self.r.audio_event("item/completed", dict(item=dict(item, text=text)))
+        self.bridge.heard = send
+        return send
+
+    def test_live_setup_and_camera_mapping(self):
+        self.live_input()
+        self.test_spoken_setup_check_both_motors_from_live_stage_values()
+
+    def test_live_scan_return(self):
+        self.live_input()
+        self.test_spoken_regular_scan_and_return_without_click()
+
+    def test_live_detector_corner_smart_overrides(self):
+        self.live_input()
+        self.test_spoken_stage_edit_sample_corner_revise_scan_setting_and_cancel()
+
+    def test_live_final_once_only_gap_and_stop(self):
+        send = self.live_input()
+        self.v.arm([100]*4, None, direct=True)
+        words = "Stage "+self.v.prefix+" right"
+        with patch.object(self.r,"rpc") as rpc:
+            send(words, role="assistant")
+            self.r.audio_event("transcript/done", dict(role="user", text=words))
+            self.r.audio_event("item/completed", dict(item=dict(id="late", type="transcriptSegment",
+                                                               role="user", text=words)))
+            self.r.audio_event("transcript/delta", dict(role="user", delta=words))
+            self.assertFalse(self.mc.ser.writes)
+            send(words, key="final")
+            self.t.wait()
+            self.assertEqual(self.mc.get_x(), 5)
+            send(words, key="final")
+            self.assertTrue(self.tools.call("move_stage",{"direction":"right"})["isError"])
+            self.assertFalse(self.p.pending)
+            self.assertIsNone(self.p.travel.active)
+            self.assertEqual(self.mc.get_x(), 5)
+            rpc.assert_not_called()
+        self.bridge.receive(self.bridge.page, "listening-gap")
+        self.assertIsNone(self.v.scope)
+        self.bridge.receive(self.bridge.page, "listening-resumed")
+        self.assertTrue(self.r.realtime)
+        send(words)
+        self.assertIsNone(self.p.travel.active)
+        with patch.object(self.p,"stop_scan") as stop:
+            self.bridge.receive(self.bridge.page, "stage-stop")
+            stop.assert_called_once()
+
+    def test_same_live_utterances_in_all_strategies(self):
+        send = self.live_input()
+        p = self.p
+        self.assertEqual(p.policy.mode,"B")
+        for index,mode in enumerate("ABCD"):
+            with self.subTest(mode=mode):
+                self.v.end()
+                p.policy.strategy.setCurrentIndex(index)
+                if mode != "A":
+                    self.arm()
+                for words in ("Is right the right direction?", "لا تتحرك", "不要移动", "don't move right"):
+                    send(words)
+                    self.assertFalse(p.pending)
+                send("move right")
+                self.assertEqual(bool(self.v.code), mode in "CD",p.log.toPlainText())
+                if self.v.code:
+                    send("cancel")
+                send("start manual search")
+                send("left")
+                self.assertEqual(bool(self.v.code), mode == "D")
+                if self.v.code:
+                    send("cancel")
+                send("start manual search")
+                send("let's discuss the sample")
+                send("right")
+                self.assertFalse(p.pending)
+                self.assertFalse(self.mc.ser.writes)
+                send("mute replies")
+                self.assertFalse(p.call_speak.isChecked())
+                send("speak replies")
+                self.assertTrue(p.call_speak.isChecked())
+                self.assertTrue(self.r.realtime)
+
+    def test_live_delegated_review_and_context(self):
+        send = self.live_input()
+        send("Cosa vuol dire hBN?")
+        send("Boron nitride.", role="assistant")
+        self.assertEqual(self.r.recent[-1]["user"], "Cosa vuol dire hBN?")
+        send("Could we verify the orientation with the camera?")
+        result = self.tools.call("preview_voice_setup", {"measure":True})
+        self.assertFalse(result["isError"], result)
+        review = self.v.spoken.pending
+        self.assertTrue(review.check)
+        self.assertNotIn(" ".join(review.code), str(result))
+        self.assertFalse(self.mc.ser.writes)
+        send("cancel")
+        self.assertIsNone(self.v.spoken.pending)
+        self.assertIsNone(self.v.scope)
+        self.assertFalse(self.mc.ser.writes)
+
+    def test_live_agent_and_stage_use_same_expert_rate(self):
+        from types import SimpleNamespace
+        send = self.live_input()
+        stage = self.p.host.manual_tab
+        stage.motion_controller = None
+        self.mc.com_port = "COM3"
+        stage.stage_rate.setCurrentIndex(1)
+        port = SimpleNamespace(device="COM3", vid=0x1a86, pid=0x7523, serial_number=None,
+                               location="1-9", description="USB-SERIAL CH340")
+        with (patch("flake_searcher.port_check.list_ports.comports", return_value=[port]),
+              patch("flake_searcher.port_check.known_stage", return_value=("COM3","fixed")),
+              patch("flake_searcher.port_check.verified_controller", return_value=self.mc) as check):
+            send("connect stage")
+            check.assert_called_once_with("COM3", baud=250000)
+            self.assertIs(stage.motion_controller, self.mc)
+        stage.motion_controller = None
+        with patch("flake_searcher.agent_port.verified_controller", return_value=self.mc) as verify:
+            stage.connect_M_device()
+            verify.assert_called_once_with("COM3", baud=250000)
+        self.assertFalse(self.mc.ser.writes)

@@ -195,6 +195,8 @@ class AgentTab(ProviderControls, QWidget):
         self.native = NativeSession(self)
         from .voice_motion import VoiceMotion
         self.voice_motion = VoiceMotion(self)
+        from .voice_policy import VoicePolicy
+        self.policy = VoicePolicy(self)
         self.end_sharing = menu.addAction("Stop sharing microscope views", self.native.stop_sharing)
         self.watch_button.clicked.connect(self.native.observer.stop)
         self.watch_scan = menu.addAction("Watch this scan…", lambda: self.native.observer.configure())
@@ -305,6 +307,7 @@ class AgentTab(ProviderControls, QWidget):
         self.voice.stop()
         self.reset_mic()
         self.voice.local_only = enabled
+        self.policy.refresh()
         if enabled:
             self.voice.route = None
         self.line("App", "On-device recognition required for this session." if enabled else
@@ -486,7 +489,10 @@ class AgentTab(ProviderControls, QWidget):
             self.line("App", engine(provider) + " is ready. Ask directly or use Shortcuts. "
                       "Your agent can read settings and run Find on this PC for counts. "
                       "Sharing images or files and moving the stage require approval.")
-            if self.voice.waveform_mode(self) == "browser" and not self.voice.local_only:
+            if self.voice.waveform_mode(self) == "live":
+                self.line("App", self.policy.notice() + " Expert lets you choose Browser speech instead.")
+                self.line("App", "Direct can open a known stage on a connection or jog request. Opening may reset it.")
+            elif self.voice.waveform_mode(self) == "browser" and not self.voice.local_only:
                 self.line("App", "The dark waveform starts browser speech across tabs. Your browser may send "
                           "audio to its speech service. Final words go to the selected model. "
                           "Expert shows voice options before listening. The white mic fills a draft.")
@@ -502,6 +508,7 @@ class AgentTab(ProviderControls, QWidget):
         self.refresh_menu()
 
     def refresh_menu(self):
+        self.policy.refresh()
         provider = self.provider.currentIndex()
         active = self._comparison == "readings"
         operator = self._comparison == "supervised"

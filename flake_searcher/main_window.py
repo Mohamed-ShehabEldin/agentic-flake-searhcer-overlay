@@ -137,6 +137,7 @@ class MainWindow(QMainWindow):
         self.autoscan_tab.update_mode()
         self.ai_tab.set_expert(enabled)
         self.A_Eye_Tab.set_expert(enabled)
+        self.manual_tab.stage_rate.setVisible(enabled)
         self.manual_tab.move_to_group.setVisible(enabled)
         self.manual_tab.z_axis_group.setVisible(enabled or self.manual_tab._supports_axis("Z"))
         # Keep speed, step, count, scan pattern and all safety controls visible.

@@ -352,7 +352,7 @@ delays make voice unsuitable as a physical emergency stop.
 At the top of Agent, **Hands-free · Direct** is selected by default. Start
 the waveform. Keep the browser tab open. You can talk while working in other
 tabs. Keep Agent visible for local actions and motion reviews. The white mic only fills a draft. No stage setup or prefix is
-needed for these requests in browser speech or standard hands-free.
+needed for these requests in strategies B through D.
 
 - Say “list detectors”, then “load detector 3”, or “load thin hBN at 5x”.
   You can add “in slot B”, ask “which detector is active?” or “clear detector B”.
@@ -392,7 +392,7 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    visible and stay at the microscope. Anyone audible could issue a command.
    Browser recognition may send audio, including spoken codes, to its service.
 2. Click the waveform. With the stage idle and a reset safe, say “connect stage”
-   in Direct browser speech or type it in Agent. A unique saved USB controller
+   in a Direct voice call or type it in Agent. A unique saved USB controller
    is selected automatically. A USB adapter without a serial number can be
    checked when its port has saved directions and it is the only USB serial
    adapter. Direct also tries that connection on a first “move up”, “move down”,
@@ -434,7 +434,9 @@ with 10 minutes selected initially. Conversation can continue after it ends.
 **Review** asks for each route. Ask in your own words. Read the signed steps and
 speed in Agent or the browser. Say **approve** and the four displayed digits,
 or **cancel**. Changing the request invalidates the code. The app handles codes
-locally and leaves them out of spoken replies and model requests.
+locally. It does not insert them into tool results or read them aloud.
+In Live Audio the spoken words already travel to OpenAI. Browser speech
+may send them to the browser’s recognition service.
 
 **Direct** also accepts short commands with the prefix shown on the XY button.
 For example, if it shows “Stage 47”, say “Stage 47 right” for one Stage increment,
@@ -487,18 +489,39 @@ can finish. Never rely on speech for emergency stopping. Ending the call, leavin
 Agent, changing the view or losing the controller ends hands-free XY. Recheck
 the physical position after a fault. Z, file selection
 and sharing still use their own controls. The white mic only fills a draft.
-Direct live audio has no access to the spoken code path.
+When a Live Audio session cannot identify a unique completed user turn,
+use the on-screen review. Partial captions cannot authorize a move.
 
 ## Voice and dictation
 
-In a temporary model chat the **dark waveform** defaults to **Browser speech**.
-Recognition starts with the browser language. Enable **Expert** first to choose a different recognition
-language if needed. **Test speaker** plays a local sample without microphone
-access. Your call speaks automatically. Uncheck **Speak replies** or say “mute replies”
-to read responses while listening continues. If you see **Check audio**, look for the cause in Agent.
-For natural language switching with ChatGPT, choose **Start ChatGPT live audio**
-on the Expert page. This sends continuous audio to OpenAI and keeps movement
-approvals on screen. Browser speech uses one recognition language per call.
+Click the **dark waveform** once in normal mode. Get everyone's consent
+first. Automatic selects ChatGPT Live Audio for signed-in ChatGPT, local
+speech for Ollama and Offline guide, and Browser speech for other online
+providers. Live Audio sends continuous microphone audio to OpenAI,
+including any spoken setup or approval. The separately billed OpenAI API
+live mode always requires an explicit choice.
+
+In **Expert**, the first selector chooses control behavior. The second
+chooses audio. Finish the call to change either. Recent completed text
+may be available to the same model. Permissions never transfer.
+
+| Control | How a request is handled |
+|---|---|
+| A · Conversation | Original conversation and model tools with on-screen reviews. Local stop and mute remain available. |
+| B · AI tools (default) | Ask normally for a tool proposal. Setup, spoken reviews, Direct commands and common workflows also have local handling. |
+| C · Hybrid | Adds immediate local jog previews for phrases like “move right” after motion setup. |
+| D · Adaptive | Adds scoped follow-ups. Say “start manual search”, then “right” for a preview within 25 seconds. “The second one” after a detector list refers to that list. |
+
+A short direction on its own never authorizes travel. Every mode uses
+the same Stage settings. The Expert baud selector on Stage applies to
+both Stage and Agent. Choose the rate matching the installed sketch.
+A busy port, no greeting and a mismatched greeting are different failures.
+The app waits for the exact startup line on one open without sending commands.
+
+For language switching, use ChatGPT Live Audio. Browser speech uses
+one recognition locale at a time. Expert adds language, reply voice and
+a local speaker test for Browser speech. Speak replies starts on. Uncheck
+it or say “mute replies” to read while continuing to talk.
 Use **Enable sound** if the browser blocks playback. Silence can restart
 listening during the call. A listening gap cancels pending speech and ends
 hands-free motion access. Network errors retry within an active call, with
@@ -565,7 +588,7 @@ a temporary conversation. Click the **dark waveform** to start the selected
 voice mode. In Expert, choose settings and press Start. Browser speech may send
 audio to its speech service, such as Google, even with Ollama. Start only with
 everyone's consent. Grant microphone access and keep the tab open. Tentative
-words appear as you speak. Conversation goes to your selected text model. Agentic handles voice approval codes separately.
+words appear as you speak. In Browser speech the selected text model receives conversational turns. Agentic checks spoken review codes locally.
 Replies appear in Agent as the provider generates text. A provider may buffer
 part or all of an answer. The browser reads replies aloud using a local voice
 when available. Headphones reduce echo when interrupting.

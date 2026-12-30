@@ -57,6 +57,21 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(list(ports().values()), ["COM3", "COM4", "COM1", "COM2", "COM0"])
             opened.assert_not_called()
 
+    def test_split_greeting_on_one_open_at_selected_rate(self):
+        from unittest.mock import Mock
+        for baud in (250000, 2000000):
+            for separator, ok in ((b"", True), (b"\n", False)):
+                device = FakeSerial([BANNER[:19] + separator, b"", BANNER[19:] + b"\r", b"\n"])
+                device.read_until = lambda marker, size: device.readline()
+                factory = Mock(return_value=device)
+                mc = verified_controller("COM3", factory, baud=baud)
+                self.assertEqual(mc.is_connected(), ok)
+                self.assertEqual(factory.call_count, 1)
+                self.assertEqual(factory.call_args.kwargs["baudrate"], baud)
+                self.assertFalse(device.writes)
+                self.assertEqual(device.is_open, ok)
+                device.close()
+
     def test_port_busy_and_silent_and_wrong_device_are_distinct(self):
         import serial
         def busy(*args, **kwargs):
