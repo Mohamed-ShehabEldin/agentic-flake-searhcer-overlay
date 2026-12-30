@@ -79,6 +79,17 @@ class MainWindow(QMainWindow):
         self.window_title_label.setMinimumWidth(0)
         self.hands_free.setMinimumWidth(self.hands_free.sizeHint().width()+4)
         self.expert.setMinimumWidth(self.expert.sizeHint().width()+4)
+        # Reuse the same header space on every tab. Ending a call doesn't
+        # change the operator's Hands-free preference or move the capture area.
+        self.end_call = QToolButton()
+        self.end_call.setText("End voice")
+        self.end_call.setStyleSheet("QToolButton {color:white;background:#96312c;border-radius:5px;padding:3px;}")
+        self.end_call.setToolTip("Voice active across tabs. End the call and turn off the microphone.")
+        self.end_call.setFixedWidth(self.end_call.fontMetrics().horizontalAdvance(self.end_call.text()) + 18)
+        self.end_call.hide()
+        self.window_header_layout.insertWidget(2, self.end_call)
+        self.end_call.clicked.connect(lambda: self.agent.hands_free.setChecked(False))
+        self.agent.hands_free.toggled.connect(self.sync_call_header)
         self.hands_free.toggled.connect(self.set_hands_free)
         self.expert.toggled.connect(self.set_expert)
         self.ai_tab.use_model.connect(self.use_model)
@@ -105,6 +116,11 @@ class MainWindow(QMainWindow):
 
         self.show()
         self._show_external_move_handle()
+
+    def sync_call_header(self):
+        active = self.agent.hands_free.isChecked()
+        self.hands_free.setVisible(not active)
+        self.end_call.setVisible(active)
 
     def set_hands_free(self, enabled):
         if not enabled:
@@ -181,7 +197,7 @@ class MainWindow(QMainWindow):
         self.side_btn.setAutoRaise(True)
         self.side_btn.setFocusPolicy(Qt.NoFocus)
         self.side_btn.clicked.connect(self.switch_side)
-        self.window_header_layout.insertWidget(4, self.side_btn)
+        self.window_header_layout.insertWidget(self.window_header_layout.indexOf(self.expert) + 1, self.side_btn)
         self.minimize_btn.clicked.connect(self.showMinimized)
         self.maximize_restore_btn.clicked.connect(self.toggle_maximize_restore)
         self.close_btn.clicked.connect(self.close)
@@ -303,11 +319,13 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._show_external_move_handle)
 
     def hideEvent(self, event):
+        self.agent.hands_free.setChecked(False)
         if self._external_handle_ready:
             self.move_mark_2.hide()
         super().hideEvent(event)
 
     def closeEvent(self, event):
+        self.agent.hands_free.setChecked(False)
         self.agent.travel.stop()
         if self.autoscan_tab.worker:
             self.autoscan_tab.stop_scan()

@@ -52,6 +52,7 @@ class BrowserVoice(QObject):
         from PyQt5.QtWebSockets import QWebSocketServer
         self.runtime = runtime
         self.provider = runtime.panel.provider.currentIndex()
+        self.workspace = self.current_workspace()
         self.direct = self.provider == CHATGPT and runtime.panel.voice.waveform_mode(runtime.panel) == "live"
         self.http = QTcpServer(self)
         self.ws = QWebSocketServer("Agentic", QWebSocketServer.NonSecureMode, self)
@@ -66,6 +67,27 @@ class BrowserVoice(QObject):
         self.audio_problem = None
         self.started = self.live = self.closed = False
 
+    def current_workspace(self):
+        host = self.runtime.panel.host
+        scan, tabs = host.autoscan_tab, host.tab_widget
+        mc = scan.mc()
+        # The connection token stays local. A reconnect at the same counts
+        # still represents a new coordinate reference.
+        return (tabs.tabText(tabs.currentIndex()), scan._controller_ready(),
+                getattr(mc, "connection_id", None), scan.scan_number, bool(scan.worker))
+
+    def contextualize(self, words):
+        current = self.current_workspace()
+        if self.workspace == current and current[0] == "Agent":
+            return words
+        tab, ready, ref, _, scanning = current
+        changed = ref is not self.workspace[2]
+        self.workspace = current
+        return (f"App state: tab {tab}, stage {'ready' if ready else 'offline or uncertain'}, "
+                f"scan {'active' if scanning else 'idle'}. "
+                + ("Stage reference changed. " if changed else "")
+                + "Use fresh readings. This is not an approval.\nUser message:\n" + words)
+
     def open(self):
         if not self.http.listen(QHostAddress.LocalHost) or not self.ws.listen(QHostAddress.LocalHost):
             raise OSError("Local voice bridge unavailable")
@@ -74,6 +96,8 @@ class BrowserVoice(QObject):
             b"__BRIDGE__", f"ws://127.0.0.1:{self.ws.serverPort()}".encode())
         self.html = self.html.replace(b"__PROVIDER__", PROVIDERS[self.provider].encode())
         self.html = self.html.replace(b"__LIVE_AVAILABLE__", b"true" if self.provider == CHATGPT else b"false")
+        self.expert = self.runtime.panel.host.expert.isChecked()
+        self.html = self.html.replace(b"__EXPERT__", b"true" if self.expert else b"false")
         self.html = self.html.replace(b"__DIRECT__", b"true" if self.direct else b"false")
         if not QDesktopServices.openUrl(QUrl(self.origin + "/#" + self.token)):
             raise OSError("Could not open browser")
@@ -166,6 +190,7 @@ class BrowserVoice(QObject):
             r.timer.stop()
             r.busy = False
             r.panel.busy(False)
+            r.panel.voice_motion.refresh()
             r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
         elif self.speech and data == "listening-gap":
             self.reconnecting = True

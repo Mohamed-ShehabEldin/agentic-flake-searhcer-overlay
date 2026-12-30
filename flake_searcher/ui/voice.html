@@ -32,6 +32,7 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <small>Plays a sample locally before you start the microphone.</small>
 </section>
 <p id="sound" role="status"></p>
+<button id="unlock" hidden>Enable sound</button>
 <button id="browser" hidden disabled>Start browser speech</button>
 <p id="info" hidden><b>ChatGPT live audio</b> for natural conversation and language switching. Sends continuous microphone audio to OpenAI. Anyone nearby may be heard. Account limits apply. The reply voice is AI generated. Stage approvals stay on screen.</p>
 <button id="start" hidden disabled>Start ChatGPT live audio</button>
@@ -39,7 +40,7 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <button id="stopStage" hidden>Stop stage</button>
 <p id="route" hidden></p>
 <p dir="auto" id="words"></p>
-<small>Keep this tab open. You can return to Agent and interrupt by speaking. Use Agentic’s Stop button for stage motion. Ending the call also cancels hands-free XY travel. A command already sent can finish.</small>
+<small>Keep this tab open. You can use any Agentic tab while talking. Use Agentic’s Stop button for stage motion. Ending the call also cancels hands-free XY travel. A command already sent can finish.</small>
 <audio autoplay></audio>
 </main>
 <script>
@@ -53,12 +54,14 @@ const statusLine = document.querySelector("h1"), info = document.querySelector("
       start = document.querySelector("#start"), end = document.querySelector("#end"),
       audio = document.querySelector("audio"), words = document.querySelector("#words");
 let pc,stream,closed=false,channel,role="",socket;
+const expert=__EXPERT__;
 const direct=__DIRECT__;
 const liveAvailable=__LIVE_AVAILABLE__;
 const language=document.querySelector("#language");
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 const alt=document.querySelector("#alt"),browser=document.querySelector("#browser");
 const voices=document.querySelector("#voices");
+const unlock=document.querySelector("#unlock");
 let preferred="";
 const testVoice=document.querySelector("#testVoice"), sound=document.querySelector("#sound");
 let generation=0, pending=[], startTimer, testing=false;
@@ -70,6 +73,8 @@ function playback(code,message){
 }
 function clearOutput(){
   ++generation;
+  unlock.hidden=true;
+  unlock.onclick=null;
   clearTimeout(startTimer);
   pending=[];
   queued.clear();
@@ -103,7 +108,7 @@ function refreshVoices(){
   voices.replaceChildren(new Option(available.length?"Default local voice":"No local voice · captions only",""));
   for(const v of available) voices.add(new Option(v.name+" · "+v.lang,v.name));
   if(available.some(v=>v.name===preferred)) voices.value=preferred;
-  if(!closed && available.length && pending.length){
+  if(!closed && unlock.hidden && available.length && pending.length){
     clearTimeout(startTimer);
     const waiting=pending;
     pending=[];
@@ -117,7 +122,7 @@ voices.onchange=()=>{
 let speech,buffer="",lastTurn=0,ignoreReply=false,speaking=false,submitTimer,utterance="";
 function cancelSpeech(){
   if(!speech) return;
-  if(speaking||pending.length){
+  if(speaking||pending.length||!unlock.hidden){
     clearOutput();
     playback("ready","");
   }
@@ -127,6 +132,10 @@ function cancelSpeech(){
 function speak(text,test=false){
   text=text.replace(/[#*_~^]+/g,"").trim();
   if(!text || closed || ignoreReply) return;
+  if(!unlock.hidden && unlock.onclick){
+    pending.push(text);
+    return;
+  }
   testing=test;
   // Let the browser queue speech immediately and retain each utterance through playback.
   const id=generation;
@@ -172,8 +181,18 @@ function speak(text,test=false){
     speaking=testing=false;
   };
   sentence.onerror=e=>{
-    if(valid()) problem(e.error==="not-allowed"?"blocked":"failed",
-      "Playback failed. Check browser sound permissions and the selected voice.");
+    if(!valid()) return;
+    if(e.error==="not-allowed"){
+      const waiting=Array.from(queued,u=>u.text);
+      problem("blocked","Your browser needs a click to play replies.");
+      unlock.hidden=false;
+      unlock.onclick=()=>{
+        unlock.hidden=true;
+        const backlog=waiting.concat(pending);
+        pending=[];
+        if(!closed && !ignoreReply) for(const part of backlog) speak(part,test);
+      };
+    }else problem("failed","Playback failed. Check your selected voice.");
   };
   speaking=true;
   if(queued.size===1) startTimer=setTimeout(()=>{
@@ -215,7 +234,18 @@ function reply(m){
   }
   words.scrollTop=words.scrollHeight;
 }
-let restarting, watchdog, announced=false, gaps=[];
+let restarting, watchdog, announced=false, gaps=[], automatic=false;
+function needsClick(current){
+  if(!automatic || announced || closed || speech!==current) return false;
+  automatic=false;
+  current.onstart=current.onresult=current.onerror=current.onend=null;
+  speech=null;
+  try {current.abort()} catch (error) {}
+  browser.textContent="Start voice";
+  browser.hidden=false;
+  statusLine.textContent="Check microphone access, then start voice here.";
+  return true;
+}
 browser.onclick=()=>{
   if(closed||speech||pc) return;
   stopTest();
@@ -259,6 +289,7 @@ function listen(){
   };
   current.onerror=e=>{
     if(closed || speech!==current) return;
+    if(e.error==="not-allowed" && needsClick(current)) return;
     if(announced && ["no-speech","network"].includes(e.error)){
       transient=e.error;
       gap();
@@ -289,7 +320,9 @@ function listen(){
     watchdog=setTimeout(()=>finish("Could not resume listening. Check microphone access.","failed"),10000);
   }
   current.onend=gap;
-  try {current.start()} catch (error) {finish("Browser speech could not start.","failed")}
+  try {current.start()} catch (error) {
+    if(!needsClick(current)) finish("Browser speech could not start.","failed");
+  }
 }
 function finish(reason,code="end"){
   if(closed) return;
@@ -312,7 +345,7 @@ function finish(reason,code="end"){
     socket.close();
   }
   route.textContent="";
-  route.hidden=stopStage.hidden=browser.hidden=start.hidden=end.hidden=info.hidden=true;
+  unlock.hidden=route.hidden=stopStage.hidden=browser.hidden=start.hidden=end.hidden=info.hidden=true;
   words.textContent="";
   statusLine.textContent=reason;
 }
@@ -334,7 +367,7 @@ function caption(e){
 start.onclick=async()=>{
   if(closed||pc||speech) return;
   stopTest();
-  alt.hidden=start.hidden=true;
+  browser.hidden=alt.hidden=start.hidden=true;
   info.hidden=true;
   statusLine.textContent="Checking live voice access…";
   try {
@@ -364,15 +397,17 @@ async function receive(e){
   if(closed) return;
   if(e.data==="ready"){
     statusLine.textContent="Talk with __PROVIDER__";
-    if(liveAvailable && window.RTCPeerConnection && navigator.mediaDevices){
+    if((expert || direct) && liveAvailable && window.RTCPeerConnection && navigator.mediaDevices){
       info.hidden=start.hidden=false;
       start.disabled=false;
+      if(direct && !expert) {start.onclick();return}
     }
     if(!direct && Recognition && window.speechSynthesis){
       speechSynthesis.onvoiceschanged=refreshVoices;
       refreshVoices();
-      alt.hidden=browser.hidden=false;
       browser.disabled=false;
+      if(expert) alt.hidden=browser.hidden=false;
+      else {automatic=true;browser.onclick()}
     }else if(start.hidden){
       statusLine.textContent="Speech recognition unavailable. Try Chrome or choose system speech in Agent.";
     }
@@ -410,10 +445,16 @@ async function receive(e){
       });
     }
     if(closed) return;
-    audio.play().catch(()=>{
-      playback("blocked","Allow audio in this tab.");
-      finish("Playback blocked. Allow audio in this tab.","end");
-    });
+    function enableSound(){
+      if(closed) return;
+      playback("blocked","Your browser needs a click to play replies.");
+      unlock.hidden=false;
+      unlock.onclick=()=>{
+        unlock.hidden=true;
+        if(!closed) audio.play().catch(enableSound);
+      };
+    }
+    audio.play().catch(enableSound);
     socket.send("live");
     statusLine.textContent="Live · microphone on";
   } catch (error) {

@@ -1,18 +1,74 @@
 """Check only operator-selected ports, one at a time, by receiving the startup banner."""
+import json
+import os
+import re
+from tempfile import NamedTemporaryFile
+
 from PyQt5.QtCore import Qt, QThread, QTimer
 from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QListWidget,
                              QListWidgetItem, QPushButton, QVBoxLayout)
 
 from .agent_port import verified_controller
 from .stage_map import saved_mapping
+from .library import library_root
 from serial.tools import list_ports
 
 
+def local_request(words):
+    """Parse complete operator requests only. Never process model output."""
+    phrase = " ".join(words.casefold().split()).rstrip(".!").strip()
+    if phrase.startswith(("can you ", "could you ", "would you ")):
+        phrase = phrase.split(" ", 2)[2].rstrip("?").strip()
+    phrase = phrase.removesuffix(" please")
+    if phrase == "forget stage port":
+        return "forget", None
+    device = r"(?:my |the )?(?:stage|motors?|arduino|controller)"
+    match = re.fullmatch(
+        rf"(?:please )?connect (and remember )?(?:to )?(?:{device}|(?:{device} (?:on |to )?)?"
+        r"com\s*([1-9][0-9]{0,3}|one|two|three|four|five|six|seven|eight|nine))", phrase)
+    if not match or (match[1] and not match[2]):
+        return None
+    number = match[2]
+    digits = "zero one two three four five six seven eight nine".split()
+    if number in digits:
+        number = str(digits.index(number))
+    return ("remember" if match[1] else "connect"), ("COM" + number if number else None)
+
+
+def signature(p):
+    # A dedicated port is an explicit selection. These extra checks can
+    # reject changes, but cannot distinguish identical serial-less adapters.
+    if p.vid is None or p.pid is None:
+        return None
+    return [p.device, p.vid, p.pid, p.serial_number or "", getattr(p, "location", None),
+            getattr(p, "hwid", None)]
+
+
+def remember_port(identity):
+    root = library_root()
+    root.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", dir=root, delete=False, encoding="utf-8") as f:
+        json.dump(identity, f)
+    os.replace(f.name, root / "dedicated-stage-port.json")
+
+
+def forget_port():
+    (library_root() / "dedicated-stage-port.json").unlink(missing_ok=True)
+
+
 def known_stage():
-    """Require one unambiguous saved USB identity. A COM number can be reused."""
+    """Use an explicitly reserved port or one unambiguous saved USB identity."""
     matches = []
     try:
-        for port in list_ports.comports():
+        ports = list(list_ports.comports())
+        reserved = library_root() / "dedicated-stage-port.json"
+        if reserved.exists():
+            identity = json.loads(reserved.read_text(encoding="utf-8"))
+            rows = [p for p in ports if identity and signature(p) == identity]
+            if len(rows) != 1:
+                return None
+            return rows[0].device, identity
+        for port in ports:
             if port.vid is None or port.pid is None or not (port.serial_number or "").strip():
                 continue
             key = f"usb:{port.vid}:{port.pid}:{port.serial_number}"
@@ -42,6 +98,7 @@ class PortCheck(QDialog):
         self.current = current
         self.controller = self.worker = None
         self.cancelled = False
+        self.selected_signature = None
         self.setWindowTitle("Identify controller")
         layout = QVBoxLayout(self)
         label = QLabel(f"Select only idle, reset-safe stage ports. Check each at {baud:,} baud "
@@ -67,18 +124,39 @@ class PortCheck(QDialog):
         self.ports.itemChanged.connect(lambda: self.start.setEnabled(bool(self.selected())))
         self.resize(480, 330)
 
-    def match_saved(self):
-        identity = known_stage()
+    def match_saved(self, requested=None):
+        # Recheck local selection before and after opening. Save a dedicated
+        # port only on explicit request after a successful firmware greeting.
+        def selected():
+            if not requested:
+                return known_stage()
+            rows = [p for p in list_ports.comports() if p.device == requested]
+            if len(rows) == 1:
+                return requested, signature(rows[0])
+
+        try:
+            identity = selected()
+        except (OSError, ValueError):
+            return False
         if identity:
             for i in range(self.ports.count()):
                 item = self.ports.item(i)
                 if item.data(Qt.UserRole) == identity[0]:
                     item.setCheckState(Qt.Checked)
                     self.ports.setEnabled(False)
+                    if requested:
+                        self.selected_signature = identity[1]
                     original = self.current
-                    self.current = lambda: original() and known_stage() == identity
+
+                    def current():
+                        try:
+                            return original() and selected() == identity
+                        except (OSError, ValueError):
+                            return False
+                    self.current = current
                     QTimer.singleShot(0, self.begin)
-                    break
+                    return True
+        return False
 
     def selected(self):
         rows = (self.ports.item(i) for i in range(self.ports.count()))

@@ -35,7 +35,8 @@ offline. Review adds a spoken confirmation for detector changes.
 
 ## Moving by voice
 
-Start browser speech and choose **Connect · reset…** or
+Start browser speech. When a reset is safe, say “connect stage” in Direct.
+You can also choose **Connect · reset…** or
 [Set up motion…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
 “Could you do just the first row, eight pictures across?” can produce a grid
 proposal. “Actually make that six” can revise it. Verify the latest route in
@@ -217,20 +218,22 @@ the chat ends sampling. For every detection, use the separate local Flake alerts
 
 The white mic dictates into the input box. In temporary chats with ChatGPT,
 OpenAI API, Claude, DeepSeek and Ollama the dark waveform opens a one-use
-loopback page. Choose a recognition language and a local reply voice.
+loopback page and starts listening after authentication. Allow browser access
+if prompted. Enable Expert before starting to choose a language and reply voice.
 **Test speaker** plays a sample with the microphone off. Select **Start browser speech**
 for automatic spoken replies. During a call the audio status replaces **Speak replies**.
 If you see **Check audio**, look for the specific reason in Agent.
 A temporary recognition interruption can restart listening within the same call.
 It cancels pending speech and hands-free travel access.
 The browser may send audio to its recognition service even with a local
-model. No microphone starts on page load. Only completed phrases go to the
+model. The waveform starts the call. Only completed phrases go to the
 selected text model. Agent displays assistant text as it arrives and replaces
 the draft with the formatted answer. The browser reads it aloud in short
-segments when a local voice is available. Use **End** or tap the waveform
-again to finish.
+segments when a local voice is available. If prompted, choose **Enable sound**.
+Keep the browser tab open. The call continues across tabs. Use **End voice**
+in the header or tap the waveform again to finish.
 
-With a ChatGPT sign-in, **Start ChatGPT live audio** on the waveform page
+With a ChatGPT sign-in, **Start ChatGPT live audio** on the Expert page
 supports conversation across languages without choosing a recognition locale.
 You can also choose it in [Voice and dictation](AGENT_GUIDE.md#voice-and-dictation).
 Starting live audio opens a WebRTC

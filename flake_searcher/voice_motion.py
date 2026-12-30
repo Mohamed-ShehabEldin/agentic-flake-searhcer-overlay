@@ -67,9 +67,11 @@ class VoiceMotion:
         panel.layout_box.insertWidget(panel.layout_box.indexOf(panel.option_bar), self.notice)
         self.notice.hide()
 
-    def source(self):
+    def source(self, *, connection=False):
         p = self.p
-        if not p.hands_free.isChecked() or not p.isVisible() or p.host.isMinimized() or not p.host.hands_free.isChecked():
+        if not p.call_active() or not p.host.hands_free.isChecked():
+            return None
+        if not p.isVisible() and not (connection and p.host.manual_tab.isVisible()):
             return None
         if p.native.realtime:
             bridge = p.native.browser_voice
@@ -93,6 +95,53 @@ class VoiceMotion:
                 and not p.travel.active and not p.travel.smart.ticket and not p.check_timer.isActive()
                 and not p.capture_context and not p.host.autoscan_tab.worker
                 and not p.host.manual_tab.has_active_motion() and not p.host.autoscan_tab.has_active_jogging())
+
+    def request_connection(self, words, *, spoken):
+        """Only explicit local requests can open a saved or named port without a picker."""
+        p = self.p
+        if self.level.currentIndex() != 1 or not p.host.hands_free.isChecked():
+            return False
+        from .port_check import local_request, forget_port
+        request = local_request(words)
+        if not request:
+            return False
+        action, port = request
+        source = self.source(connection=True) if spoken else None
+        tab = p.host.tab_widget.currentWidget()
+        before = p.travel.cancel_count
+
+        def current():
+            return (self.level.currentIndex() == 1 and p.host.hands_free.isChecked()
+                    and p.host.tab_widget.currentWidget() is tab and p.host.isVisible()
+                    and not p.host.isMinimized() and p.travel.cancel_count == before
+                    and (not spoken or (source is not None and self.source(connection=True) is source)))
+
+        p.line("You", words)
+        if not current() or not self.idle() or self.checking or self.scope or (not spoken and not p.isVisible()):
+            status = "No connection attempted. Use Agent or Stage while the instrument is idle."
+        elif action == "forget":
+            try:
+                forget_port()
+                status = "Dedicated port preference cleared. Saved directions unchanged."
+            except OSError:
+                status = "Could not clear the dedicated port preference."
+        elif p.host.autoscan_tab._controller_ready():
+            status = "Stage already connected." + (" No port preference changed." if action == "remember" else "")
+        else:
+            p.cancel_followup()
+            p.dismiss()
+            try:
+                status = apply_action(p, "connect", state_key(p.host), select_ports=True,
+                                      still_current=current, requested_port=port, automatic_only=spoken,
+                                      remember=action == "remember")
+            except (OSError, RuntimeError, ValueError):
+                status = "Connection failed. Check the stage and USB cable."
+            p.refresh()
+        if spoken and source and self.source(connection=True) is source and not p.native.busy:
+            self.workflow.speak(status)
+        else:
+            p.line("App", status)
+        return True
 
     def setup(self):
         if self.scope:
@@ -220,7 +269,8 @@ class VoiceMotion:
                                    "ports. Opening a port may reset it. No motor commands during connection.")
             self.button.setEnabled(self.idle())
             listening = bool(self.source())
-            self.caption.setText("Start with waveform" if p.host.hands_free.isChecked() else "Hands-free off")
+            self.caption.setText("Voice active" if p.hands_free.isChecked() else
+                                 "Start with waveform" if p.host.hands_free.isChecked() else "Hands-free off")
             self.caption.setVisible(not listening)
             self.button.setVisible(listening)
             return
@@ -320,6 +370,8 @@ class VoiceMotion:
     def heard(self, words):
         phrase = words.casefold().strip().rstrip(".!?")
         p = self.p
+        if self.request_connection(words, spoken=True):
+            return True
         if (not self.checking and self.source() and not modal() and not p.native.busy
                 and not p.transport.job and not p.turn and self.workflow.hear(words)):
             return True

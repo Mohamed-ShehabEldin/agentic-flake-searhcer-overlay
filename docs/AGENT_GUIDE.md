@@ -350,8 +350,8 @@ delays make voice unsuitable as a physical emergency stop.
 ## Hands-free Agent
 
 At the top of Agent, **Hands-free · Direct** is selected by default. Start
-the waveform and, for browser speech, choose **Start browser speech**. Keep
-Agent visible. The white mic only fills a draft. No stage setup or prefix is
+the waveform. Keep the browser tab open. You can talk while working in other
+tabs. Keep Agent visible for local actions and motion reviews. The white mic only fills a draft. No stage setup or prefix is
 needed for these requests in browser speech or standard hands-free.
 
 - Say “list detectors”, then “load detector 3”, or “load thin hBN at 5x”.
@@ -380,12 +380,18 @@ with 10 minutes selected initially. Conversation can continue after it ends.
 1. Confirm live video, objective, clearance and an independent stop. Keep Agent
    visible and stay at the microscope. Anyone audible could issue a command.
    Browser recognition may send audio, including spoken codes, to its service.
-2. In a temporary model chat choose the dark waveform and **Start browser speech**.
-   Return to Agent. **Hands-free · Direct** is preselected at the top of the tab. Only
-   when a reset is safe, choose **Connect · reset…**. Direct selects a
-   unique saved USB identity automatically. If no unique match exists or you
-   selected Review, choose only idle, reset-safe ports. The app listens for
-   an exact firmware greeting on those ports in order. It sends no test commands.
+2. Click the waveform. With the stage idle and a reset safe, say “connect stage”
+   in Direct browser speech or type it in Agent. A unique saved USB controller
+   is selected automatically. Otherwise say “connect COM three” for COM3, or
+   use **Connect · reset…** to select idle, reset-safe ports. Agentic listens
+   for the exact firmware greeting. It sends no motor commands.
+
+   If COM3 is dedicated to this stage, “connect and remember COM three” saves
+   that selection locally after verification. Later say “connect stage”.
+   Agentic checks the port and USB details again. Identical adapters without
+   serial numbers can look alike. Say “forget stage port” before reusing the
+   port or changing hardware. A missing or changed reservation blocks automatic
+   selection. The reservation grants no travel permission.
 3. In **Set up motion…** verify the four distances in raw motor steps
    from here. Direct suggests one Stage increment in each direction. You can
    link all four values and enter a distance once. Zero blocks that direction.
@@ -459,17 +465,17 @@ Direct live audio has no access to the spoken code path.
 ## Voice and dictation
 
 In a temporary model chat the **dark waveform** defaults to **Browser speech**.
-Recognition starts with the browser language. Choose a different recognition
+Recognition starts with the browser language. Enable **Expert** first to choose a different recognition
 language if needed. **Test speaker** plays a local sample without microphone
 access. Your call speaks automatically. Its audio status replaces **Speak replies**
 during the call. If you see **Check audio**, look for the cause in Agent.
 For natural language switching with ChatGPT, choose **Start ChatGPT live audio**
-on the same page. This sends continuous audio to OpenAI and keeps movement
+on the Expert page. This sends continuous audio to OpenAI and keeps movement
 approvals on screen. Browser speech uses one recognition language per call.
 Brief recognition interruptions may resume within the call. They cancel pending
 speech and end hands-free motion access. Ending the call stops retries.
 
-Select a local reply voice on the browser page. Agentic remembers it across
+Select a local reply voice on the Expert browser page. Agentic remembers it across
 model changes in this window. Switching providers ends the call and clears the
 previous provider's audio connection.
 
@@ -525,8 +531,8 @@ check the installed speech language. Windows results below 55% confidence
 are discarded. A missing level reading is inconclusive.
 
 The white mic fills an editable draft. For hands-free speech, choose a model in
-a temporary conversation. Click the **dark waveform** and select a local reply
-voice. **Start browser speech** uses the chosen recognition language and may send
+a temporary conversation. Click the **dark waveform** to start the selected
+voice mode. In Expert, choose settings and press Start. Browser speech may send
 audio to its speech service, such as Google, even with Ollama. Start only with
 everyone's consent. Grant microphone access and keep the tab open. Tentative
 words appear as you speak. Conversation goes to your selected text model. Agentic handles voice approval codes separately.
@@ -534,7 +540,9 @@ Replies appear in Agent as the provider generates text. A provider may buffer
 part or all of an answer. The browser reads replies aloud using a local voice
 when available. Headphones reduce echo when interrupting.
 
-Use **End**, tap the waveform again or leave Agent to end voice. Use the separate
+Use **End voice** in the header, **End** in the browser or the waveform to finish.
+Changing tabs keeps the conversation but ends travel permission, pending reviews
+and microscope sharing. Hiding, minimizing or closing the app ends voice. Use the separate
 stage Stop control for motion. If recognition ends, start a new call to resume.
 For saved conversations or offline speech, choose **Use dictation and spoken
 replies** and select a suitable local engine. Offline guide uses this mode.

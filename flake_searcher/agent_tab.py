@@ -358,13 +358,28 @@ class AgentTab(ProviderControls, QWidget):
         self.request_key = self.question_key = None
         self.returns.clear()
         self.travel.stop()
-        self.timer.stop()
-        self.hands_free.setChecked(False)
-        self.voice.stop()
-        self.reset_mic()
+        # Switching workspaces revokes hardware and sharing permissions,
+        # but the user started the call for the whole window.
+        if self.native.tools:
+            self.native.tools.read_only = True
+            self.native.tools.owner = self.native.tools.motion_receipt = None
+        if not self.call_active():
+            self.timer.stop()
+            self.hands_free.setChecked(False)
+            self.voice.stop()
+            self.reset_mic()
         super().hideEvent(event)
 
+    def call_active(self):
+        return self.hands_free.isChecked() and self.host.isVisible() and not self.host.isMinimized()
+
     def refresh(self):
+        if not self.isVisible():
+            if self.call_active():
+                self.listen_again()
+            else:
+                self.timer.stop()
+            return
         self.voice_motion.refresh()
         self.listen_again()
         self.native.update_status()
@@ -465,9 +480,9 @@ class AgentTab(ProviderControls, QWidget):
                       "Your agent can read settings and run Find on this PC for counts. "
                       "Sharing images or files and moving the stage require approval.")
             if self.voice.waveform_mode(self) == "browser" and not self.voice.local_only:
-                audio = (" Choose ChatGPT live audio for natural conversation or browser speech "
-                         "for hands-free stage commands." if provider == CHATGPT else " Choose Start browser speech.")
-                self.line("App", "Click the dark waveform." + audio + " The white mic fills a draft.")
+                self.line("App", "The dark waveform starts browser speech across tabs. Your browser may send "
+                          "audio to its speech service. Final words go to the selected model. "
+                          "Expert shows voice options before listening. The white mic fills a draft.")
             self.reset_mic()
             return
         self.show_guide(provider, operator, active)
@@ -563,7 +578,7 @@ class AgentTab(ProviderControls, QWidget):
     def say(self, text, who="App"):
         self.line(who, text)
         self.next_listen = monotonic() + 1
-        if not self.travel.active and self.speak.isChecked() and self.isVisible() and not self.voice.listener:
+        if not self.travel.active and self.speak.isChecked() and (self.isVisible() or self.call_active()) and not self.voice.listener:
             if not self.voice.speak(text):
                 self.speak.setChecked(False)
                 self.line("App", "No speech engine available on this PC.")
@@ -597,7 +612,7 @@ class AgentTab(ProviderControls, QWidget):
                       "For local speech, choose Shortcuts → Voice and dictation → Use dictation and spoken replies.")
             return
         if mode != "standard":
-            # Browser speech uses the same explicit Start across model providers.
+            # The waveform is the explicit Start for the selected route.
             if mode == "live" and provider == OPENAI:
                 consent = QMessageBox.question(self, "Start live voice?",
                     "Send microphone audio continuously to OpenAI for this conversation? "
@@ -639,7 +654,7 @@ class AgentTab(ProviderControls, QWidget):
         if self.alerts.pending:
             self.alerts.speak_pending()
             return
-        if not self.hands_free.isChecked() or not self.isVisible() or self.voice.listener:
+        if not self.call_active() or self.voice.listener:
             return
         if self.native.cancelling:
             return
@@ -1085,6 +1100,10 @@ class AgentTab(ProviderControls, QWidget):
             self.line("App", "Cancelled.")
             return
         if not text:
+            return
+        if (self.sender() in (self.entry, self.send_btn) and self._comparison is None
+                and self.voice_motion.request_connection(text, spoken=False)):
+            self.entry.clear()
             return
         if self._comparison == "readings":
             self.investigate_text(text)
@@ -1570,7 +1589,7 @@ class AgentTab(ProviderControls, QWidget):
                 self.alerts.configure(proposal[0])
             return
         resume = self.hands_free.isChecked()
-        if proposal[0] not in STARTERS:
+        if proposal[0] not in STARTERS and proposal[0] != "connect" and not self.native.realtime:
             self.hands_free.setChecked(False)
             self.voice.stop()
             self.reset_mic()
@@ -1580,10 +1599,11 @@ class AgentTab(ProviderControls, QWidget):
             result = "Action failed. Check the app state before trying again."
         resume_actions = ("focus", "slower", "scan", "visit", "origin", "smart_edge", "smart_base",
                           "seek_edge", "seek_base", "inspect", "diagnose", "load", "second")
-        if resume and self.isVisible() and (self.travel.active or proposal[0] in resume_actions):
+        if resume and not self.native.realtime and self.isVisible() and (self.travel.active or proposal[0] in resume_actions):
             self.hands_free.blockSignals(True)
             self.hands_free.setChecked(True)
             self.hands_free.blockSignals(False)
+            self.host.sync_call_header()
             self.talk.setEnabled(False)
             self.reset_mic()
         if result:

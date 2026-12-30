@@ -11,6 +11,11 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+**In this checkout (v0.5.20)** · The waveform starts the selected voice mode.
+Use any tab while talking and **End voice** in the header to finish. Enable
+**Expert** before starting to set up browser speech. In Direct, “connect stage”
+checks a saved USB identity or a port you explicitly reserved for the stage.
+
 **New in v0.5.19** · Controls start on the left. Use the arrow in the header
 to switch sides without moving the capture area. Restore a maximized window first.
 The waveform offers a speaker test before microphone access and reports playback
@@ -235,20 +240,20 @@ Sign out in Agent and in your browser. Use a separate OS account per operator.
 
 1. **Microphone** puts one phrase in the message box. Check the text and click
    **Send**. Even a dictated “stop” stays in the draft until sent.
-2. **Waveform** opens browser speech for a temporary model chat. Select a
-   recognition language and a local reply voice. Try **Test speaker**, then
-   **Start browser speech**. Calls play replies automatically. For natural
-   language switching, signed-in ChatGPT users can choose **Start ChatGPT live
-   audio** on that page. This sends continuous audio to OpenAI and keeps stage
+2. **Waveform** starts browser speech for a temporary model chat. Allow microphone
+   access if asked. Keep the tab open. **Expert** adds the recognition language,
+   reply voice, speaker test and Start controls. For natural language switching,
+   signed-in ChatGPT users can choose **ChatGPT live audio** under Voice and dictation. This sends continuous audio to OpenAI and keeps stage
    approvals on screen. With browser speech the browser
    may send audio to its speech service even with Ollama. Get everyone's
    consent first. Conversation goes to the selected model. Agentic handles approval codes locally. Keep the tab
    open and watch the answer appear in Agent. Use **Shortcuts → Voice and
    dictation** for alternate modes. Offline guide uses standard hands-free.
-3. For stage work choose **Connect · reset…** or **Set up motion…**
-   after starting speech. Review clearance before starting a camera direction check.
-4. Click **End** in the browser or tap the waveform again to end voice chat.
-   Leaving Agent stops listening. **Speak replies** alone only reads answers.
+3. When a reset is safe, say “connect stage” in Direct or choose **Connect · reset…**.
+   [Stage connection and setup](docs/AGENT_GUIDE.md#hands-free-xy) explains dedicated ports.
+   Review clearance before starting a camera direction check.
+4. **End voice** works from any tab. Switching tabs ends movement permission and
+   image sharing while the conversation continues. **Speak replies** alone reads answers.
 
 On Mac, allow Microphone and Speech Recognition when prompted. The first
 use builds a small helper with Apple Command Line Tools. If needed run

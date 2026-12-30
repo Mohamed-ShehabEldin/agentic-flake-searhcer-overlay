@@ -176,7 +176,7 @@ class VoiceMotionTest(TestCase):
             return value.toString()
 
         js("""
-            var closed=false, pc, stream, language={value:"en-US"}, voices={}, navigator={},
+            var closed=false, unlock={hidden:true}, pc, stream, language={value:"en-US"}, voices={}, navigator={},
                 document={querySelector(){return {}}}, window={addEventListener(){}},
                 start={},end={},alt={},browser={},info={},statusLine={},words={textContent:""},route={},stopStage={},audio={},
                 sent=[],played=[],timers=[],socket={readyState:1,send(x){sent.push(x)},close(){}},
@@ -602,6 +602,88 @@ class VoiceMotionTest(TestCase):
         self.assertEqual([b.value() for b in dialog.distances], [12000]*4)
         dialog.reject()
         self.assertFalse(self.mc.ser.writes)
+
+    def test_connect_by_voice_and_typing_without_opening_unrelated_ports(self):
+        from types import SimpleNamespace
+        stage = self.p.host.manual_tab
+        usb = SimpleNamespace(device="COM3", vid=10, pid=23, serial_number="123",
+                              description="Stage", hwid="fixture")
+        other = SimpleNamespace(device="COM4", vid=99, pid=23, serial_number=None,
+                                description="Other", hwid="other")
+        stage.motion_controller = None
+        with (patch("flake_searcher.port_check.list_ports.comports", return_value=[other, usb]),
+              patch("flake_searcher.port_check.saved_mapping", return_value=Axes("right", "up")),
+              patch("flake_searcher.port_check.verified_controller", return_value=self.mc) as check,
+              patch.object(self.r, "ask") as ask):
+            self.bridge.receive(self.bridge.page, "draft connect stage")
+            for phrase in ("do not connect stage", "please connect stage and move up", "connect stage to"):
+                self.assertFalse(self.v.request_connection(phrase, spoken=True))
+            check.assert_not_called()
+            self.bridge.heard("Could you please connect to the stage?")
+            check.assert_called_once_with("COM3")
+            self.assertIs(stage.motion_controller, self.mc)
+            self.assertTrue(self.r.browser_speech)
+            self.bridge.heard("Connect stage")
+            self.assertEqual(check.call_count, 1)
+            stage.motion_controller = None
+            check.reset_mock()
+            self.p.entry.setText("Connect the Arduino")
+            self.p.entry.returnPressed.emit()
+            check.assert_called_once_with("COM3")
+            stage.motion_controller = None
+            check.reset_mock()
+            usb.serial_number = None
+            self.p.host.tab_widget.setCurrentWidget(stage)
+            self.bridge.heard("connect stage")
+            self.assertIn("No unique saved USB identity", self.p.log.toPlainText())
+            self.bridge.heard("connect COM seven")
+            check.assert_not_called()
+            self.bridge.heard("Connect COM three.")
+            check.assert_called_once_with("COM3")
+            self.assertIs(stage.motion_controller, self.mc)
+            ask.assert_not_called()
+            self.assertFalse(self.mc.ser.writes)
+
+    def test_leaving_agent_revokes_motion_only(self):
+        self.arm()
+        scope = self.v.scope
+        self.p.host.tab_widget.setCurrentWidget(self.p.host.ai_tab)
+        self.assertTrue(scope.revoked.is_set())
+        self.assertIsNone(self.v.source())
+        self.assertTrue(self.r.browser_speech)
+        self.assertTrue(self.p.hands_free.isChecked())
+        self.assertFalse(self.mc.ser.writes)
+
+    def test_explicit_dedicated_stage_without_serial_is_verified_each_time(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from flake_searcher.port_check import known_stage
+        stage = self.p.host.manual_tab
+        stage.motion_controller = None
+        usb = SimpleNamespace(device="COM3", vid=10, pid=23, serial_number=None, location="1-4",
+                              description="Stage", hwid="fixture")
+        self.mc.com_port = "COM3"
+        with (TemporaryDirectory() as tmp,
+              patch("flake_searcher.port_check.library_root", return_value=Path(tmp)),
+              patch("flake_searcher.port_check.list_ports.comports", return_value=[usb]),
+              patch("flake_searcher.port_check.verified_controller", return_value=None) as check):
+            self.bridge.heard("connect and remember COM three")
+            self.assertIsNone(known_stage())
+            check.return_value = self.mc
+            self.bridge.heard("connect and remember COM three")
+            self.assertEqual(known_stage()[0], "COM3")
+            stage.motion_controller = None
+            usb.location = "2-1"
+            self.bridge.heard("connect stage")
+            self.assertEqual(check.call_count, 2)
+            usb.location = "1-4"
+            self.bridge.heard("connect stage")
+            self.assertEqual(check.call_count, 3)
+            self.assertIs(stage.motion_controller, self.mc)
+            self.bridge.heard("forget stage port")
+            self.assertIsNone(known_stage())
+            self.assertFalse(self.mc.ser.writes)
 
     def test_known_stage_requires_unique_usb_identity(self):
         from types import SimpleNamespace

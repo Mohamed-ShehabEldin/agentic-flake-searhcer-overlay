@@ -1,5 +1,6 @@
 """Local review of proposed actions. Only validated coordinates may enter a path preview."""
 from pathlib import Path
+import re
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QComboBox, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
@@ -242,7 +243,8 @@ class ScanPlan(QDialog):
         self.scan.start_scan()
 
 
-def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still_current=None, select_ports=False):
+def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still_current=None, select_ports=False,
+                 requested_port=None, automatic_only=False, remember=False):
     window = panel.host
     scan, stage, find = window.autoscan_tab, window.manual_tab, window.A_Eye_Tab
 
@@ -278,18 +280,28 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
             baud = stage_baud()
         except ValueError as exc:
             return str(exc)
+        reserved = None
         if select_ports:
-            from .port_check import PortCheck
+            from .port_check import PortCheck, remember_port
             dialog = PortCheck(panel, choices, baud, unchanged)
-            if panel.voice_motion.level.currentIndex() == 1:
-                dialog.match_saved()
             try:
+                matched = panel.voice_motion.level.currentIndex() == 1 and dialog.match_saved(requested_port)
+                if not matched and (automatic_only or requested_port):
+                    if requested_port:
+                        return "That port is unavailable. No connection attempted."
+                    names = [name for name in choices.values() if re.fullmatch(r"COM[1-9]\d*", name)]
+                    if names and len(names) <= 5:
+                        return ("No unique saved USB identity. Available ports include " + ", ".join(names)
+                                + ". If the stage is idle and safe to reset, say connect followed by its COM number.")
+                    return "No unique saved USB identity. Choose an idle, reset-safe port in Stage."
                 if not dialog.exec_():
                     return "Connection cancelled."
                 mc = dialog.controller
                 if not mc:
                     return "No matching firmware greeting. Selected ports closed."
                 port = mc.com_port
+                if remember and requested_port == port:
+                    reserved = dialog.selected_signature
             finally:
                 dialog.deleteLater()
         else:
@@ -317,7 +329,16 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
         stage.z_axis_group.setVisible(window.expert.isChecked() or mc.supports_axis("Z"))
         stage._refresh_connection_controls()
         stage.show_coords()
-        return "Firmware greeting verified. Coordinates start at zero. No motion tested."
+        result = "Firmware greeting verified. Coordinates start at zero. No motion tested."
+        if remember:
+            if reserved:
+                try:
+                    remember_port(reserved)
+                    return result + f" {port} saved for connect requests. Say forget stage port before reusing it."
+                except OSError:
+                    pass
+            return result + " Could not save that port."
+        return result
     if action in ("visit", "origin"):
         return panel.travel.revisit(key, number, lambda: state_key(window), spoken)
     if action in ("seek_edge", "seek_base"):

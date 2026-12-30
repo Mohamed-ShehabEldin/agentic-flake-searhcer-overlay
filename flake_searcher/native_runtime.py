@@ -54,6 +54,8 @@ a pending action. Never automatically renew it. To register a personal stop, the
 Personal phrases last until cleared or the app exits. Use experiment for current voice settings.
 The mic edits a draft until Send. The waveform is conversation. Speech can be delayed or missed.
 Changing providers clears the current conversation. Never assume context transfers across providers.
+When a user changes tabs or connects manually, read experiment for current tab and stage state.
+Conversation continues across tabs. Local hardware reviews require Agent to be visible.
 Use controls/connect for a required connection and continue from its result. Do not poll unchanged
 readings or wait by repeating tool calls. For local setup awaiting input, explain the next decision
 and finish the turn. Use preview_boundary for camera-guided edges or corners instead of guessing jogs.
@@ -639,6 +641,8 @@ class NativeSession(QObject):
 
     def send_turn(self):
         prompt, self.pending = self.pending, None
+        if prompt and self.browser_speech:
+            prompt = self.browser_voice.contextualize(prompt)
         if prompt and (self.recover_for or self.attachment):
             context = {}
             if self.recover_for == self.current():
@@ -666,7 +670,8 @@ class NativeSession(QObject):
                 return
             self.deadline = None
             self.timer.start(120000)
-            self.panel.voice_status("Choose Start in your browser")
+            self.panel.voice_status("Choose Start in your browser" if self.browser_voice.expert else
+                                    "Starting voice · allow microphone access if prompted")
         elif self.realtime and not self.browser_speech:
             self.timer.start(30000)
             self.rpc(6, "thread/realtime/start", threadId=self.thread, outputModality="audio",

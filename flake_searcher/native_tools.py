@@ -190,10 +190,11 @@ class NativeTools(InstrumentTools):
     def connect_stage(self):
         p = self.panel
         from .agent_actions import apply_action
-        if self.runtime.realtime:
-            return text("Use the local Stage connection control.", True)
         if p.host.autoscan_tab._controller_ready():
             return text(dict(already_connected=True, stage=measure(p.host, "stage")))
+        if self.runtime.realtime:
+            return text("In Direct browser speech say “connect stage” or name the idle, reset-safe "
+                        "port, for example “connect COM three”. Otherwise use Stage. The call stays active.", True)
         if self.connection_requested:
             return text("Connection already requested this turn. Do not retry.", True)
         self.connection_requested = True
@@ -282,7 +283,9 @@ class NativeTools(InstrumentTools):
             except ValueError as error:
                 return text(str(error), True)
         if name == "experiment":
-            return text(dict(training=p.training_summary, orientation=p.axes.direction(),
+            return text(dict(active_tab=p.host.tab_widget.tabText(p.host.tab_widget.currentIndex()),
+                             stage=measure(p.host, "stage"),
+                             training=p.training_summary, orientation=p.axes.direction(),
                              voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
                                         level="direct" if p.voice_motion.level.currentIndex() else "review",
                                         save_line_hits=p.voice_motion.follow.detect,

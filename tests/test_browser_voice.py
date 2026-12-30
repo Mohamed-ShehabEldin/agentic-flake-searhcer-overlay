@@ -69,7 +69,7 @@ class LiveVoiceTest(unittest.TestCase):
         page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
         script = page[page.index('let preferred='):page.index("let restarting,")]
         shim = """
-        let closed=false, pc, language={value:"nl-NL",replaceChildren(){},add(){}},
+        let closed=false, unlock={hidden:true}, pc, language={value:"nl-NL",replaceChildren(){},add(){}},
             document={querySelector(){return {}}}, navigator={language:"nl-NL"},
             voices={replaceChildren(){},add(){}}, words={}, sent=[], played=[], timer,
             socket={readyState:1,send(x){sent.push(x)}},
@@ -102,11 +102,14 @@ class LiveVoiceTest(unittest.TestCase):
         available=[local];refreshVoices();
         check(played.length===5 && played[4].text==="Later.");
         played[4].onerror({error:"not-allowed"});
-        check(sent.pop()==="audio-blocked");
+        check(sent.pop()==="audio-blocked" && !unlock.hidden);
+        unlock.onclick();
+        check(unlock.hidden && played[5].text==="Later.");
+        played[5].onstart();played[5].onend();
         available=[];reply({turn:3,done:"Missing."});timer();
         check(sent.pop()==="audio-missing" && !speaking);
         available=[local];reply({turn:4,done:"Recovered."});
-        played[5].onstart();played[5].onend();
+        played[6].onstart();played[6].onend();
         check(sent.pop()==="audio-ready" && !speaking);
         """)
         self.assertFalse(result.isError(), result.toString())
@@ -136,7 +139,7 @@ class LiveVoiceTest(unittest.TestCase):
         page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
         logic = page[page.index("let restarting,"):page.index("function caption(")]
         shim = """
-        let closed=false, speech, pc, stream, utterance="", speaking=false, ignoreReply=false,
+        let closed=false, unlock={hidden:true}, speech, pc, stream, utterance="", speaking=false, ignoreReply=false,
             submitTimer, sent=[], timers=[], listeners=[], language={value:"fr-FR"}, navigator={},
             statusLine={}, start={}, end={}, alt={}, info={}, browser={}, route={}, audio={}, words={},
             stopStage={}, window={addEventListener(){}},
@@ -169,6 +172,9 @@ class LiveVoiceTest(unittest.TestCase):
             check(!timers.some(Boolean) && socket.readyState===3);
             """,
             """speech.onerror({error:"not-allowed"});check(closed&&!timers.some(Boolean));""",
+            """announced=false;automatic=true;speech.onerror({error:"not-allowed"});
+               check(!closed && !speech && !browser.hidden && !timers.some(Boolean));
+               browser.onclick();check(announced && listeners.length===2);""",
             """for(let i=0;i<3;i++){speech.onend();fire()}speech.onend();
                check(closed&&listeners.length===4&&!timers.some(Boolean));"""
         ]:
@@ -249,6 +255,73 @@ class LiveVoiceTest(unittest.TestCase):
         sock.close()
         self.wait(lambda: not r.realtime)
         self.assertFalse(p.hands_free.isChecked())
+
+    def test_one_call_survives_stage_connection_and_tabs(self):
+        from flake_searcher.native_tools import NativeTools
+        p, r = self.p, self.r
+        host, stage = p.host, p.host.manual_tab
+        mc, stage.motion_controller = stage.motion_controller, None
+        r.tools = NativeTools(r)
+        p.entry.setText("keep my draft")
+        p.hands_free.click()
+        b = r.browser_voice
+        self.assertIn(b"const expert=false", b.html)
+        b.page = Mock()
+        b.receive(b.page, "browser")
+        r.share_area = p.travel.view_key()
+        b.receive(b.page, "final Hello")
+        r.from_codex(dict(id=3, result=dict(turn=dict(id="a"))))
+        host.tab_widget.setCurrentWidget(stage)
+        QTest.qWait(10)
+        self.assertIsNone(r.share_area)
+        self.assertTrue(host.end_call.isVisible())
+        self.assertIs(r.browser_voice, b)
+        self.assertTrue(r.browser_speech)
+        r.done("Still here.")
+        self.assertIn("Still here.", b.page.sendTextMessage.call_args.args[0])
+        stage.combo_connect_M.addItem("COM3")
+        stage.combo_connect_M.setCurrentText("COM3")
+        with patch("flake_searcher.agent_port.verified_controller", return_value=mc) as verify:
+            stage.push_connect_M.click()
+            verify.assert_called_once_with("COM3")
+        host.tab_widget.setCurrentWidget(host.ai_tab)
+        QTest.qWait(10)
+        b.receive(b.page, "final And now?")
+        self.assertEqual(self.rpc.call_args.kwargs["threadId"], "fixture")
+        prompt = self.rpc.call_args.kwargs["input"][0]["text"]
+        self.assertIn("tab Train, stage ready", prompt)
+        self.assertIn("reference changed", prompt)
+        self.assertTrue(prompt.endswith("And now?"))
+        self.assertNotIn("COM3", prompt)
+        self.assertEqual(p.entry.text(), "keep my draft")
+        self.assertIsNone(p.voice_motion.source())
+        self.assertTrue(r.tools.call("move_stage", {"direction":"left"})["isError"])
+        for tab in (host.A_Eye_Tab, host.autoscan_tab, p, stage):
+            host.tab_widget.setCurrentWidget(tab)
+            QTest.qWait(10)
+            self.assertIs(r.browser_voice, b)
+            self.assertTrue(host.end_call.isVisible())
+        self.open.assert_called_once()
+        self.assertFalse(mc.ser.writes)
+        host.end_call.click()
+        self.assertFalse(r.realtime)
+        self.assertFalse(p.hands_free.isChecked())
+        self.assertTrue(host.hands_free.isVisible())
+        self.assertFalse(host.end_call.isVisible())
+
+    def test_expert_and_hidden_window(self):
+        p = self.p
+        p.host.expert.setChecked(True)
+        p.hands_free.click()
+        b = self.r.browser_voice
+        self.assertIn(b"const expert=true", b.html)
+        b.page = Mock()
+        b.receive(b.page, "browser")
+        p.host.tab_widget.setCurrentWidget(p.host.manual_tab)
+        self.assertTrue(self.r.realtime)
+        p.host.hide()
+        self.assertFalse(self.r.realtime)
+        self.assertTrue(b.closed)
 
     def test_access_failure_and_cancel_preserve_draft(self):
         self.p.entry.setText("unsent")

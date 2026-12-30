@@ -269,6 +269,10 @@ exceptions. Keep the original tabs useful for manual work.
   transaction lock, including after speed ACK. Revoke on Stop or session loss.
   Keep Z outside the voice grant. port_check.py listens on explicitly selected
   ports or one unique saved USB identity after an explicit connect request.
+  Direct accepts typed or final browser/standard speech requests locally.
+  Store dedicated-stage-port.json outside the repository only on explicit
+  selection after greeting verification. Reject stale bindings and never
+  infer identity from a COM name. Never let a model select or remember a port.
   Direct is preselected at the top of Agent, with the mic and motors off.
   auto_axes.py checks X then Y inside the local setup grant.
   voice_workflow.py handles local final speech for detectors, focus, results,
@@ -282,8 +286,12 @@ exceptions. Keep the original tabs useful for manual work.
   tests/test_voice_motion.py and simulated serial. Dictation fills a draft. Temporary model chats
   default to browser speech via browser_voice.py and ui/voice.html. Keep the
   waveform and local voice preferences independent of the model. Clear the
-  old account's audio route on provider changes. Require explicit Start
-  for each call. The speaker test runs locally before capture. Browser
+  old account's audio route on provider changes. The waveform explicitly
+  starts the selected mode after page authentication. Expert adds browser
+  setup and a local speaker test before Start. The call belongs to the window.
+  Preserve it across tabs, while dropping motion grants, sharing and pending
+  reviews. End on window hide, minimize or close. Test transitions and
+  connection changes in test_browser_voice.py and test_voice_motion.py. Browser
   recognition defaults to the browser locale. Its language and the local
   speaker selection are independent. The signed-in page can also offer
   explicit ChatGPT live audio. A brief recognition gap within an active call

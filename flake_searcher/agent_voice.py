@@ -240,7 +240,10 @@ class Voice(QObject):
         self.stop()
         if chosen in modes:
             self.waveform = modes[chosen]
-            parent.line("App", "Waveform · " + labels[self.waveform] + ". Tap the waveform to begin.")
+            warning = (" Continuous microphone audio will go to OpenAI. Anyone nearby may be heard."
+                       if self.waveform == "live" else " Your browser may send audio to its speech service."
+                       if self.waveform == "browser" else "")
+            parent.line("App", "Waveform · " + labels[self.waveform] + "." + warning + " Tap the waveform to begin.")
             return
         if chosen == overlap:
             parent.interrupt_voice = overlap.isChecked()

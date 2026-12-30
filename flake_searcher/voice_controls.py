@@ -8,7 +8,8 @@ def voice_button(conversation):
     name = "Hands-free conversation" if conversation else "Dictate into message"
     button = QToolButton()
     button.setAccessibleName(name)
-    button.setToolTip("Start or end a spoken conversation" if conversation else
+    button.setToolTip("Start or end voice across tabs. Browser speech may send audio to the browser's "
+                      "speech service. Expert shows settings first." if conversation else
                       "Dictate text, then review it before sending")
     button.setCheckable(True)
     button.setFixedSize(34, 34)
