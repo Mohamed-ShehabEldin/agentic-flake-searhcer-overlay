@@ -7,10 +7,12 @@ from time import monotonic
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication, QLabel, QPushButton
 
-from .agent_actions import state_key
+from .agent_actions import apply_action, state_key
+from .auto_axes import AxisCheck
+from .motion_draft import DIRECTIONS, stage_values, stage_settings
 from .voice_routes import Permit, review
 from .voice_setup import VoiceSetup
-from .voice_line import FollowUps
+from .voice_line import FollowUps, shortcut, plan
 
 
 DIGITS = "zero one two three four five six seven eight nine".split()
@@ -35,6 +37,8 @@ class VoiceMotion:
         self.scope = self.identity = self.rgb = None
         self.offer = self.route = self.code = None
         self.used = set()
+        self.direct = self.checking = False
+        self.prefix = None
         self.follow = FollowUps(self)
         self.button = QPushButton("Set up hands-free XY…")
         self.button.clicked.connect(self.setup)
@@ -48,7 +52,7 @@ class VoiceMotion:
 
     def source(self):
         p = self.p
-        if not p.hands_free.isChecked() or not p.isVisible() or p.host.isMinimized():
+        if not p.hands_free.isChecked() or not p.isVisible() or p.host.isMinimized() or not p.host.hands_free.isChecked():
             return None
         if p.native.realtime:
             bridge = p.native.browser_voice
@@ -63,8 +67,8 @@ class VoiceMotion:
         source = self.source()
         axes = p.axes.active()
         mc = p.host.autoscan_tab.mc()
-        if source and axes and mc and mc.connection_id is not None:
-            return (source, p.native.current(), mc, mc.connection_id, mc.get_z(), axes, p.travel.view_key())
+        if source and p.host.autoscan_tab._controller_ready() and mc.connection_id is not None:
+            return (source, p.native.current(), mc, mc.connection_id, mc.get_z(), axes, p.travel.view_key(), stage_values(p.host))
 
     def idle(self):
         p = self.p
@@ -78,9 +82,13 @@ class VoiceMotion:
             self.end()
             return
         p = self.p
+        source = self.source()
+        if source and self.idle() and not p.host.manual_tab._controller_connected():
+            p.line("App", apply_action(p, "connect", state_key(p.host), select_ports=True,
+                                      still_current=lambda: self.source() is source))
         identity = self.session()
         if not identity or not self.idle():
-            p.line("App", "Connect the stage, check directions and start browser speech first. Wait for idle.")
+            p.line("App", "XY setup needs an idle verified controller and active voice.")
             return
         key = state_key(p.host)
         mc = identity[2]
@@ -89,21 +97,38 @@ class VoiceMotion:
             frame = p.host.image_frame_manager.get_screenshot()
         except Exception:
             frame = None
-        dialog = VoiceSetup(p, start, frame)
+        try:
+            dialog = VoiceSetup(p, start, frame)
+        except ValueError as exc:
+            p.line("App", str(exc))
+            return
         try:
             if (dialog.exec_() and dialog.enable.isEnabled() and dialog.confirm.isChecked()
                     and identity == self.session() and key == state_key(p.host) and self.idle()):
-                self.arm([box.value() for box in dialog.distances], dialog.rgb)
+                self.arm([box.value() for box in dialog.distances], dialog.rgb,
+                         minutes=dialog.minutes.value(), direct=dialog.level.currentIndex() == 1,
+                         check=dialog.check)
         finally:
             dialog.deleteLater()
 
-    def arm(self, distances, rgb):
+    def arm(self, distances, rgb, *, minutes=10, direct=False, check=None):
         identity = self.session()
         if (not identity or self.scope or not self.idle() or len(distances) != 4 or not any(distances)
                 or any(type(n) is not int or not 0 <= n <= 2**31-1 for n in distances)):
             return
+        if type(minutes) is not int or not 1 <= minutes <= 60:
+            return
+        if not identity[5]:
+            if (not check or check != AxisCheck.for_stage(self.p.host)
+                    or any(n < step for n, step in zip(distances[1::2], check.steps))):
+                return
+        elif check:
+            return
         self.p.dismiss()
         self.p.returns.clear()
+        self.direct = direct
+        self.prefix = str(10 + secrets.randbelow(90)) if direct else None
+        self.checking = bool(check)
         self.follow = FollowUps(self)
         self.identity = identity
         self.rgb = rgb
@@ -111,9 +136,19 @@ class VoiceMotion:
         x, y = mc.get_x(), mc.get_y()
         left, right, down, up = distances
         self.scope = Permit(mc.connection_id, mc.get_z(), (x-left, y-down), (x+right, y+up),
-                            monotonic()+600, Event())
-        self.p.line("App", f"Hands-free XY on for 10 minutes. X {x-left} to {x+right}, Y {y-down} to {y+up}. "
-                    "Ask naturally. Check each route and say the displayed code or say cancel.")
+                            monotonic()+60*minutes, Event(), adaptive=direct)
+        self.p.line("App", f"Hands-free XY for {minutes} min. X {x-left} to {x+right}, Y {y-down} to {y+up}. "
+                    + ("Use the prefix on the XY button for direct commands. Other routes need a code."
+                       if direct else "Ask naturally. Check the route and say its code or cancel."))
+        if check:
+            p = self.p
+            current = lambda: state_key(p.host)
+            permit = self.scope.restrict((x, y), check.steps)
+            p.line("App", check.description() + ". " + p.travel.start(
+                current(), current, (), check.speed, permit=permit, axis_check=check))
+            if not p.travel.active:
+                self.end()
+                return
         self.refresh()
 
     def show(self, message):
@@ -131,7 +166,8 @@ class VoiceMotion:
         if self.scope:
             self.scope.revoked.set()
             self.follow = FollowUps(self)
-            self.scope = self.identity = self.rgb = None
+            self.scope = self.identity = self.rgb = self.prefix = None
+            self.direct = self.checking = False
             p = self.p
             if p.travel.smart.voice_permit:
                 p.travel.smart.cancel()
@@ -155,17 +191,22 @@ class VoiceMotion:
         p = self.p
         if not self.scope:
             enabled = bool(self.session())
-            self.button.setText("Set up hands-free XY…" if enabled else "Hands-free XY · connect and check axes first")
-            self.button.setEnabled(enabled)
+            self.button.setText("Set up hands-free XY…" if enabled else "Connect & set up XY…")
+            self.button.setToolTip('Check selected ports and configure supervised XY control.')
+            self.button.setEnabled(self.idle())
             self.button.setVisible(bool(self.source()))
             return
         if not self.valid():
             self.end()
             return
-        seconds = max(0, int(self.scope.deadline-monotonic()))
         self.button.setEnabled(True)
-        self.button.setText(f"End hands-free XY · {seconds//60}:{seconds%60:02d}")
+        status = ("Checking directions" if self.checking else
+                  f"Direct · say “Stage {self.prefix} …”" if self.direct else "Review")
+        self.button.setText("End XY control · " + status)
+        self.button.setToolTip("Ends motor access only. Conversation stays on.")
         self.button.show()
+        if self.checking:
+            return
         if self.offer is not p.pending:
             self.clear()
         if not p.pending or not self.idle() or self.offer is not None:
@@ -193,8 +234,60 @@ class VoiceMotion:
         self.show(route.label + "\nCheck path. Say “approve " + " ".join(code) + "” or “cancel”.")
 
     def completed(self, job):
-        if self.scope:
+        if not self.scope:
+            return
+        if job.axis_check:
+            if (not self.checking or not self.valid() or not job.ok or not job.measured_axes
+                    or job.halt.is_set() or job.revision != job.mc.revision
+                    or job.voice_permit.revoked is not self.scope.revoked):
+                job.result += " No camera mapping applied."
+                self.end()
+                return
+            axes = self.p.axes
+            axes.cancel()
+            axes.binding, axes.mapping, axes.anchor = job.start_connection, job.measured_axes, None
+            self.identity = self.session()
+            self.checking = False
+            self.refresh()
+        elif job.voice_permit and (not job.ok or job.halt.is_set()):
+            self.end()
+        else:
             self.follow.completed(job)
+
+    def direct_command(self, prefix, words):
+        """Local final speech only. No proposals, compound phrases or queueing."""
+        p = self.p
+        if (not self.direct or prefix != self.prefix or not self.valid() or self.checking
+                or not self.idle() or p.pending or self.follow.waiting):
+            raise ValueError("Check the direct prefix and wait for idle. Cancel any previous request.")
+        key = state_key(p.host)
+        command, side = shortcut(words) or ("", "")
+        if command not in ("direction", "frame", "leg", "line"):
+            raise ValueError("Use a direction, keep going, move by frame or scan to the end of the line.")
+        steps = 0
+        side = side or self.follow.previous()
+        if not side:
+            raise ValueError("Include a direction in your command.")
+        if command == "direction":
+            raw, _ = p.axes.active().command(*DIRECTIONS[side])
+            n = stage_settings(p.host)[raw]["steps"]
+            if not float(n).is_integer() or not 1 <= n <= 6000:
+                raise ValueError("Set a whole Stage increment within 1 to 6,000.")
+            steps, command = int(n), "leg"
+        elif command == "line":
+            command = getattr(p.scan_chat.draft, "boundary", "base")
+            if command not in ("edge", "base"):
+                raise ValueError("Choose a line boundary first.")
+        line = plan(p, self.scope, side, command, self.follow.detect,
+                    min(1., self.follow.factor), self.rgb, steps)
+        offer = ("voice_line", key, monotonic()+5, line, 0)
+        route = review(p, offer, self.scope, self.rgb)
+        route.verify_capture(p)
+        if (not self.valid() or not self.idle() or p.pending or monotonic() >= offer[2]
+                or key != state_key(p.host)):
+            raise ValueError("Stage or view changed.")
+        p.line("App", route.label)
+        self.dispatch(offer, route)
 
     def heard(self, words):
         phrase = words.casefold().strip().rstrip(".!?")
@@ -208,6 +301,15 @@ class VoiceMotion:
                 if p.native.busy:
                     p.native.cancel_reply()
                 p.line("App", "Cancelled.")
+            return True
+        direct = re.fullmatch(r"stage\s+([0-9](?:\s*[0-9])*)[,.]?\s+(.+)", phrase)
+        if direct:
+            try:
+                self.direct_command("".join(direct[1].split()), direct[2])
+            except (ValueError, OSError, RuntimeError) as exc:
+                p.line("App", "Direct request declined. " + str(exc))
+            return True
+        if self.checking:
             return True
         if not re.match(r"^approve\b", phrase) or (not self.code and approval(words) is None):
             if self.valid() and self.follow.hear(words):

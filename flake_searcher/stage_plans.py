@@ -12,6 +12,7 @@ from .motion_controller import MotionController, MotionError, StageCommunication
 
 # Preview limits in motor steps, not a claim about the physical clearance.
 MAX_EXTENT = 1000
+MAX_JOG = 6000
 MAX_TRAVEL = 5000
 CHUNK = 10
 N_SHAPE = ((0, 0), (0, 100), (100, 0), (100, 100))
@@ -110,7 +111,7 @@ class Travel(QThread):
         self.moves = tuple(moves)
         self.continuous = continuous
         self.returning = returning
-        self.line = None
+        self.line = self.axis_check = self.measured_axes = None
         self.search, self.probe = search, probe
         self.sweep = sweep
         self.speed = speed
@@ -128,7 +129,15 @@ class Travel(QThread):
         if not self.mc.is_connected() or not self.mc.is_position_valid():
             return False
         MotionController._speed_to_delay(self.speed)
-        if self.line is not None:
+        if self.axis_check is not None:
+            from .auto_axes import AxisCheck
+            if (not isinstance(self.axis_check, AxisCheck) or self.moves or self.line or self.search
+                    or self.sweep or self.continuous or self.probe or not self.voice_permit
+                    or not all(self.mc.supports_axis(a) for a in "XY")
+                    or self.speed != self.axis_check.speed or len(self.axis_check.steps) != 2
+                    or any(type(n) is not int or not 1 <= n <= 1000 for n in self.axis_check.steps)):
+                return False
+        elif self.line is not None:
             from .voice_line import Line
             line, axes = self.line
             if (not isinstance(line, Line) or line.scan or line.mode != "frame" or not axes
@@ -145,8 +154,9 @@ class Travel(QThread):
             if not self.mc.supports_axis("Z") or self.moves or self.continuous:
                 return False
         else:
-            trace(self.moves, 20000 if self.returning else MAX_EXTENT)
-            if (not self.moves or sum(abs(n) for _, n in self.moves) > (20000 if self.returning else MAX_TRAVEL)
+            straight = len({(axis, n > 0) for axis, n in self.moves}) == 1
+            trace(self.moves, 20000 if self.returning else MAX_JOG if straight else MAX_EXTENT)
+            if (not self.moves or sum(abs(n) for _, n in self.moves) > (20000 if self.returning else MAX_JOG if straight else MAX_TRAVEL)
                     or any(not self.mc.supports_axis(axis) for axis, _ in self.moves)):
                 return False
         if not 0 < self.speed <= (.1 if self.sweep or any(a == "Z" for a, _ in self.moves) else .4):
@@ -194,6 +204,8 @@ class Travel(QThread):
             raise MotionError("Invalid step")
         command = {"X": self.mc.move_x, "Y": self.mc.move_y, "Z": self.mc.move_z}[axis]
         speed = min(self.speed, self.search.speeds[axis]) if self.search else self.speed
+        if self.line and self.voice_permit.adaptive:
+            speed = min(speed, max(.008, speed * self.approach_factor))
         command(delta, speed=speed, owner=self)
         self.revision += 1
         self.executed.append((axis, delta))
@@ -238,7 +250,9 @@ class Travel(QThread):
 
     def run(self):
         try:
-            if self.line:
+            if self.axis_check:
+                self.result = self.axis_check.run(self)
+            elif self.line:
                 from .voice_line import LineRoute
                 self.result = LineRoute(self.line[0]).run(self, self.line[1])
             elif self.search:

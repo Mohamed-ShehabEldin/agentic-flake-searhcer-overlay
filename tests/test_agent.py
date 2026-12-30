@@ -142,7 +142,7 @@ class AgentTests(unittest.TestCase):
         self.app.processEvents()
 
     def stage(self):
-        device = DynamicSerial()
+        device = DynamicSerial(delay=.0005)
         self.window.manual_tab.motion_controller = MotionController(
             "test", serial_factory=lambda *a, **kw: device, boot_wait_ms=0)
         return device
@@ -151,16 +151,16 @@ class AgentTests(unittest.TestCase):
         device = self.stage()
         p = self.panel
         self.send("Check axes")
-        self.assertEqual([(m.amount, m.speed) for m in p.axes.moves], [(1000, .4), (1000, .4)])
-        self.assertIn("+X by 1000 steps", p.apply.text())
+        self.assertEqual([(m.amount, m.speed) for m in p.axes.moves], [(6000, .4), (6000, .4)])
+        self.assertIn("+X by 6000 steps", p.apply.text())
         self.send("Compare views")
-        self.assertTrue(all(m.compare and m.amount == 1000 for m in p.axes.moves))
+        self.assertTrue(all(m.compare and m.amount == 6000 for m in p.axes.moves))
         self.window.manual_tab.x_angle_bx.setValue(12)
         p.apply.click()
         self.assertIsNone(p.pending)
         self.assertFalse(device.writes)
         self.send("Retest motors")
-        self.assertEqual([m.amount for m in p.axes.moves], [12, 1000])
+        self.assertEqual([m.amount for m in p.axes.moves], [12, 6000])
         self.assertFalse(device.writes)
 
     def test_expired_connection_offers_fresh_review_without_opening_port(self):
@@ -273,7 +273,7 @@ class AgentTests(unittest.TestCase):
             self.panel.accept()
             self.wait_for(lambda: not self.window.manual_tab.has_active_motion())
         self.wait_for(lambda: not self.panel.travel.active)
-        self.assertEqual(self.scan.mc().get_x(), 1000)
+        self.assertEqual(self.scan.mc().get_x(), 6000)
         self.assertIn("acknowledged", self.panel.log.toPlainText())
 
     def test_followups_and_position_memory(self):

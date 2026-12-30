@@ -381,3 +381,119 @@ class VoiceMotionTest(TestCase):
         self.assertEqual(self.p.pending[3].mode, "frame")
         self.assertEqual(self.p.pending[3].direction, "up")
         self.assertFalse(self.mc.ser.writes)
+
+    def test_direct_requires_exact_session_and_never_queues(self):
+        self.assertTrue(self.p.host.hands_free.isChecked())
+        self.v.arm([9]*4, None, direct=True, minutes=45)
+        self.assertGreater(self.v.scope.deadline, monotonic()+2600)
+        prefix = f"Stage {self.v.prefix} "
+        with patch.object(self.r, "ask") as ask:
+            for phrase in ("Stage 000 right", prefix+"don't go right", prefix+"left then right"):
+                self.bridge.heard(phrase)
+            self.assertFalse(self.mc.ser.writes)
+            self.bridge.heard(prefix+"right")
+            self.bridge.heard(prefix+"left")
+            self.t.wait()
+            self.assertEqual(self.mc.get_x(), 5)
+            self.bridge.heard(prefix+"right")
+            self.assertIsNone(self.p.travel.active)
+            self.bridge.heard(prefix+"keep going")
+            self.t.wait()
+            self.assertEqual(self.mc.get_x(), 9)
+            self.p.host.hands_free.setChecked(False)
+            self.v.refresh()
+            self.assertIsNone(self.v.scope)
+            ask.assert_not_called()
+
+    def test_direct_does_not_auto_approve_provider_or_override_pending(self):
+        self.v.arm([12000]*4, None, direct=True)
+        code = self.propose(direction="up")
+        self.assertTrue(code)
+        self.bridge.heard(f"Stage {self.v.prefix} right")
+        self.assertFalse(self.mc.ser.writes)
+        self.assertEqual(self.v.code, code)
+
+    def prepare_auto(self, frozen=False):
+        self.p.host.manual_tab.y_angle_bx.setValue(5)
+        self.p.axes.binding = self.p.axes.mapping = None
+        texture = np.random.default_rng(46).integers(45, 210, (240, 320, 3), dtype=np.uint8)
+        def camera(*args):
+            if frozen:
+                return texture.copy()
+            return np.roll(texture, (-4*self.mc.get_x(), 4*self.mc.get_y()), axis=(0, 1))
+        self.t.window.image_frame_manager.get_screenshot = camera
+
+    def test_auto_axes_measures_swapped_and_reversed(self):
+        self.prepare_auto()
+        def fill():
+            dlg = QApplication.activeModalWidget()
+            dlg.level.setCurrentIndex(1)
+            dlg.distances[1].setValue(7)
+            dlg.distances[3].setValue(7)
+            dlg.confirm.setChecked(True)
+            dlg.enable.click()
+            if dlg.isVisible():
+                dlg.reject()
+        QTimer.singleShot(20, fill)
+        self.v.setup()
+        self.t.wait()
+        self.assertEqual(self.p.axes.active(), Axes("down", "left"))
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (5,5))
+        self.assertTrue(self.v.valid())
+        self.assertTrue(self.v.direct)
+
+    def test_auto_axes_no_blind_y(self):
+        from flake_searcher.auto_axes import AxisCheck
+        self.prepare_auto(frozen=True)
+        check = AxisCheck.for_stage(self.p.host)
+        self.v.arm([0, 5, 0, 3], None, check=check)
+        self.assertFalse(self.mc.ser.writes)
+        self.v.arm([0, 5, 0, 5], None, check=check)
+        self.t.wait()
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (5,0))
+        self.assertIsNone(self.p.axes.active())
+        self.assertIsNone(self.v.scope)
+
+    def test_selected_ports_only_and_stop_on_match(self):
+        from flake_searcher.port_check import PortCheck
+        dlg = PortCheck(self.p, {k:k for k in ("COM1","COM2","COM3","COM4")}, 250000, lambda: True)
+        self.assertFalse(dlg.start.isEnabled())
+        for i in (1,2,3):
+            dlg.ports.item(i).setCheckState(Qt.Checked)
+        with patch("flake_searcher.port_check.verified_controller", side_effect=[None, self.mc]) as check:
+            QTimer.singleShot(10, dlg.start.click)
+            QTimer.singleShot(2000, dlg.reject)
+            self.assertTrue(dlg.exec_())
+        self.assertEqual([c.args[0] for c in check.call_args_list], ["COM2","COM3"])
+        self.assertIs(dlg.controller, self.mc)
+        self.assertFalse(self.mc.ser.writes)
+
+    def test_port_check_stale_choice_closes_connection(self):
+        from flake_searcher.port_check import PortCheck
+        current = Mock(side_effect=[True, False])
+        dlg = PortCheck(self.p, {"first":"COM2","last":"COM3"}, 250000, current)
+        for i in (0,1):
+            dlg.ports.item(i).setCheckState(Qt.Checked)
+        with patch("flake_searcher.port_check.verified_controller", return_value=self.mc) as check:
+            QTimer.singleShot(10, dlg.start.click)
+            QTimer.singleShot(2000, dlg.reject)
+            self.assertFalse(dlg.exec_())
+        check.assert_called_once_with("COM2")
+        self.assertFalse(self.mc.is_connected())
+
+    def test_direct_frame_uses_image_and_reduces_speed_near_target(self):
+        self.v.arm([50]*4, None, direct=True)
+        texture = np.random.default_rng(94).integers(30, 225, (240, 1600, 3), dtype=np.uint8)
+        def camera(*args):
+            start = self.mc.get_x()*16
+            return texture[:, start:start+320].copy()
+        self.t.window.image_frame_manager.get_screenshot = camera
+        with patch.object(self.mc, "move_x", wraps=self.mc.move_x) as move:
+            self.bridge.heard(f"Stage {self.v.prefix} move right by one frame")
+            job = self.p.travel.active
+            self.t.wait()
+        self.assertTrue(job.ok, job.result)
+        self.assertIn(self.mc.get_x(), (17,18))
+        speeds = [c.kwargs["speed"] for c in move.call_args_list]
+        self.assertEqual(max(speeds), .04)
+        self.assertLess(speeds[-1], speeds[0])

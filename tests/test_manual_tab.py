@@ -171,8 +171,8 @@ class ManualTabTests(unittest.TestCase):
         self.assertEqual(
             [(axis, steps) for axis, steps, _speed, _owner in controller.calls],
             [
-                ("X", -1000.0), ("X", 1000.0),
-                ("Y", -1000.0), ("Y", 1000.0),
+                ("X", -6000.0), ("X", 6000.0),
+                ("Y", -6000.0), ("Y", 6000.0),
                 ("Z", -1000.0), ("Z", 1000.0),
             ],
         )

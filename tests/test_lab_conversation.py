@@ -29,7 +29,7 @@ class ConversationTests(unittest.TestCase):
         self.window = MainWindow()
         self.p = self.window.agent
         self.scan = self.window.autoscan_tab
-        self.device = DynamicSerial()
+        self.device = DynamicSerial(delay=.0005)
         self.mc = controller_with(self.device)
         self.window.manual_tab.motion_controller = self.mc
         self.window.tab_widget.setCurrentWidget(self.p)
@@ -79,7 +79,7 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(self.mc.get_x(), 0)
             self.p.accept()
             self.wait(lambda: len(self.p.log.images) == 2 and not find.worker.isRunning())
-            self.assertEqual(self.mc.get_x(), 1000)
+            self.assertEqual(self.mc.get_x(), 6000)
             self.assertEqual(grab.call_count, 2)
             self.assertIs(self.window.tab_widget.currentWidget(), self.p)
             self.send("maybe Can you do a scan?")
@@ -131,6 +131,7 @@ class ConversationTests(unittest.TestCase):
             def approve(dialog):
                 dialog.folder = folder
                 dialog.framing.setChecked(False)
+                dialog.dx.setValue(1000)  # Exercise three distinct fields before the limit.
                 dialog.show()
                 self.app.processEvents()
                 QTest.mouseClick(dialog.image, Qt.LeftButton)

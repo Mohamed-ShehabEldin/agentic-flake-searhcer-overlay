@@ -155,7 +155,7 @@ class SupervisedTests(unittest.TestCase):
         self.assertFalse(self.t.scan.worker)
 
     def test_wrong_tool_and_model_text_never_become_controls(self):
-        for tool, args in [("shell", {}), ("move_stage",dict(direction="+Y",steps=5000)),
+        for tool, args in [("shell", {}), ("move_stage",dict(direction="+Y",steps=6001)),
                            ("edit_scan",dict(mode="smart",columns="8"))]:
             self.t.send("proposal")
             self.claude(tool, **args)

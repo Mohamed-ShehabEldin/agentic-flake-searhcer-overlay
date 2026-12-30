@@ -63,7 +63,7 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(dict(reply.edits), {"steps": "543", "direction": "+X", "speed": "0.065"})
         for calls in ([valid, valid], [{"name": "shell", "arguments": {}}],
                       [{"name": "instrument", "arguments": {"action": "move_stage"}}],
-                      [dict(valid, arguments=dict(valid["arguments"], steps=1001))],
+                      [dict(valid, arguments=dict(valid["arguments"], steps=6001))],
                       [dict(valid, arguments=dict(valid["arguments"], steps=-37))],
                       [dict(valid, arguments=dict(valid["arguments"], direction=""))]):
             with self.assertRaises(ValueError):

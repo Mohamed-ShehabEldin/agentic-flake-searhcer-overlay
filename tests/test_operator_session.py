@@ -47,7 +47,7 @@ class OperatorTests(unittest.TestCase):
         self.enterContext(patch("flake_searcher.stage_map.list_ports.comports", return_value=[]))
         self.window = MainWindow()
         self.p = self.window.agent
-        self.mc = controller_with(DynamicSerial())
+        self.mc = controller_with(DynamicSerial(delay=.0005))
         self.stage = self.window.manual_tab
         self.stage.motion_controller = self.mc
         self.window.tab_widget.setCurrentWidget(self.p)
@@ -219,19 +219,19 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(self.mc.get_x(), 5)
         evidence = self.query()["current"]
         self.assertEqual(evidence["events"][-1]["acknowledged_delta_steps"], 5)
-        self.assertEqual(evidence["stage_jog_settings"]["X"]["steps"], 1000)
+        self.assertEqual(evidence["stage_jog_settings"]["X"]["steps"], 6000)
         self.assertEqual(evidence["acknowledged_position_steps"][:2], [5, 0])
         self.reply("move_stage", direction="+X", steps=100)
         self.assertIsNone(self.p.pending, "post-motion interpretation must be read-only")
         self.send("I can't see the shift. Use the Stage values.")
         self.reply("calibrate_axes", source="stage", observation="retry", motor="X")
-        self.assertIn("+X by 1000", self.p.apply.text())
+        self.assertIn("+X by 6000", self.p.apply.text())
         self.assertIn("0.4 rev/s", self.p.log.toPlainText())
         self.p.heard("yes")
         self.assertEqual(self.mc.get_x(), 5)
         self.p.apply.click()
         self.wait()
-        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (1005, 0))
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (6005, 0))
         self.reply("none")
         self.send("Fresh material appeared from my right. Do the other one now.")
         self.reply("calibrate_axes", source="draft", observation="right", motor="Y")
@@ -357,7 +357,7 @@ class OperatorTests(unittest.TestCase):
     def test_motion_rejects_unsafe_or_mixed_edits(self):
         for action, args in [("move_stage", {"direction":"left","steps":-5}),
                              ("move_stage", {"direction":"right","speed":"NaN"}),
-                             ("calibrate_axes", {"steps":1001}),
+                             ("calibrate_axes", {"steps":6001}),
                              ("calibrate_axes", {"speed":.401}),
                              ("calibrate_axes", {"steps":50, "x_steps":10}),
                              ("move_stage", {"direction":"Z"}),

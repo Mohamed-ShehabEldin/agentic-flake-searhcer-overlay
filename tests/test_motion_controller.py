@@ -63,8 +63,9 @@ class FakeSerial:
 
 
 class DynamicSerial(FakeSerial):
-    def __init__(self):
+    def __init__(self, delay=.005):
         super().__init__()
+        self.delay = delay
         self._responses = deque()
         self._lock = threading.Lock()
 
@@ -81,7 +82,7 @@ class DynamicSerial(FakeSerial):
         return len(payload)
 
     def readline(self):
-        time.sleep(0.005)
+        time.sleep(self.delay)
         with self._lock:
             return self._responses.popleft()
 

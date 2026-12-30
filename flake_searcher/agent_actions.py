@@ -123,7 +123,7 @@ class ScanPlan(QDialog):
         for axis in "xy":
             row = QHBoxLayout()
             for field, low, high, initial, suffix in [
-                ("multible", 1, 100, 2, " fields"), ("angle_bx", 1, 1000, 10, " steps"),
+                ("multible", 1, 100, 2, " fields"), ("angle_bx", 1, 6000, 6000, " steps"),
                 ("speed_bx", 0.008, 0.4, 0.1, " rev/s")
             ]:
                 target = getattr(scan, f"{axis}_{field}")
@@ -231,7 +231,7 @@ class ScanPlan(QDialog):
         self.scan.start_scan()
 
 
-def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still_current=None):
+def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still_current=None, select_ports=False):
     window = panel.host
     scan, stage, find = window.autoscan_tab, window.manual_tab, window.A_Eye_Tab
 
@@ -267,15 +267,28 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
             baud = stage_baud()
         except ValueError as exc:
             return str(exc)
-        name, ok = QInputDialog.getItem(panel, "Identify controller",
-            "Select the stage port. Opening it may reset the board.\n"
-            f"Check the firmware greeting at {baud:,} baud for 4 seconds. No commands sent.",
-            list(choices), 0, False)
-        if not ok or not unchanged():
-            return "Connection cancelled."
-        port = choices[name]
-        # Don't attach a serial device until the expected firmware identifies itself.
-        mc = verified_controller(port)
+        if select_ports:
+            from .port_check import PortCheck
+            dialog = PortCheck(panel, choices, baud, unchanged)
+            try:
+                if not dialog.exec_():
+                    return "Connection cancelled."
+                mc = dialog.controller
+                if not mc:
+                    return "No matching firmware greeting. Selected ports closed."
+                port = mc.com_port
+            finally:
+                dialog.deleteLater()
+        else:
+            name, ok = QInputDialog.getItem(panel, "Identify controller",
+                "Select the stage port. Opening it may reset the board.\n"
+                f"Check the firmware greeting at {baud:,} baud for 4 seconds. No commands sent.",
+                list(choices), 0, False)
+            if not ok or not unchanged():
+                return "Connection cancelled."
+            port = choices[name]
+            # Don't attach a serial device until the expected firmware identifies itself.
+            mc = verified_controller(port)
         if not mc.is_connected():
             return "No matching firmware greeting. Port closed. Check the board, port and reset settings."
         if not unchanged():

@@ -56,7 +56,7 @@ read_training for review progress, read_results for recent measurements. At most
 Do not repeat a read. When told to interpret a completed action, answer with none. No automatic motion.
 To test directions or revise an axis test use calibrate_axes. For a motor-only jog use move_stage.
 For both pass edits as field/value strings: source=stage to use current Stage values, source=draft
-to amend the active draft, steps for distance (1..1000), speed for rev/s (0.008..0.4).
+to amend the active draft, steps for distance (1..6000), speed for rev/s (0.008..0.4).
 For calibration only, x_steps,y_steps,x_speed,y_speed can override each motor separately.
 For move_stage include direction=left/right/up/down (mapped if verified) or raw +X/-X/+Y/-Y.
 Optional compare=yes requests a local before/after image shift measurement. No detector required.
@@ -117,7 +117,7 @@ Use absolute values after calculating changes. Do not infer a missing target.
 material: Graphene, hBN, MoSe2, MoS2, WSe2, WS2. kind: gate, thin, monolayer, few-layer,
 bilayer. objective: positive integer magnification without x, or auto. detector: current
 or photos (exclusive with target fields). mode: smart or grid. columns, rows: 1..100
-for grid only. x_steps, y_steps: positive magnitudes 1..1000. speed: 0.008..0.4 rev/s,
+for grid only. x_steps, y_steps: positive magnitudes 1..6000. speed: 0.008..0.4 rev/s,
 up to three decimals, both axes. x_speed, y_speed and zigzag (yes/no) are grid only.
 first_axis: horizontal (X first) or vertical (Y first) for either scan mode. A pass
 is a row or column respectively. A verified corner determines the inward signs.

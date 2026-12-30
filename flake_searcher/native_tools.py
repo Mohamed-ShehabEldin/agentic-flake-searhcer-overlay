@@ -78,7 +78,7 @@ class NativeTools(InstrumentTools):
                     "Use steps for both OR x_steps and/or y_steps only at the operator's request. "
                     "Never invent numbers. Omit overrides unless the operator asked for them."
                     if item["name"] == "calibrate_axes" else
-                    "Preview a single jog up to 1000 steps. Use preview_leg for larger distances. Use signed motor or a verified view direction. Detection is optional."
+                    "Preview a single jog up to 6000 steps. Use preview_leg for larger distances. Use signed motor or a verified view direction. Detection is optional."
                 ) + " Fresh proposals inherit Stage distance and speed. Only override on request. Revises a matching draft. Opens port chooser if offline. Preserves speeds. No execution."
         if not self.runtime.vision:
             items = [item for item in items if item["name"] != "view"]

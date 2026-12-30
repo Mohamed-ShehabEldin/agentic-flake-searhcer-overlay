@@ -29,7 +29,7 @@ When save_line_hits is on use preview_line for further straight passes with the 
 Otherwise for one line to a boundary use seek_edge or seek_base. For a whole chip use edit_scan smart
 boundary=edge. For multiple chips use smart boundary=base. Use smart_visit for numbered flakes,
 origin for the scan start, preview_position for explicit controller counts like 0,0.
-For sustained motion or more than 1000 steps use preview_leg with a requested distance or a cleared voice leg. Never
+For sustained motion or more than 6000 steps use preview_leg with a requested distance or a cleared voice leg. Never
 promise unlimited travel. For speech, finish after proposing and skip request_run. The app handles approval locally.
 Never request, repeat, invent or interpret approval codes. A spoken yes never approves travel.
 Shortcuts are optional controls. Expert shows details. Neither changes the agent.

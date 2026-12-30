@@ -351,7 +351,7 @@ class Supervisor(QObject):
         return self.start(key, current_key, moves, speed, destination=(label, x, y, number),
                           spoken=spoken, smart=smart, permit=permit)
 
-    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False, search=None, probe=None, smart=None, permit=None, line=None):
+    def start(self, key, current_key, moves, speed, continuous=False, sweep=None, destination=None, spoken=False, search=None, probe=None, smart=None, permit=None, line=None, axis_check=None):
         scan, stage = self.host.autoscan_tab, self.host.manual_tab
         mc = scan.mc()
         if (not mc or not scan._controller_ready() or stage.has_active_motion() or
@@ -361,6 +361,7 @@ class Supervisor(QObject):
                      search=search, probe=probe)
         job.voice_permit = permit
         job.line = line
+        job.axis_check = axis_check
         job.reviewed_speed = speed
         job.destination = destination
         job.smart = smart
@@ -439,7 +440,7 @@ class Supervisor(QObject):
                 self.panel.returns.clear()
         elif job.smart:
             self.panel.returns.clear()
-        elif not job.search and not job.probe and job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
+        elif not job.search and not job.axis_check and not job.probe and job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
             self.remember(state_key(self.host), "travel", tuple(job.executed))
         if job.probe or job.search:
             self.panel.axes.finished(job, self.capture_area)

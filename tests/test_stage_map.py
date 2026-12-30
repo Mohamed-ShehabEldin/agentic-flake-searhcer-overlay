@@ -387,7 +387,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.mc.ser.writes, ["S 195", "Y 50"])
         self.assertFalse(self.p.axes.corner())
 
-    def test_fresh_boundary_review_uses_6000_without_enlarging_manual_moves(self):
+    def test_fresh_boundary_and_stage_share_6000_steps(self):
         from flake_searcher.main_window import MainWindow
         fresh = MainWindow()
         self.addCleanup(fresh.deleteLater)
@@ -404,7 +404,7 @@ class SetupTests(unittest.TestCase):
             panel.axes.begin("top left")
             panel.apply.click()
         self.assertEqual(seen, [[6000, 6000]])
-        self.assertEqual(fresh.manual_tab.y_angle_bx.value(), 1000)
+        self.assertEqual(fresh.manual_tab.y_angle_bx.value(), 6000)
         self.assertEqual(self.mc.ser.writes, [])
 
     def test_corner_review_keeps_guide_image_and_limits_separate(self):

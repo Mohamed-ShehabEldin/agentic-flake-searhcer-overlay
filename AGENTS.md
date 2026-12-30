@@ -156,7 +156,7 @@ exceptions. Keep the original tabs useful for manual work.
   Compare the actual GUI state and simulated controller log with each answer.
   Keep generated test conversations and account artifacts out of Git.
   Keep personal stop registration and dispatch local. A fresh direction check
-  without explicit edits uses Stage steps and speeds (1,000 at 0.4 rev/s initially).
+  without explicit edits uses Stage steps and speeds (6,000 at 0.4 rev/s initially).
   Boundary previews default to a 6,000-step ceiling per axis, overridden by
   explicit Stage edits. Start with up to 1,000 steps and adapt to measured
   shift. No movement during the two-frame settling recheck. Preserve the
@@ -253,12 +253,15 @@ exceptions. Keep the original tabs useful for manual work.
   `scan_alerts.py` separate current-run positions from historical metadata.
   Never navigate to an old session's coordinates. The legacy voice return
   switch applies only to that scan. Hands-free XY uses voice_setup.py,
-  voice_motion.py and voice_routes.py. Bind a local ten-minute rectangle to
+  voice_motion.py and voice_routes.py. Bind a local 1–60 minute rectangle to
   one session, view, controller, Z and axis map. Require one fresh final spoken
   code per reviewed action. Never narrate codes or include them in model input.
   Check each endpoint before starting and every command under the controller
   transaction lock, including after speed ACK. Revoke on Stop or session loss.
-  Keep calibration, connection and Z outside the voice grant. voice_line.py
+  Keep Z outside the voice grant. port_check.py listens on explicitly selected
+  ports only. auto_axes.py checks X then Y inside the local setup grant.
+  Direct mode accepts only final local commands with a session prefix and
+  unchanged settings. Model proposals always require review. voice_line.py
   handles short final follow-ups, measured one-field travel and straight passes
   using the existing scan worker and local detector. Do not extend a moving
   job or exceed its reviewed speed when processing a follow-up. Test with

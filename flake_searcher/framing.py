@@ -14,6 +14,11 @@ class InsufficientFeatures(UnconfirmedShift):
     """No trustworthy vector. A visible substrate strip may still be measurable."""
 
 
+def approach_factor(remaining):
+    """Slow over the last fifth of a measured field, down to half speed."""
+    return max(.5, min(1., remaining / .20))
+
+
 def sample(rgb):
     if rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.dtype != np.uint8:
         raise ValueError("No usable camera image.")

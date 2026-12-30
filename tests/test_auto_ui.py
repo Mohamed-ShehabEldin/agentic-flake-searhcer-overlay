@@ -73,8 +73,8 @@ class AutoTabUiTests(unittest.TestCase):
     def test_defaults_and_scan_geometry_inputs_are_preserved(self):
         self.assertAlmostEqual(self.tab.x_speed_bx.value(), 0.4)
         self.assertAlmostEqual(self.tab.y_speed_bx.value(), 0.4)
-        self.assertAlmostEqual(self.tab.x_angle_bx.value(), 1000.0)
-        self.assertAlmostEqual(self.tab.y_angle_bx.value(), 1000.0)
+        self.assertAlmostEqual(self.tab.x_angle_bx.value(), 6000.0)
+        self.assertAlmostEqual(self.tab.y_angle_bx.value(), 6000.0)
         self.assertEqual(self.tab.x_multible.value(), 100)
         self.assertEqual(self.tab.y_multible.value(), 100)
         self.assertTrue(self.tab.fast_x_rad.isChecked())

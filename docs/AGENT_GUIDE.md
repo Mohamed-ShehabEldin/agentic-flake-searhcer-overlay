@@ -138,10 +138,10 @@ stage disconnected until you know how to stop the equipment safely.
 1. Connect the XY stage. Check the distances in **Stage** first. Say
    **“Check motor directions”** or specify a small distance with a connected
    assistant. Review the actual signed step count before approving each motor.
-   Fresh direction checks use each **Stage** distance, initially 1,000 steps.
+   Fresh direction checks use each **Stage** distance, initially 6,000 steps.
    Set a smaller value for limited travel. **Stage settings** reads both values
    again when editing a proposal. The supervised
-   limit per jog is 1,000 steps and 0.4 rev/s. A limit cannot establish safe clearance.
+   limit per jog is 6,000 steps and 0.4 rev/s. A limit cannot establish safe clearance.
    **Compare views** estimates a local image shift with no flake detector.
    A motion acknowledgement records controller steps. Verify the physical
    result yourself. Approve +X first. Watch where new material
@@ -171,8 +171,7 @@ stage disconnected until you know how to stop the equipment safely.
    approve. Agent seeks the top or bottom first, then the side, reading
    a fresh frame after each increment. Edge and corner previews default to
    a maximum of 6,000 steps per camera check. Editing an axis step size in Stage overrides
-   that default for the axis. Manual jog and direction probe defaults stay at
-   1,000. The first measurement uses up to 1,000 steps on each axis. Further
+   that default for the axis. The first measurement uses up to 1,000 steps on each axis. Further
    increments adapt to keep overlapping texture visible and shorten near an edge.
    If the first image looks stationary or lacks landmarks, the stage pauses
    while two fresh views are checked against the original field. Unclear or
@@ -233,7 +232,7 @@ Boundary checks and travel limits still apply.
    Check the actual objective yourself. Say “100x” to change the suggestion.
    If a detector is missing, choose a trusted file or train one.
 2. Check the plan in chat. Smart zigzag starts at the current position
-   with the Stage increments (up to 1,000 steps) and the slower of the two Stage speeds (up to 0.4 rev/s). Say “15 steps” or “slower”,
+   with the Stage increments (up to 6,000 steps) and the slower of the two Stage speeds (up to 0.4 rev/s). Say “15 steps” or “slower”,
    or use **Edit** for different X and Y spacing or a different folder.
    **Connect stage** appears if needed. Check axis directions and clearance.
 3. **Try 2 × 2** previews four fixed fields using the proposed pitch and
@@ -345,26 +344,47 @@ delays make voice unsuitable as a physical emergency stop.
 
 ## Hands-free XY
 
-1. Connect the stage and check its directions. Confirm the live view, objective,
-   clearance and independent stop. Keep Agent visible and stay at the instrument.
-2. In a temporary model chat choose the dark waveform, then **Start browser speech**.
-   Return to Agent and click **Set up hands-free XY…**. Enter the four clear distances
-   in raw motor steps from here. Zero blocks that direction from the starting point.
-   Verify the entire rectangle, allowing for backlash. For edges, corners or smart
-   scans, click bare chip in the small image and check the green mask.
-3. Check the box and choose **Enable voice review**. This lasts up to ten minutes.
-   No travel starts during setup. Anyone the microphone picks up could approve
-   movement. Use headphones. Browser recognition may send audio, including
-   spoken codes, to the browser's speech service.
-4. Ask in your own words. Read the actual signed motor steps and speed in Agent or
-   the browser. If correct, say **approve** followed by the four displayed digits.
-   Say **cancel** to discard the offer. Changing the request invalidates the code.
-   A wrong code or expired review needs a fresh proposal. The app processes final
-   codes locally. They are never spoken by the app or submitted as model requests.
+**Hands-free** beside **Expert** starts checked. The microphone stays off until
+you start voice. The duration applies to XY access only, from 1 to 60 minutes
+with 10 minutes selected initially. Conversation can continue after it ends.
+
+1. Confirm live video, objective, clearance and an independent stop. Keep Agent
+   visible and stay at the microscope. Anyone audible could issue a command.
+   Browser recognition may send audio, including spoken codes, to its service.
+2. In a temporary model chat choose the dark waveform and **Start browser speech**.
+   Return to Agent. If disconnected, choose **Connect & set up XY…**. Select only
+   idle ports you know can safely reset. The app listens on those ports, in order,
+   until one gives the exact firmware greeting. It sends no test commands.
+3. In **Set up hands-free XY…** enter the four distances you checked clear in raw
+   motor steps from here. Zero blocks that direction from the starting point.
+   Check the entire rectangle, allowing for backlash. For edges or smart scans,
+   click bare chip and verify the green mask. If directions are unknown, use a
+   textured field. **Start direction check** moves positive X then positive Y
+   by the displayed amounts, up to 1,000 steps each. Two settled measurements
+   must agree for each axis. The stage stays at its new counts. The mapping
+   lasts for this connection. Failed checks end access without a retry.
+4. Choose **Review each route** or **Direct commands**. With known directions,
+   **Enable XY** starts the session without moving. Say **stop** to end travel.
+
+**Review** is the initial level. Ask in your own words. Read the signed steps and
+speed in Agent or the browser. Say **approve** and the four displayed digits,
+or **cancel**. Changing the request invalidates the code. The app handles codes
+locally and leaves them out of spoken replies and model requests.
+
+**Direct** also accepts short commands with the prefix shown on the XY button.
+For example, if it shows “Stage 47”, say “Stage 47 right” for one Stage increment,
+“Stage 47 keep going”, “Stage 47 move by frame right” or “Stage 47 scan right to
+the end of the line”. Use the current number. It helps prevent accidental commands
+but cannot verify who is speaking. These requests start immediately when idle.
+A jog uses up to 6,000 steps. A leg, frame or line uses at most 20,000 within the
+cleared area. A missing direction requires a previous straight move. Camera-guided
+frames and lines shorten the increment based on measured image motion and can
+slow to half speed near the target overlap. Model-generated routes still need
+spoken review. Use **End XY control** to disarm without ending conversation.
 
 | Example request | What to check |
 | --- | --- |
-| “A little farther left, about 80 steps” | The mapped raw motor and signed distance |
+| “Move left by 6,000 steps” | The mapped raw motor and signed distance |
 | “Keep going” | Preview a leg in the last completed straight direction. Without one, say a direction. |
 | “Keep going right” | One leg up to remaining clearance, 20,000 steps or the worker timeout |
 | “Slower” or “Faster” | Adjust a line preview or the speed of a running voice job within its approved maximum |
@@ -400,7 +420,7 @@ Speak **stop** to request a local stop. Use **Stop stage** in the browser,
 **Stop** in Agent or **Esc** without waiting for recognition. A command already sent
 can finish. Never rely on speech for emergency stopping. Ending the call, leaving
 Agent, changing the view or losing the controller ends hands-free XY. Recheck
-the physical position after a fault. Connection, calibration, Z, file selection
+the physical position after a fault. Z, file selection
 and sharing still use their own controls. The white mic only fills a draft.
 Direct live audio has no access to the spoken code path.
 

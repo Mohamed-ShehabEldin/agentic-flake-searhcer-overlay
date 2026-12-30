@@ -85,14 +85,14 @@ class QuickScan:
     def dx(self):
         if self.pitch_x is not None:
             return self.pitch_x
-        default = self.stage_pitch[0] if self.stage_pitch else (1000 if self.smart else 10)
+        default = self.stage_pitch[0] if self.stage_pitch else (6000 if self.smart else 10)
         return min(default, self.x_limit) if self.smart else default
 
     @property
     def dy(self):
         if self.pitch_y is not None:
             return self.pitch_y
-        default = self.stage_pitch[1] if self.stage_pitch else (1000 if self.smart else 10)
+        default = self.stage_pitch[1] if self.stage_pitch else (6000 if self.smart else 10)
         return min(default, self.y_limit) if self.smart else default
 
     @property
@@ -108,8 +108,8 @@ class QuickScan:
 
     def validate(self):
         for n, steps, speed in ((self.nx, self.dx, self.sx), (self.ny, self.dy, self.sy)):
-            if not (1 <= n <= 100 and 1 <= steps <= 1000 and .008 <= speed <= .4):
-                raise ValueError("Use 1–100 fields per axis, 1–1000 steps and 0.008–0.4 rev/s.")
+            if not (1 <= n <= 100 and 1 <= steps <= 6000 and .008 <= speed <= .4):
+                raise ValueError("Use 1–100 fields per axis, 1–6000 steps and 0.008–0.4 rev/s.")
         return self
 
     def grid_defaults(self):

@@ -13,8 +13,8 @@ Stage, Find, Scan and Train still run without an AI service.
 
 **New in v0.5.18** · [Hands-free XY](docs/AGENT_GUIDE.md#hands-free-xy) lets you
 review moves, corners, scan lines, smart scans and candidate returns by voice.
-Set the cleared area once per supervised session. Read each proposed route and
-say its single-use code. Try “move by frame”, “slower” or “scan to the end of the line”.
+Hands-free is checked beside Expert. Set clearance once per supervised session.
+Choose Direct for short spoken commands or Review for single-use route codes. Try “move by frame”, “slower” or “scan to the end of the line”.
 Starting a conversation alone never arms the motors.
 
 **New in v0.5.17** · Browser speech is the default for temporary model chats.
@@ -39,7 +39,7 @@ Use one [in-app conversation](docs/IN_APP_AGENT.md)
 to inspect the view, find an edge, draft a smart scan, adjust overlap
 and ask questions during a run. Shortcuts and Expert keep the conversation.
 Fresh jogs, direction checks and corner searches use the X and Y settings
-in **Stage**, initially 1,000 steps at 0.4 rev/s. Choose smaller distances when needed.
+in **Stage**, initially 6,000 steps at 0.4 rev/s. Choose smaller distances when needed.
 Check clearance before approving each axis. This does not change scan pitch
 or boundary travel limits. In v0.5.14 use **Stage settings** on the preview
 to request the current values.
@@ -229,8 +229,8 @@ Sign out in Agent and in your browser. Use a separate OS account per operator.
    consent first. Conversation goes to the selected model. Agentic handles approval codes locally. Keep the tab
    open and watch the answer appear in Agent. Use **Shortcuts → Voice and
    dictation** for alternate modes. Offline guide uses standard hands-free.
-3. For stage work, connect and verify directions first. Choose **Set up hands-free XY…**
-   in Agent after starting speech. Review each route in Agent or the browser.
+3. For stage work choose **Connect & set up XY…** or **Set up hands-free XY…**
+   after starting speech. Review clearance before starting a camera direction check.
 4. Click **End** in the browser or tap the waveform again to end voice chat.
    Leaving Agent stops listening. **Speak replies** alone only reads answers.
 

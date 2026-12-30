@@ -33,8 +33,8 @@ class ChipPlan:
             raise ValueError("Click a bright patch of bare chip.")
         if (any(type(n) is not int for n in (self.dx, self.dy, self.width, self.height,
                                              self.tolerance, self.gap))
-                or not 1 <= abs(self.dx) <= min(self.width, 1000)
-                or not 1 <= abs(self.dy) <= 1000 or not 0 <= self.height <= 20000
+                or not 1 <= abs(self.dx) <= min(self.width, 6000)
+                or not 1 <= abs(self.dy) <= 6000 or not 0 <= self.height <= 20000
                 or self.height and abs(self.dy) > self.height
                 or self.width > 20000 or not 10 <= self.tolerance <= 90 or not 1 <= self.gap <= 5):
             raise ValueError("Check the pitch and travel limits.")
@@ -202,9 +202,12 @@ class FramedRoute(ChipRoute):
         # Keep the reviewed increment as the maximum. Shorten the final
         # increment if the previous measurements predict a coverage gap.
         rate = self.rate.get(axis)
+        if amount > 1000:
+            amount = min(amount, max(1, int(.23/rate)) if rate else 1000)
         if rate and self.distance and self.distance + amount*rate > self.target:
             amount = min(amount, max(1, int(np.ceil(max(.012, self.target-self.distance+.003)/rate))))
         delta = int(np.sign(sign)) * amount
+        self.speed_factor = framing.approach_factor(self.target-self.distance)
         self.previous, self.pending = image.copy(), (axis, delta)
         if axis == "X":
             self.x += delta

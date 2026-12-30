@@ -74,7 +74,7 @@ def plan(panel, scope, side, mode, detect, rate, rgb, steps=0):
         if detector is None or detector._model is None:
             raise ValueError("Select a detector in Find before saving hits along the way.")
     overlap = getattr(panel.scan_chat.draft, "overlap", draft.overlap)
-    return Line(side, mode, steps or min(distance, 20000), min(1000, int(pitch)), speed,
+    return Line(side, mode, steps or min(distance, 20000), min(6000, int(pitch)), speed,
                 overlap, chip, detector, label)
 
 
@@ -83,11 +83,13 @@ class LineRoute:
     row = 0
     blank = False
     last_overlap = None
+    speed_factor = 1.
 
     def __init__(self, line):
         self.line = line
         self.remaining = line.steps
         self.distance = 0.
+        self.rate = None
         self.previous = None
         self.last_steps = 0
         self.keep = True
@@ -131,6 +133,7 @@ class LineRoute:
         self.keep = self.previous is None
         if self.previous is not None:
             progress = framing.progress(self.previous, frame, axis, sign)
+            self.rate = progress/self.last_steps
             self.distance += progress
             if self.distance >= 1:
                 raise ValueError("Field overlap lost. Use a smaller Stage increment.")
@@ -141,9 +144,12 @@ class LineRoute:
                 self.distance = 0.
                 self.keep = True
             amount = min(amount, max(1, math.ceil((target-self.distance)*self.last_steps/progress)))
+        if line.increment > 1000:
+            amount = min(amount, max(1, int(.23/self.rate)) if self.rate else 1000)
         if not amount:
             return self.finish("Travel limit reached." if line.mode == "leg" else
                                "Travel limit reached before the requested field or edge.")
+        self.speed_factor = framing.approach_factor(target-self.distance)
         self.previous = frame.copy()
         self.last_steps = amount
         self.remaining -= amount
@@ -159,6 +165,7 @@ class LineRoute:
                     raise ValueError(self.reason)
                 return self.reason
             motor, steps = axes.command(*moves[0])
+            worker.approach_factor = self.speed_factor
             worker.progress.emit(f"Moving {self.line.direction} · {self.line.steps-self.remaining} / {self.line.steps}")
             while steps:
                 chunk = max(-10, min(10, steps))
@@ -190,8 +197,9 @@ def shortcut(words):
         return "edge", ""
     if phrase in ("full off-chip frame", "full base frame", "multiple chips", "all chips"):
         return "base", ""
-    if phrase in ("right", "left", "up", "down"):
-        return "direction", phrase
+    match = re.fullmatch(r"(?:(?:go|move) )?"+direction, phrase)
+    if match:
+        return "direction", match[1]
     return None
 
 

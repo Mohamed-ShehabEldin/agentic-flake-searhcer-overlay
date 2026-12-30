@@ -144,7 +144,10 @@ class ScanWorker(QThread):
                 if self.motion_cancelled():
                     return
                 chunk = max(-50, min(50, delta))
-                command(chunk, speed=self.speeds()[int(axis == "Y")], owner=self.owner)
+                speed = self.speeds()[int(axis == "Y")]
+                if getattr(getattr(self, "voice_permit", None), "adaptive", False):
+                    speed = min(speed, max(.008, speed * getattr(self.route, "speed_factor", 1.)))
+                command(chunk, speed=speed, owner=self.owner)
                 delta -= chunk
 
     def run(self):
@@ -1064,6 +1067,9 @@ class AutoScan(QWidget):
         if mc is not None and self._scan_owner is not None:
             mc.release_exclusive(self._scan_owner)
         self._scan_owner = None
+        permit = getattr(self.worker, "voice_permit", None)
+        if permit and (self.scan_counts.get("state") != "finished" or self.scan_counts.get("errors")):
+            permit.revoked.set()
         self.worker.owner = None
         if self.worker.smart_trial:
             self.smart_btn.setChecked(True)

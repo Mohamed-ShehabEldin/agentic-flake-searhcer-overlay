@@ -99,7 +99,7 @@ class ChipDialog(QDialog):
         self.overlap.setVisible(expert)
         self.framing.toggled.connect(self.overlap.setEnabled)
         form.addRow(row(self.framing, self.overlap))
-        self.dx, self.dy = spin(-1000, 1000, 1000), spin(-1000, 1000, -1000)
+        self.dx, self.dy = spin(-6000, 6000, 6000), spin(-6000, 6000, -6000)
         self.width_limit, self.height_limit = spin(1, 20000, 10000), spin(0, 20000, 0 if single else 10000)
         self.dy.setEnabled(not single)
         self.height_limit.setEnabled(not single)

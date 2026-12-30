@@ -33,7 +33,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(new.edit("3x 4").ny, 4)
         self.assertTrue(new.edit("defaults").smart)
         for phrase in ("0 by 4", "101 by 1", "2 steps and 3 steps", "0 rev/s",
-                       "1001 steps", "-10 steps", "don't use 20 steps"):
+                       "6001 steps", "-10 steps", "don't use 20 steps"):
             with self.subTest(phrase=phrase), self.assertRaises(ValueError):
                 plan.edit(phrase)
         for phrase in ("scan status", "do not scan", "scan until the edge", "stop scan"):
@@ -104,14 +104,14 @@ class QuickTests(unittest.TestCase):
 
     def test_live_stage_defaults_and_requested_override(self):
         stage = self.window.manual_tab
-        self.assertEqual(self.chat.fresh().values(), (2, 1000, .4, 2, 1000, .4))
+        self.assertEqual(self.chat.fresh().values(), (2, 6000, .4, 2, 6000, .4))
         stage.y_speed_bx.setValue(.17)
         stage.x_angle_bx.setValue(613)
-        self.assertEqual(self.chat.fresh().values(), (2, 613, .17, 2, 1000, .17))
+        self.assertEqual(self.chat.fresh().values(), (2, 613, .17, 2, 6000, .17))
         self.assertEqual(self.chat.proposed((("mode", "grid"),)).values(),
-                         (2, 613, .4, 2, 1000, .17))
+                         (2, 613, .4, 2, 6000, .17))
         self.send("regular scan for photos only at 0.17 rev/s")
-        self.assertEqual(self.chat.draft.values(), (2, 613, .17, 2, 1000, .17))
+        self.assertEqual(self.chat.draft.values(), (2, 613, .17, 2, 6000, .17))
         self.assertEqual(stage.x_speed_bx.value(), .4)
         self.assertIsNone(self.scan.worker)
 
@@ -191,7 +191,7 @@ class QuickTests(unittest.TestCase):
                           return_value=np.zeros((140, 180, 3), np.uint8)):
             self.p.apply.click()
             self.wait()
-        self.assertEqual(self.mc.get_y(), -1000)
+        self.assertEqual(self.mc.get_y(), -6000)
         self.assertTrue(self.scan.trial_report["identical_views"])
         self.assertTrue(self.scan.smart_btn.isChecked())
         self.assertEqual(self.scan.boundary.currentIndex(), 1)
@@ -201,7 +201,7 @@ class QuickTests(unittest.TestCase):
         self.p.receive(Reply("Review smart scan", "trial_full"))
         self.assertTrue(self.chat.draft.smart)
         self.assertTrue(self.chat.draft.photos_only)
-        self.assertIn("Start X 0, Y -1000", self.p.log.toPlainText())
+        self.assertIn("Start X 0, Y -6000", self.p.log.toPlainText())
         self.assertIsNone(self.scan.worker)
 
     def test_measured_trial_keeps_larger_grid_and_pinned_model(self):
@@ -268,7 +268,7 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(self.chat.draft, first)
         self.send("redo")
         self.assertEqual(self.chat.draft, second)
-        self.send("X 13 and Y 1001")
+        self.send("X 13 and Y 6001")
         self.assertEqual(self.chat.draft, second)
         self.assertIsNone(self.p.pending)
         self.send("review plan")
@@ -377,7 +377,7 @@ class QuickTests(unittest.TestCase):
                     self.assertNotIn(str(self.root), query)
                     draft = json.loads(query)["current"]["scan_draft"]
                     self.assertEqual(draft["x_steps"], 13)
-                    self.assertEqual(draft["previous_values"]["x_steps"], 1000)
+                    self.assertEqual(draft["previous_values"]["x_steps"], 6000)
                     self.assertIn("5×", draft["proposed_detector"])
                     p.transport._decode(json.dumps(message).encode())
                     self.assertEqual((self.chat.draft.dx, self.chat.draft.gap), (15, 3))
@@ -404,7 +404,7 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(self.chat.draft.dx, 15)
         self.assertTrue(self.chat.draft.trial_only)
         self.send("undo")
-        self.assertEqual(self.chat.draft.dx, 1000)
+        self.assertEqual(self.chat.draft.dx, 6000)
         self.send("move and check")
         self.assertEqual(self.p.options, ("Left", "Right", "Up", "Down"))
         self.send("option four")
@@ -422,7 +422,7 @@ class QuickTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_reply(json.dumps(dict(action="right", reply="ok", edits=[change])))
         for field, value in (("speed", "NaN"), ("speed", "0.401"), ("x_limit", "0"),
-                             ("x_steps", "1001"), ("kind", "invented"), ("empty_frames", "7")):
+                             ("x_steps", "6001"), ("kind", "invented"), ("empty_frames", "7")):
             with self.assertRaises(ValueError):
                 revise(QuickScan(), [(field, value)])
         self.send("start a scan for graphene gate")

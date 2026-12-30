@@ -31,7 +31,7 @@ def choice(*values):
     return dict(type="string", enum=list(values))
 
 
-COUNT = dict(type="integer", minimum=1, maximum=1000)
+COUNT = dict(type="integer", minimum=1, maximum=6000)
 SPEED = dict(type="number", minimum=.008, maximum=.4)
 COMMON = dict(steps=COUNT, speed=SPEED,
               explanation=dict(type="string", description="Brief answer to the operator, including whether any motion occurred."),

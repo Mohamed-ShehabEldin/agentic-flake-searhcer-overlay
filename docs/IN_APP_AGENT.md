@@ -28,11 +28,12 @@ and redo plan edits. This cannot reverse physical travel.
 
 ## Moving by voice
 
-After you verify the controller and directions, start browser speech and choose
+Start browser speech and choose **Connect & set up XY…** or
 [Set up hands-free XY…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
 “Could you do just the first row, eight pictures across?” can produce a grid
 proposal. “Actually make that six” can revise it. Verify the latest route in
 Agent or the browser before saying its code. No model tool can approve travel.
+Direct mode can start bounded local commands using the prefix on the XY button.
 The offline guide recognizes a smaller set of phrases.
 
 ## Which agent runs?
@@ -140,7 +141,7 @@ works, check the stage and request a fresh preview before taking action.
   Review the substrate and limits in the chip preview before starting.
 - The runtime can prepare and revise moves, axis tests and scan settings.
   In v0.5.15, a fresh axis test uses each motor’s Stage distance
-  (initially 1,000 steps). Verify clearance before approving each motor.
+  (initially 6,000 steps). Verify clearance before approving each motor.
   Asking for Stage distances or revising a previous draft can propose larger
   values. The manual controls stay unchanged. An expired review needs a new preview.
   Distance edits preserve the speed for the same motor. Speed changes use a separate

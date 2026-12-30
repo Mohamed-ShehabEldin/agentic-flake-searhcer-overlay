@@ -68,10 +68,18 @@ class MainWindow(QMainWindow):
         self.stop_shortcut.activated.connect(self.agent.stop_scan)
         self.tab_widget.addTab(self.agent, "Agent")
         self.setWindowTitle("Agentic Flake Searcher · Preview")
-        self.window_title_label.setText("Flake Agent")
+        self.window_title_label.setText("Agentic")
         self.expert = QCheckBox("Expert")
         self.expert.setToolTip("Show manual training, detector settings and extra stage controls")
         self.window_header_layout.insertWidget(2, self.expert)
+        self.hands_free = QCheckBox("Hands-free")
+        self.hands_free.setChecked(True)
+        self.hands_free.setToolTip("Offer hands-free controls in Agent. Start the microphone with the waveform.")
+        self.window_header_layout.insertWidget(2, self.hands_free)
+        self.window_title_label.setMinimumWidth(0)
+        self.hands_free.setMinimumWidth(self.hands_free.sizeHint().width()+4)
+        self.expert.setMinimumWidth(self.expert.sizeHint().width()+4)
+        self.hands_free.toggled.connect(self.set_hands_free)
         self.expert.toggled.connect(self.set_expert)
         self.ai_tab.use_model.connect(self.use_model)
         self.tab_widget.currentChanged.connect(self.refresh_library)
@@ -97,6 +105,13 @@ class MainWindow(QMainWindow):
 
         self.show()
         self._show_external_move_handle()
+
+    def set_hands_free(self, enabled):
+        if not enabled:
+            self.agent.voice_motion.end()
+            self.agent.hands_free.setChecked(False)
+        self.agent.hands_free.setVisible(enabled)
+        self.agent.voice_motion.refresh()
 
     def set_expert(self, enabled):
         self.agent.set_expert(enabled)

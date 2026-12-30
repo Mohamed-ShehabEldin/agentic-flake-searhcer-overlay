@@ -18,6 +18,7 @@ class Permit:
     high: tuple
     deadline: float
     revoked: Event
+    adaptive: bool = False
 
     def contains(self, point):
         return all(lo <= value <= hi for lo, value, hi in zip(self.low, point, self.high))
@@ -27,7 +28,7 @@ class Permit:
         if not self.contains(start) or not self.contains(end):
             raise ValueError("Outside the cleared area. Request a shorter route.")
         return Permit(self.connection, self.z, tuple(map(min, start, end)), tuple(map(max, start, end)),
-                      self.deadline, self.revoked)
+                      self.deadline, self.revoked, self.adaptive)
 
     def check(self, mc, axis, steps):
         # Called inside the serial transaction, including after the speed ACK.

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from math import isfinite
 
-from .stage_plans import CHUNK, MAX_EXTENT
+from .stage_plans import CHUNK, MAX_JOG
 
 MOTION_FIELDS = ("steps", "source", "direction", "compare", "observation", "motor", "detect")
 MOTION_ACTIONS = ("calibrate_axes", "retest_axes", "move_stage")
@@ -56,8 +56,8 @@ def validate_options(action, opts):
             raise ValueError("Use either shared settings or individual settings per motor.")
     for key, value in opts.items():
         if key.endswith("steps") and (not value.isascii() or not value.isdigit()
-                                      or not 1 <= int(value) <= MAX_EXTENT):
-            raise ValueError(f"Choose a whole distance from 1 to {MAX_EXTENT} steps.")
+                                      or not 1 <= int(value) <= MAX_JOG):
+            raise ValueError(f"Choose a whole distance from 1 to {MAX_JOG} steps.")
         if key.endswith("speed") and not .008 <= float(value) <= .4:
             raise ValueError("Select a speed from 0.008 to 0.4 rev/s for supervised motion.")
 
@@ -84,8 +84,8 @@ def resolve(window, action, edits, mapping=None, previous=()):
                   abs(base.amount) if base else values[axis]["steps"])))
         speed = float(opts.get(prefix+"speed", opts.get("speed",
                       base.speed if base else values[axis]["rev_s"])))
-        if not n.is_integer() or not 1 <= n <= MAX_EXTENT:
-            raise ValueError(f"Stage {axis} has {n:g} steps. Choose 1 to {MAX_EXTENT} whole positive steps.")
+        if not n.is_integer() or not 1 <= n <= MAX_JOG:
+            raise ValueError(f"Stage {axis} has {n:g} steps. Choose 1 to {MAX_JOG} whole positive steps.")
         if not isfinite(speed) or speed < .008:
             raise ValueError(f"Check Stage {axis} speed. Choose at least 0.008 rev/s.")
         compare = opts.get("compare", "yes" if base and base.compare else "no") == "yes"

@@ -58,7 +58,7 @@ class OperatorSession:
                     task="Interpret the completed tool result. Reply only, no actions." if self.interpret
                     else "Resolve the operator's latest request using the available instruments.",
                     motion_draft=p.axes.describe_draft(),
-                    motion_limits=dict(max_steps=1000, max_rev_s=.4, operator_confirmation=True))
+                    motion_limits=dict(max_steps=6000, max_rev_s=.4, operator_confirmation=True))
         data["smart_scan_checks"] = smart_scan_checks()
         if p.axes.proposal and p.axes.proposal[0] in ("save", "reuse"):
             data["mapping_for_review"] = p.axes.proposal[1].describe()
