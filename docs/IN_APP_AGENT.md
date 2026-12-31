@@ -69,7 +69,10 @@ happen in one exchange. The runtime has a finite context.
 
 ## Interrupting, saving and resuming
 
-- **Cancel** interrupts a text reply and withdraws its local proposals. When the runtime
+**Stop motion** and **Stop scan** keep the call connected. **End voice** ends
+the call. See [what each control stops](AGENT_GUIDE.md#what-each-control-stops).
+
+- **Cancel reply** interrupts a text reply and withdraws its local proposals. When the runtime
   confirms the interruption, keep chatting in that thread. Use **Stop** to halt a scan
   or motor travel. Cancelling a reply does not undo an executed command.
 - To correct an ordinary reply while the agent is thinking, type the change and press
@@ -108,7 +111,7 @@ happen in one exchange. The runtime has a finite context.
 For local Ollama, the status line shows startup, waiting for output, reasoning
 or tool use and elapsed time. Streamed reasoning, reply text and successful
 tool calls refresh a five-minute inactivity timer. The total limit is ten
-minutes per turn. **Cancel** ends the request. A timeout before output can
+minutes per turn. **Cancel reply** ends the request. A timeout before output can
 occur during model loading or prompt processing. Check available memory and
 try a smaller installed model with tools and vision if needed.
 This never extends movement approvals. If a preview expires while the model
@@ -261,7 +264,7 @@ engines to the waveform. With local-only recognition off, **OpenAI realtime API*
 voice menu independently enables the experimental realtime path through Codex. Only approve if you want continuous audio
 sent to OpenAI and understand separate billing. The realtime service controls its
 audio model. The selected text model does not determine the voice. Tap the waveform
-again or leave the tab to stop. Ending live audio ends that session. Movement still
+again or use **End voice** to stop listening. Ending live audio ends that session. Movement still
 requires on-screen review. The earlier WebSocket transport required an API key in our browser-login test. A live OpenAI API trial was blocked by billing. DeepSeek synthesized
 and transcribed a short synthetic clip. Claude can also use local or system audio.
 

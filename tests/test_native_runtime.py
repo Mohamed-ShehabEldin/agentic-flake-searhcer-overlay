@@ -477,6 +477,9 @@ class NativeTests(unittest.TestCase):
             r.audio_event("itemAdded",dict(item={"type":"input_audio_buffer.speech_started"}))
             interrupt.assert_called_once()
             r.audio_event("transcript/done",dict(role="user",text="Stop!"))
+            self.assertTrue(r.realtime)
+            self.assertTrue(self.p.hands_free.isChecked())
+            r.audio_event("transcript/done",dict(role="user",text="Stop listening"))
             self.assertFalse(r.realtime)
             self.assertFalse(self.p.hands_free.isChecked())
 

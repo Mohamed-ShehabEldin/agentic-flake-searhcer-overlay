@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QBoxLayout, QToolButton, QShortcut, QApplication, QCheckBox, QMainWindow, QStyle, QTabBar, QTabWidget
+from PyQt5.QtWidgets import QPushButton, QBoxLayout, QToolButton, QShortcut, QApplication, QCheckBox, QMainWindow, QStyle, QTabBar, QTabWidget
 from PyQt5 import uic
 from PyQt5.QtGui import QKeySequence
 import sys
@@ -85,7 +85,7 @@ class MainWindow(QMainWindow):
         self.end_call = QToolButton()
         self.end_call.setText("End voice")
         self.end_call.setStyleSheet("QToolButton {color:white;background:#96312c;border-radius:5px;padding:3px;}")
-        self.end_call.setToolTip("Voice active across tabs. End the call and turn off the microphone.")
+        self.end_call.setToolTip("End the call and microphone. This also stops voice-controlled travel. Use Esc for all motion.")
         self.end_call.setFixedWidth(self.end_call.fontMetrics().horizontalAdvance(self.end_call.text()) + 18)
         self.end_call.hide()
         self.window_header_layout.insertWidget(2, self.end_call)
@@ -103,6 +103,17 @@ class MainWindow(QMainWindow):
         self._external_handle_ready = False
         self._configure_panel()
         self._configure_window_controls()
+        # On tabs without a local stop control, keep Stop outside scrolling content.
+        self.other_stop = QPushButton("Stop motion")
+        self.other_stop.setProperty("stopAction", True)
+        self.other_stop.setToolTip("Stop stage motion and keep partial scan results. Voice stays on.")
+        self.other_stop.clicked.connect(self.agent.stop_scan)
+        self.other_stop.hide()
+        self.control_panel_layout.addWidget(self.other_stop)
+        self.stop_timer = QTimer(self)
+        self.stop_timer.timeout.connect(self.sync_motion_stop)
+        self.stop_timer.start(100)
+        self.tab_widget.currentChanged.connect(self.sync_motion_stop)
         self._configure_external_move_handle()
 
         # Explicit handles avoid interpreting microscope-region clicks as resize drags.
@@ -118,10 +129,28 @@ class MainWindow(QMainWindow):
         self.show()
         self._show_external_move_handle()
 
+    def sync_motion_stop(self):
+        tab, scan = self.tab_widget.currentWidget(), self.autoscan_tab
+        scanning = scan.worker is not None and not getattr(scan.worker, "rendering", False)
+        moving = (self.manual_tab.has_active_motion() or scan.has_active_jogging()
+                  or self.agent.travel.active is not None)
+        if tab is scan and scan.worker is None:
+            scan.stop_btn.setEnabled(moving)
+            scan.stop_btn.setText("Stop motion" if moving else "Stop scan")
+        if tab not in (self.agent, scan) and (scanning or moving):
+            self.other_stop.setText("Stop scan" if scanning else "Stop motion")
+            self.other_stop.show()
+        else:
+            self.other_stop.hide()
+
     def sync_call_header(self):
         active = self.agent.hands_free.isChecked()
         self.hands_free.setVisible(not active)
         self.end_call.setVisible(active)
+        toggle = self.agent.hands_free
+        toggle.setAccessibleName("End voice" if active else "Start voice")
+        toggle.setToolTip(self.end_call.toolTip() if active else
+                          "Start voice across tabs. Expert shows voice options first.")
 
     def set_hands_free(self, enabled):
         if not enabled:
@@ -327,6 +356,8 @@ class MainWindow(QMainWindow):
         super().hideEvent(event)
 
     def closeEvent(self, event):
+        self.manual_tab.stop_jogs()
+        self.autoscan_tab.stop_jogs()
         self.agent.hands_free.setChecked(False)
         self.agent.travel.stop()
         if self.autoscan_tab.worker:
@@ -350,6 +381,8 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.WindowStateChange:
             self._update_maximize_control()
             if self.isMinimized():
+                self.manual_tab.stop_jogs()
+                self.autoscan_tab.stop_jogs()
                 self.agent.travel.stop()
                 self.agent.hands_free.setChecked(False)
                 self.agent.voice.stop()

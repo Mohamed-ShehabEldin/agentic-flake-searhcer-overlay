@@ -220,7 +220,12 @@ The continuous Qt scenario feeds synthetic final transcript events through the
 live session. It covers unrelated and multilingual text, automatic discovery
 without motor writes, a separate direction check, changed speed, a jog, a
 search, spoken Stop, a return to a recorded field and a fresh window. The
-report records whether Stop required reopening the call. Simulated camera
+runner fails if Stop requires reopening the call. It exercises all ordered
+triples of Stop, listening gaps, tab changes and manual speed edits in one
+session. Each intermediate step must reject stale approvals. Fresh setup must
+still work after recovery. Check the motion and voice controls on all tabs at
+small and desktop capture sizes. Delay the speed acknowledgement and interrupt
+queued steps, holds and arrow motion before dispatch. Simulated camera
 frames follow acknowledged steps. Detection results are supplied by the test.
 Separate checks cover an existing connection, edited Stage settings, identical
 short jog commands, stale permissions, controller faults, provider changes,

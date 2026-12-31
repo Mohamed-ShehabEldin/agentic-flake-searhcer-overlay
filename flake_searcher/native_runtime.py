@@ -513,7 +513,7 @@ class NativeSession(QObject):
                 if p.requests_stop(text):
                     p.stop_scan()
                     return
-                if text.casefold().strip(" .!?") == "stop listening":
+                if text.casefold().strip(" .!?") in ("stop listening", "end voice", "end conversation", "end chat"):
                     self.end_voice()
                     return
                 if bridge and bridge.direct:

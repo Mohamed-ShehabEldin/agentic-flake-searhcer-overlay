@@ -11,6 +11,23 @@ provider differences and saved sessions. Some examples below give exact
 phrases for the rule-based **Offline guide**. Connected models can use
 their own wording and may need clarification.
 
+## What each control stops
+
+| When you want to… | Use | What happens |
+|---|---|---|
+| Halt motion | **Stop motion**, **Stop scan**, **Esc** in Agentic or say “stop” | Cancels queued steps, holds, arrow motion and pending movement reviews. The current motor command may finish. Partial results are kept. The call stays open. |
+| End a conversation | **End voice**, the handset or say “stop listening” | Turns off the microphone and ends voice-controlled travel. Use Esc to stop independent motion. |
+| Read silently | Uncheck **Speak replies** or say “mute replies” | Keeps listening and showing text. |
+| Cancel the current text answer | **Cancel reply** | Withdraws pending proposals and preserves the unsent draft. Use Esc to stop the stage. |
+| Skip map generation | **Skip maps** | Keeps photos and allows an active scan to continue. |
+| Discard a bad scan | **Abort…** | Stops first, then asks whether to discard this run. Cancelling that question keeps the stopped run. |
+
+After Stop, ask to set up motion again before requesting another move.
+A stop also cancels pending work and can interrupt a text reply. A live call
+remains connected unless you explicitly end it or the session is lost.
+For urgent interruptions keep the independent physical stop accessible.
+Speech recognition can be delayed or unavailable.
+
 ## Check and move from Agent
 
 Motor-only tests need no detector. For a flake check, first ask “list models”

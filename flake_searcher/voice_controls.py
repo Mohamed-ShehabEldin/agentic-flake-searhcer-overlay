@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import QToolButton
 
 
 def voice_button(conversation):
-    name = "Hands-free conversation" if conversation else "Dictate into message"
+    name = "Start voice" if conversation else "Dictate into message"
     button = QToolButton()
     button.setAccessibleName(name)
     button.setToolTip("Start or end voice across tabs. Browser speech may send audio to the browser's "
@@ -24,7 +24,13 @@ def voice_button(conversation):
         painter.setRenderHint(QPainter.Antialiasing)
         color = "#ffffff" if conversation or active else "#172635"
         painter.setPen(QPen(QColor(color), 1.9, Qt.SolidLine, Qt.RoundCap))
-        if active:
+        if active and conversation:
+            # A handset distinguishes ending the call from stopping the stage.
+            painter.setPen(QPen(QColor(color), 3.0, Qt.SolidLine, Qt.RoundCap))
+            painter.drawArc(QRectF(3, 9, 18, 14), 20*16, 140*16)
+            painter.drawLine(4, 14, 7, 13)
+            painter.drawLine(17, 13, 20, 14)
+        elif active:
             painter.setBrush(QColor(color))
             painter.drawRoundedRect(QRectF(7, 7, 10, 10), 1.4, 1.4)
         elif conversation:

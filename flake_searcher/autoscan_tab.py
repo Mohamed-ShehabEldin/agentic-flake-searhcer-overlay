@@ -472,7 +472,9 @@ class AutoScan(QWidget):
 
         # scan
         self.start_btn.clicked.connect(self.run_selected)
-        self.stop_btn.clicked.connect(self.stop_scan)
+        self.stop_btn.setText("Stop scan")
+        self.stop_btn.setToolTip("Stop scanning and save partial results. Voice stays on. Esc also stops motion.")
+        self.stop_btn.clicked.connect(self.request_stop)
         self.stop_btn.setEnabled(False)
         self.scan_progress.setRange(0, 1)
         self.scan_progress.setValue(0)
@@ -735,10 +737,21 @@ class AutoScan(QWidget):
         worker.start()
 
     def _on_continuous_done(self):
+        if self.sender() and self.sender().cancelled.is_set():
+            self.show_coords()
+            return
         if self._continuous_active:
             self._fire_continuous()
         else:
             self.show_coords()
+
+    def hideEvent(self, event):
+        if self._continuous_active:
+            self.stop_jogs()
+        super().hideEvent(event)
+
+    def stop_jogs(self):
+        MotionWorker.stop_jogs(self)
 
     def _stop_continuous(self):
         self._continuous_active = False
@@ -1062,6 +1075,7 @@ class AutoScan(QWidget):
         self.worker.finished.connect(self.on_finished)
         self._discard_requested = self._deferred = False
         self.start_btn.hide()
+        self.stop_btn.setText("Stop scan")
         self.abort_btn.show()
         self.skip_btn.show()
         self.skip_btn.setEnabled(True)
@@ -1115,6 +1129,15 @@ class AutoScan(QWidget):
             self._deciding = False
             if self._deferred:
                 self.on_finished()
+
+    def request_stop(self):
+        # User Stop revokes voice permissions too. Internal worker stops are separate.
+        agent = getattr(self.window(), "agent", None)
+        if agent:
+            agent.stop_scan()
+        else:
+            self.stop_jogs()
+            self.stop_scan()
 
     def stop_scan(self):
         if self.worker and not self.worker.rendering:

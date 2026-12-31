@@ -120,8 +120,11 @@ for environment discovery. Keep the PATH fallback for other installations.
    on the Windows candidate and recheck the published installation. Keep the
    installed-module audit, both launchers, continuous scenario, browser soak
    and reference comparison. Add a regression for each operator failure.
-   Report any required waveform restart and distinguish transcript replay
-   from real conversation and bench evidence.
+   Fail the operator gate on any waveform restart caused by Motion Stop.
+   Distinguish transcript replay from real conversation and bench evidence.
+   Test delayed speed ACKs, held keys, queued jogs, repeat Stop, interrupted
+   speech and post-recovery commands. Keep End voice separate from stopping
+   motion. Never silently replay a draft, review or old movement after Stop.
 4. Keep bench validation separate from simulation. First use an unseen known
    target and blank field. Check exposure, actual objective, overlay alignment
    and live refresh. Then verify tiny signed moves with clearance and a

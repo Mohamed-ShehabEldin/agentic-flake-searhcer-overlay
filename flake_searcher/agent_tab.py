@@ -95,7 +95,8 @@ class AgentTab(ProviderControls, QWidget):
         self.live = QLabel()
         self.live.setWordWrap(True)
         self.live.setStyleSheet("color: #145871; font-weight: 600")
-        self.stop = QPushButton("Stop scan")
+        self.stop = QPushButton("Stop motion")
+        self.stop.setToolTip("Stop motion and cancel pending moves. Keep scan results and stay in voice. Esc also stops motion.")
         self.stop.setProperty("stopAction", True)
         self.stop.clicked.connect(self.stop_scan)
         self.row(self.live, self.stop)
@@ -402,10 +403,16 @@ class AgentTab(ProviderControls, QWidget):
         if getattr(self.host.manual_tab, "_checking_port", False):
             self.live.setText("Checking stage firmware…")
             self.stop.setText("Cancel check")
+            self.stop.setToolTip("Cancel controller discovery after the current port check. Voice stays on.")
             self.stop.setEnabled(True)
             return
-        self.stop.setEnabled(active or comparing or scan.worker is not None)
-        self.stop.setText("Stop motion" if active else "Stop Smart Go" if comparing else "Stop scan")
+        scanning = scan.worker is not None and not scan.worker.rendering
+        self.stop.setEnabled(active or comparing or scanning or self.host.manual_tab.has_active_motion()
+                             or scan.has_active_jogging())
+        self.stop.setText("Stop Smart Go" if comparing and not active else
+                          "Stop scan" if scanning and not active else "Stop motion")
+        self.stop.setToolTip("Stop scanning and save partial results. Voice stays on." if scanning else
+                             "Stop motion and cancel pending moves. Voice stays on. Esc also stops motion.")
         if active:
             return
         stats = scan.scan_counts
@@ -765,7 +772,7 @@ class AgentTab(ProviderControls, QWidget):
                 self.image_request = False
                 self.busy(False)
             return
-        if phrase in ("stop listening", "end conversation", "end chat", "mute"):
+        if phrase in ("stop listening", "end voice", "end conversation", "end chat", "mute"):
             if phrase == "mute":
                 self.alerts.reset()
                 self.speak.setChecked(False)
@@ -815,7 +822,10 @@ class AgentTab(ProviderControls, QWidget):
         self.send()
 
     def busy(self, value):
-        self.send_btn.setText("Cancel" if value else "Send")
+        replying = value and self.native.busy and (not self.native.realtime or self.native.browser_speech)
+        self.send_btn.setText("Cancel reply" if replying else "Cancel" if value else "Send")
+        self.send_btn.setToolTip("Cancel the reply. Use Stop motion or Esc for the stage." if replying else
+                                 "Cancel the current request." if value else "Send your message.")
         for widget in (self.account, self.quick, self.talk, self.model, self.effort):
             widget.setEnabled(not value)
         self.talk.setEnabled(not value and not self.hands_free.isChecked())
@@ -954,10 +964,18 @@ class AgentTab(ProviderControls, QWidget):
         self.apply.hide()
 
     def stop_scan(self, checked=False, *, from_runtime=False):
+        stage, scan = self.host.manual_tab, self.host.autoscan_tab
+        jogging = stage.has_active_motion() or scan.has_active_jogging()
+        stage.stop_jogs()
+        scan.stop_jogs()
         if getattr(self.host.manual_tab, "_inline_check", False):
             self.travel.stop()
             self.line("App", "Cancelling discovery. Any port being checked will close.")
             return
+        # Stop local dispatch first, even when provider cleanup takes time.
+        self.travel.stop()
+        if scan.worker:
+            scan.stop_scan()
         self.voice_motion.end(stop=False)
         self.native.observer.stop()
         self.native.followup = self.native.typed_followup = None
@@ -967,34 +985,33 @@ class AgentTab(ProviderControls, QWidget):
         self.dismiss()
         self.request_key = self.question_key = None
         self.returns.clear()
-        # Dispatch stop locally before dealing with any in-flight request.
-        self.travel.stop()
-        if not self.travel.active and self.host.autoscan_tab.worker:
-            self.host.autoscan_tab.stop_scan()
         self.instrument_link.close()
         if self.native.active:
             self.native.tools.read_only = True
             self.native.tools.owner = self.native.tools.motion_receipt = None
-            if self.native.realtime:
-                self.hands_free.setChecked(False)
-                self.native.end_voice()
-            elif self.native.busy and not from_runtime:
+            self.native.tools.review_token = self.native.tools.review_result = None
+            # Stop revokes movement and pending work without hanging up a live call.
+            bridge = self.native.browser_voice
+            if bridge:
+                bridge.correction = None
+                self.native.voice_image_ready = False
+            if self.native.busy and not from_runtime and not self.native.realtime:
                 self.native.cancel_reply()
         if self.codex_lab.request or self.other_lab.request:
             self.cancel()
         if self.transport.job and not self.training_answer:
             self.transport.cancel()
             self.busy(False)
-        if self.travel.active:
-            self.dismiss()
-            self.line("App", "Stop requested. An in-flight motor command can still finish.")
-            return
-        if not self.host.autoscan_tab.worker:
-            self.line("App", "Pending review cancelled." if pending_review else
-                      "Pending check cancelled." if pending_check else "There is no active scan.")
-            return
-        self.dismiss()
-        self.line("App", "Stop requested. An in-flight motor command can still finish.")
+        if self.travel.active or jogging or (scan.worker and not scan.worker.rendering):
+            note = "Stop requested. A motor command already sent can finish."
+            if scan.worker:
+                note += " Keeping partial results."
+        elif scan.worker:
+            note = "Motion finished. Use Skip maps to stop building the maps."
+        else:
+            note = ("Pending review cancelled." if pending_review else
+                    "Pending check cancelled." if pending_check else "No active motion or scan.")
+        self.line("App", note + (" Voice still on." if self.call_active() else ""))
         self.refresh()
 
     def handle_alert(self, text):
@@ -1097,13 +1114,17 @@ class AgentTab(ProviderControls, QWidget):
         if self.voice.listener or not self.use_draft.isHidden():
             self.voice.stop()
             self.reset_mic()
+        if self.native.busy and self.sender() is self.send_btn:
+            # Cancel reply must never submit or interpret the unsent draft.
+            self.native.cancel_reply()
+            return
         if self.requests_stop(text):
             self.entry.clear()
             self.stop_scan()
             if not self.in_app:
                 self.cancel()
             return
-        if text and not (self.native.busy and self.sender() is self.send_btn):
+        if text:
             shortcut = self.lab.alias(text)
             if shortcut:
                 self.entry.clear()
@@ -1112,9 +1133,7 @@ class AgentTab(ProviderControls, QWidget):
                 self.line("App", shortcut.text)
                 return
         if self.native.busy:
-            if self.sender() is self.send_btn:
-                self.native.cancel_reply()
-            elif (text and self.sender() is self.entry and not self.native.cancelling
+            if (text and self.sender() is self.entry and not self.native.cancelling
                   and not self.native.realtime and not self.native.observing
                   and not self.travel.active and not self.training_answer):
                 self.native.typed_followup = (self.native.current(), self.entry.text())

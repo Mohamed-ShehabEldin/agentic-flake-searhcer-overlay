@@ -18,6 +18,9 @@ CASES = {
     "test_operator_workflow.OperatorWorkflow": """
         daily_then_chooser_then_reopen conversation_to_interrupted_search_and_return
         manual_and_voice_use_the_same_changed_settings
+        interruptions_across_tabs_and_repeated_stops panel_stop_during_speed_ack_blocks_queue_hold_and_arrows
+        visible_stop_and_end_voice_have_separate_effects cancel_reply_does_not_execute_draft
+        reordered_interruptions_never_replay_a_review
     """,
     "test_agent.PolicyTests": """
         split_greeting_on_one_open_at_selected_rate port_busy_and_silent_and_wrong_device_are_distinct
@@ -39,6 +42,8 @@ CASES = {
     """,
     "test_native_runtime.NativeTests": """
         changing_provider_disposes_pending_tools_and_memory personal_stop_reaches_scan_worker_before_provider_cancels
+        codex_cancel_drains_old_turn_without_losing_thread claude_cancel_ignores_late_text_and_preserves_completed_context
+        personal_stop_before_provider_and_during_scan audio_requires_consent_and_only_starts_after_provider_ready
         numbered_region_readings_match_returns_and_reject_stale_positions
         spoken_stop_revokes_busy_review_without_losing_typed_draft
     """,
@@ -57,6 +62,23 @@ CASES = {
         short_clearance_for_one_line_and_missing_camera smart_scans_and_single_pass
         frozen_frame_no_further_motion connect_by_voice_and_typing_without_opening_unrelated_ports
         listening_gap_preserves_conversation_but_never_rearms direct_voice_images_single_use_and_revocation
+    """,
+    "test_scan_maps.ScanIntegrationTests": """
+        real_mixed_files_and_reference stop_keeps_partial_and_journal skip_maps_keeps_all_photos_and_motion_plan
+        failed_map_keeps_originals skip_from_agent_during_render
+        abort_during_confirmation_preserves_previous_files abort_cancel_is_stop
+    """,
+    "test_visual_navigation.Navigation": """
+        search_delayed_frame_requires_two_fresh_confirmations no_motion_after_low_confidence_or_stall
+        corner_truncated_speed_after_completed_chunks serial_byte_loss_prevents_next_command_at_either_rate
+        interior_to_top_left_with_partial_backlash multiple_chips_cross_gap_and_stop_at_full_base
+    """,
+    "test_travel.TravelTests": """
+        approval_resets_when_resized_and_disconnected stop_between_speed_and_move
+        partial_reply_preserves_only_confirmed_steps_and_no_retry slowing_continuation_keeps_step_budget_and_deadline
+    """,
+    "test_smart_go.WorkflowTests": """
+        matching_counts_stop_or_stale_review change_after_review_cancels_correction
     """,
     "test_stage_map.SetupTests": """
         mapped_jog_label_and_changes_invalidate_approval corner_stop_during_first_command_blocks_next_chunk
@@ -136,6 +158,8 @@ def run(args, tmp, report):
             suite = unittest.defaultTestLoader.loadTestsFromNames(names)
             class Result(unittest.TextTestResult):
                 def addSuccess(self, test):
+                    if hasattr(test, "completed_paths"):
+                        report["interruption_paths"] = test.completed_paths
                     if hasattr(test, "restarted_after_stop"):
                         report["restarted_call_after_stop"] = test.restarted_after_stop
                     super().addSuccess(test)
@@ -145,7 +169,7 @@ def run(args, tmp, report):
                           failed=[t.id() for t, _ in outcome.failures + outcome.errors],
                           skipped=[t.id() for t, _ in outcome.skipped + outcome.expectedFailures])
             if (not outcome.wasSuccessful() or report["skipped"] or outcome.testsRun != len(names)
-                    or "restarted_call_after_stop" not in report):
+                    or report.get("restarted_call_after_stop") is not False):
                 raise SystemExit(1)
         serial.assert_not_called()
     report["verified_module_count"] = check_imports(app)

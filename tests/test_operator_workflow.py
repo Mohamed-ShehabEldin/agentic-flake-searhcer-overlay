@@ -9,10 +9,10 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import numpy as np
-from PyQt5.QtCore import QUrl
+from PyQt5.QtCore import QUrl, Qt, QSize
 from PyQt5.QtTest import QTest
 from PyQt5.QtWebSockets import QWebSocket
 
@@ -128,9 +128,12 @@ class OperatorWorkflow(unittest.TestCase):
         self.serial = session.enter_context(patch("flake_searcher.agent_port.serial.Serial", return_value=self.port))
         self.open_call()
 
-    def say(self, text, role="user"):
+    def say(self, text, role="user", *, paired=False):
         item = dict(id=str(next(self.ids)), realtimeSessionId="call", type="transcriptSegment",
                     role=role, text=text)
+        if paired:
+            self.r.from_codex(dict(method="thread/realtime/item/started",
+                                   params=dict(threadId=self.r.thread, item=dict(item, text=""))))
         self.r.from_codex(dict(method="thread/realtime/item/completed",
                                params=dict(threadId=self.r.thread, item=item)))
 
@@ -149,9 +152,9 @@ class OperatorWorkflow(unittest.TestCase):
         self.say("Approve " + " ".join(self.v.code))
         self.assertIsNone(self.v.code)
 
-    def setup_motion(self):
-        self.say("Set up motion with 10000 steps")
-        self.say("The path is clear")
+    def setup_motion(self, *, paired=False):
+        self.say("Set up motion with 10000 steps", paired=paired)
+        self.say("The path is clear", paired=paired)
         self.assertTrue(self.v.valid(), self.p.log.toPlainText()[-700:])
 
     def test_conversation_to_interrupted_search_and_return(self):
@@ -205,11 +208,11 @@ class OperatorWorkflow(unittest.TestCase):
             self.assertFalse(self.voice.mic.called or self.voice.listen.called)
             self.assertNotEqual((mc.get_x(), mc.get_y()), (5, 10))
             self.restarted_after_stop = not self.r.realtime
-            if self.restarted_after_stop:
-                # Normal user action to start another call, with the provider handshake stubbed.
-                self.r.thread, self.r.active = "fixture", True
-                self.r.identity, self.r.proc = self.r.current(), Mock()
-                self.open_call()
+            self.assertFalse(self.restarted_after_stop, "Motion Stop ended Live Audio")
+            self.assertTrue(self.r.browser_voice.live)
+            self.assertTrue(self.p.hands_free.isChecked())
+            self.say(stale)
+            self.assertIsNone(self.p.travel.active)
             self.setup_motion()
             self.say("Go to flake 1")
             self.approve()
@@ -246,3 +249,220 @@ class OperatorWorkflow(unittest.TestCase):
             self.idle()
             self.assertEqual(self.port.writes, manual * 2)
             self.assertEqual(mc.get_y(), 34)
+
+    def test_interruptions_across_tabs_and_repeated_stops(self):
+        """One call, multiple reviews and stops, including a stale command after each."""
+        with ExitStack() as session:
+            self.fresh_window(session)
+            p, v, win = self.p, self.v, self.p.host
+            self.say("connect stage")
+            mc = self.stage.motion_controller
+            p.axes.binding, p.axes.mapping = mc.connection_id, Axes("right", "up")
+            bridge = self.r.browser_voice
+            p.entry.setText("unsent note")
+            for i, stop in enumerate(("Stop motion", "stop scan", "Stop!", "Stop the stage", "browser")):
+                with self.subTest(stop=stop):
+                    self.setup_motion()
+                    stale = "Stage " + v.prefix + " right"
+                    self.say("Regular scan three by one and photos only")
+                    code = v.code
+                    self.assertTrue(code)
+                    if stop == "browser":
+                        bridge.receive(bridge.page, "stage-stop")
+                    else:
+                        self.say(stop)
+                    self.say("Stop")
+                    self.assertIsNone(v.scope)
+                    self.assertIsNone(v.code)
+                    self.say("Approve " + code)
+                    self.say(stale)
+                    self.assertIsNone(self.scan.worker)
+                    self.assertFalse(self.port.writes)
+                    self.assertTrue(bridge.live)
+                    self.assertIs(self.r.browser_voice, bridge)
+                    self.assertTrue(p.hands_free.isChecked())
+                    self.say("Mute replies")
+                    self.assertFalse(p.call_speak.isChecked())
+                    for tab in (self.stage, win.A_Eye_Tab, self.scan, win.ai_tab, p):
+                        win.tab_widget.setCurrentWidget(tab)
+                        QTest.qWait(10)
+                        self.assertTrue(win.end_call.isVisible())
+                        self.assertIs(self.r.browser_voice, bridge)
+                    self.say("Speak replies")
+                    self.assertTrue(p.call_speak.isChecked())
+                    self.assertEqual(p.entry.text(), "unsent note")
+            self.say("End voice")
+            self.assertFalse(self.r.realtime)
+            self.assertFalse(win.end_call.isVisible())
+            self.assertFalse(self.port.writes)
+
+    def test_panel_stop_during_speed_ack_blocks_queue_hold_and_arrows(self):
+        from threading import Event
+        with ExitStack() as session:
+            self.fresh_window(session)
+            self.say("Connect stage")
+            win = self.p.host
+            for tab, mode in ((self.stage, "queued"), (self.scan, "hold"),
+                              (self.stage, "arrows"), (self.scan, "queued"), (self.stage, "hold"),
+                              (self.stage, "switch"), (self.scan, "switch")):
+                with self.subTest(tab=type(tab).__name__, mode=mode):
+                    win.tab_widget.setCurrentWidget(tab)
+                    before = len(self.port.writes)
+                    waiting, release = Event(), Event()
+                    read = self.port.readline
+
+                    def delayed():
+                        waiting.set()
+                        release.wait(4)
+                        return read()
+
+                    with patch.object(self.port, "readline", delayed):
+                        try:
+                            if mode == "queued":
+                                tab.xp.click()
+                                tab.yp.click()
+                            elif mode in ("hold", "switch"):
+                                tab.xpp.pressed.emit()
+                            else:
+                                tab.arrows_ctrl_chkBx.setChecked(True)
+                                QTest.keyPress(tab, Qt.Key_Right)
+                            self.wait(waiting.is_set)
+                            if mode == "queued":
+                                win.stop_shortcut.activated.emit()
+                            elif mode == "switch":
+                                win.tab_widget.setCurrentWidget(self.p)
+                            elif mode == "hold":
+                                self.say("Stop")
+                            else:
+                                self.r.browser_voice.receive(self.r.browser_voice.page, "stage-stop")
+                            cancelled = not tab._continuous_active and not tab._move_queue and not self.stage._held_keys
+                        finally:
+                            tab.xpp.released.emit()
+                            QTest.keyRelease(tab, Qt.Key_Right)
+                            release.set()
+                        self.wait(lambda: not tab._workers and not tab._worker_busy)
+                    self.assertTrue(cancelled)
+                    self.assertEqual(len(self.port.writes[before:]), 1)
+                    self.assertTrue(self.port.writes[before].startswith("S "))
+                    self.assertTrue(self.stage._controller_ready())
+                    self.assertTrue(self.r.realtime)
+            self.stage.xp.click()
+            self.wait(lambda: not self.stage._workers)
+            self.assertEqual(self.stage.motion_controller.get_x(), 5)
+
+    def test_visible_stop_and_end_voice_have_separate_effects(self):
+        with ExitStack() as session:
+            self.fresh_window(session)
+            p, win = self.p, self.p.host
+            self.say("Connect stage")
+            bridge = self.r.browser_voice
+            self.assertEqual(p.hands_free.accessibleName(), "End voice")
+            self.assertEqual(win.end_call.text(), "End voice")
+            self.assertIn("microphone", win.end_call.toolTip())
+            for size in (QSize(320, 240), QSize(1220, 840)):
+                win.resize_capture_frame(size)
+                QTest.qWait(30)
+                origin = win.image_frame_manager.region()
+                for tab in (self.stage, win.A_Eye_Tab, win.ai_tab, self.scan, p):
+                    with self.subTest(size=size, tab=type(tab).__name__):
+                        win.tab_widget.setCurrentWidget(tab)
+                        # Stand in for an interruptible manual scan. Real scans and files
+                        # are separately exercised in ScanIntegrationTests.
+                        with patch.object(self.scan, "worker", SimpleNamespace(rendering=False)), \
+                                patch.object(self.scan, "stop_scan") as stop:
+                            self.scan.stop_btn.setEnabled(True)
+                            self.scan.stop_btn.setText("Stop scan")
+                            win.sync_motion_stop()
+                            p.refresh()
+                            QTest.qWait(20)
+                            target = (p.stop if tab is p else self.scan.stop_btn
+                                      if tab is self.scan else win.other_stop)
+                            for button in (target, win.end_call):
+                                self.assertTrue(button.isVisible() and button.isEnabled())
+                                self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()))
+                                self.assertIs(win.childAt(button.mapTo(win, button.rect().center())), button)
+                            self.assertEqual(target.text(), "Stop scan")
+                            self.assertEqual(origin, win.image_frame_manager.region())
+                            QTest.mouseClick(target, Qt.LeftButton)
+                            stop.assert_called_once()
+                            self.assertTrue(self.r.realtime)
+                            self.assertIs(self.r.browser_voice, bridge)
+                        self.scan.stop_btn.setEnabled(False)
+            win.end_call.click()
+            self.assertFalse(self.r.realtime)
+            self.assertFalse(p.hands_free.isChecked())
+            self.assertEqual(p.hands_free.accessibleName(), "Start voice")
+            self.assertFalse(self.port.writes)
+
+    def test_cancel_reply_does_not_execute_draft(self):
+        with ExitStack() as session:
+            self.fresh_window(session)
+            p, r = self.p, self.r
+            win = p.host
+            win.end_call.click()
+            r.busy = True
+            p.busy(True)
+            self.assertEqual(p.send_btn.text(), "Cancel reply")
+            with patch.object(p, "stop_scan") as stop, patch.object(r, "cancel_reply") as cancel:
+                for text in ("stop", "move up", "connect stage", "Stop sharing", "a new question"):
+                    p.entry.setText(text)
+                    p.send_btn.click()
+                    self.assertEqual(p.entry.text(), text)
+                    cancel.assert_called_once()
+                    cancel.reset_mock()
+                    stop.assert_not_called()
+                    self.serial.assert_not_called()
+            r.busy = False
+            p.busy(False)
+            self.assertEqual(p.send_btn.text(), "Send")
+
+    def test_reordered_interruptions_never_replay_a_review(self):
+        """Exercise all ordered triples in one call, checking each intermediate state."""
+        from itertools import permutations
+        with ExitStack() as session:
+            self.fresh_window(session)
+            p, win, v = self.p, self.p.host, self.v
+            self.say("Connect stage")
+            mc = self.stage.motion_controller
+            p.axes.binding, p.axes.mapping = mc.connection_id, Axes("right", "up")
+            bridge = self.r.browser_voice
+            self.completed_paths = 0
+            for path in permutations(("stop", "gap", "tab", "speed"), 3):
+                with self.subTest(path=path):
+                    self.setup_motion(paired=True)
+                    command = f"Stage {v.prefix} up"
+                    self.say("Regular scan three by one and photos only", paired=True)
+                    self.assertTrue(v.code)
+                    late = "Approve " + v.code
+                    for event in path:
+                        if event == "stop":
+                            self.say("stop")
+                        elif event == "gap":
+                            bridge.receive(bridge.page, "listening-gap")
+                            bridge.receive(bridge.page, "listening-resumed")
+                            # A delayed completion alone cannot resume control after a gap.
+                            self.say("Set up motion with 10000 steps")
+                            self.assertIsNone(v.spoken.pending)
+                        elif event == "tab":
+                            win.tab_widget.setCurrentWidget(self.stage)
+                            win.tab_widget.setCurrentWidget(p)
+                        else:
+                            box = self.stage.x_speed_bx
+                            box.setValue(.12 if box.value() != .12 else .14)
+                        p.refresh()
+                        self.assertIsNone(v.scope)
+                        self.assertIsNone(v.code)
+                        self.say(late, paired=True)
+                        self.say(command, paired=True)
+                        QTest.qWait(5)
+                        self.assertFalse(self.port.writes)
+                        self.assertIsNone(self.scan.worker)
+                        self.assertIsNone(p.travel.active)
+                        self.assertIs(self.r.browser_voice, bridge)
+                        self.assertTrue(bridge.live)
+                    self.completed_paths += 1
+            self.assertEqual(self.completed_paths, 24)
+            self.setup_motion(paired=True)
+            self.say(f"Stage {v.prefix} right", paired=True)
+            self.idle()
+            self.assertEqual((mc.get_x(), mc.get_y()), (5, 0))

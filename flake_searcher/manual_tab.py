@@ -234,6 +234,9 @@ class ManualTab(QWidget):
         worker.start()
 
     def _on_arrows_done(self):
+        if self.sender() and self.sender().cancelled.is_set():
+            self.show_coords()
+            return
         if self._arrows_running and self._held_keys:
             self._fire_arrows()
         else:
@@ -356,10 +359,24 @@ class ManualTab(QWidget):
         worker.start()
 
     def _on_continuous_done(self):
+        if self.sender() and self.sender().cancelled.is_set():
+            self.show_coords()
+            return
         if self._continuous_active:
             self._fire_continuous()
         else:
             self.show_coords()
+
+    def hideEvent(self, event):
+        # A hidden tab can miss the key or button release.
+        if self._continuous_active or self._arrows_running:
+            self.stop_jogs()
+        super().hideEvent(event)
+
+    def stop_jogs(self):
+        MotionWorker.stop_jogs(self)
+        self._held_keys.clear()
+        self._arrows_running = False
 
     def _stop_continuous(self):
         self._continuous_active = False

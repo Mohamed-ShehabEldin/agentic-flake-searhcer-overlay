@@ -94,10 +94,26 @@ class MotionWorker(QThread):
     def __init__(self, fn):
         super().__init__()
         self.fn = fn
+        self.cancelled = threading.Event()
+
+    @staticmethod
+    def stop_jogs(panel):
+        # Manual steps and holds in both panels use separate MotionWorkers.
+        # Never clear a previous worker's cancellation when a new jog starts.
+        panel._continuous_active = False
+        panel._move_queue.clear()
+        for worker in panel._workers:
+            worker.cancelled.set()
+
+    @staticmethod
+    def cancelled_here():
+        worker = QThread.currentThread()
+        return isinstance(worker, MotionWorker) and worker.cancelled.is_set()
 
     def run(self):
         try:
-            self.fn()
+            if not self.cancelled.is_set():
+                self.fn()
         except Exception as e:
             print(f"[MotionWorker] {e}")
             self.failed.emit(str(e))
@@ -335,6 +351,8 @@ class MotionController:
         with self._transaction_lock:
             self._validate_owner_locked(owner)
             self._require_ready_locked()
+            if MotionWorker.cancelled_here():
+                return
             try:
                 permit = getattr(owner, "voice_permit", None)
                 if permit is not None:
@@ -357,6 +375,8 @@ class MotionController:
                 if eligible and self.ser.in_waiting:
                     raise StageCommunicationError("Unsolicited data before search move.", "unexpected reply")
                 # A stop can arrive while the speed acknowledgement is in flight.
+                if MotionWorker.cancelled_here():
+                    return
                 cancelled = getattr(owner, "motion_cancelled", None)
                 if callable(cancelled) and cancelled():
                     raise MotionBusyError("Move was cancelled before dispatch.")

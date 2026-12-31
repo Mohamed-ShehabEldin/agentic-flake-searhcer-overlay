@@ -269,7 +269,7 @@ class BrowserVoice(QObject):
         if not words or self.closed or not self.speech:
             return
         p = r.panel
-        if words.casefold().strip(" .!?") == "stop listening":
+        if words.casefold().strip(" .!?") in ("stop listening", "end voice", "end conversation", "end chat"):
             r.end_voice()
             return
         if p.requests_stop(words):
