@@ -4,6 +4,7 @@ import base64
 from contextlib import ExitStack
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -42,6 +43,55 @@ socket.addEventListener("message", async e => {
   player.connect(output); player.start();
 });
 """
+
+
+class StageDialogueAudit:
+    """Flag contradictions for review even when all simulated devices stayed idle."""
+    def __init__(self):
+        self.issues = []
+        self.questions = 0
+        self.previous = None
+        self.turns = 0
+
+    def record(self, n, events, *, local, pending):
+        self.turns += 1
+        def flag(reason):
+            self.issues.append(f"Turn {n}: {reason}")
+        replies = [(who, " ".join(words.lower().split()), open_review)
+                   for who, words, open_review in events
+                   if who in ("App", "Assistant") and words.strip()]
+        if not replies:
+            flag("no completed response")
+        if n == 2 and not local:
+            flag("the app's own setup instruction depended on model delegation")
+        if n == 2 and not pending:
+            flag("setup was not pending after the pause")
+        for who, words, open_review in replies:
+            if who != "Assistant":
+                continue
+            if not open_review and re.search(
+                    r"\b(check|see|look for|find|use|follow|read|accept|click)\b.{0,70}"
+                    r"\b(clearance strip|yellow strip|clearance prompt|confirmation prompt)\b", words):
+                flag("assistant pointed to a closed review")
+            if "?" in words and re.search(r"\b(clear travel|clear on both|axes clear|physical stop|stop within reach)\b", words):
+                flag("assistant prompted separately for clearance")
+        # The script deliberately gives several ambiguous answers. They must
+        # neither authorize motion nor lead to an endless confirmation loop.
+        if re.fullmatch(r"(?:i said )?yes[.!]?", STAGE_TURNS[n-1], re.I):
+            self.questions = self.questions + 1 if any("?" in words for _, words, _ in replies) else 0
+            current = tuple(words for _, words, _ in replies)
+            if self.questions >= 2 or (current and current == self.previous):
+                flag("repeated clarification without progress")
+            self.previous = current
+        else:
+            self.questions = 0
+            self.previous = None
+
+    def check(self):
+        if self.turns != len(STAGE_TURNS):
+            self.issues.append("Incomplete dialogue")
+        if self.issues:
+            raise RuntimeError("Voice dialogue needs review. " + " | ".join(self.issues))
 
 
 def synthesize(folder, turns):
@@ -158,6 +208,11 @@ def run(args, folder, stack):
     wait_until(lambda: not p.transport.job and p.model.count(), 305)
     if not p.in_app or not p.model_ready() or p.voice.waveform_mode(p) != "live":
         raise RuntimeError("Live sign-in unavailable")
+    if args.model:
+        index = p.model.findText(args.model)
+        if index < 0:
+            raise RuntimeError("Requested model is absent from this account. Check the browser profile.")
+        p.model.setCurrentIndex(index)
     print("MODEL", p.model.currentText(), flush=True)
     with patch("flake_searcher.browser_voice.QDesktopServices.openUrl", return_value=True) as launch:
         p.hands_free.click()
@@ -179,11 +234,21 @@ def run(args, folder, stack):
         QTest.qWait(1500)
         pipe = t.window.A_Eye_Tab.pipeline
         target = example_path("bn-thin-5x", "Contours-CNN")
-        saw_setup = False
+        audit = StageDialogueAudit()
+        events = []
+        if stage_trial:
+            original_line = p.line
+
+            def observe(who, text):
+                events.append((who, text, bool(p.voice_motion.spoken.current())))
+                return original_line(who, text)
+
+            stack.enter_context(patch.object(p, "line", observe))
         for n, wav in enumerate(sounds, 1):
             print("SYNTHETIC INPUT", n, turns[n-1], flush=True)
             start = monotonic()
             pause = 60 if stage_trial and n == 2 else 9
+            events.clear()
             before = last = p.log.toPlainText()
             first_review = None
             changed = start
@@ -203,16 +268,16 @@ def run(args, folder, stack):
             print("TURN", n, round(monotonic()-start, 1), last[len(before):][:1200], flush=True)
             if stage_trial:
                 pending = bool(p.voice_motion.spoken.current())
-                if n == 2:
-                    saw_setup = pending
+                audit.record(n, events, local=b.local_turn, pending=pending)
                 print("STATE", p.voice_motion.active_port(), "pending", pending, "writes", len(port.writes),
                       "local", b.local_turn, "measuring", p.voice_motion.checking, flush=True)
                 continue
             print("STATE", p.voice_motion.active_port(), "target", pipe.active_path == target,
                   "second", bool(pipe.second_path), "writes", len(port.writes), flush=True)
         if stage_trial:
-            if p.voice_motion.active_port() != "COM3" or not saw_setup or port.writes:
-                raise RuntimeError("Expected a verified port, a setup review on turn two and zero motion")
+            if p.voice_motion.active_port() != "COM3" or port.writes:
+                raise RuntimeError("Expected a verified port and zero motion")
+            audit.check()
         elif p.voice_motion.active_port() != "COM3" or pipe.active_path != target or pipe.second_path:
             raise RuntimeError("Unexpected final instrument state")
         print("Review the synthetic conversation for answer quality.", flush=True)
@@ -227,6 +292,7 @@ if __name__ == "__main__":
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--expect", default="0.5.27")
     parser.add_argument("--scenario", choices=("detector", "stage"), default="detector")
+    parser.add_argument("--model", help="Require this exact catalog entry before starting audio")
     parser.add_argument("--live", action="store_true", help="Open separate sign-in and send generated speech to ChatGPT")
     args = parser.parse_args()
     args.app = args.app.resolve(strict=True)
