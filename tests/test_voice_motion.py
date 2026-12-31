@@ -1210,7 +1210,7 @@ class VoiceMotionTest(TestCase):
             self.assertFalse(self.mc.ser.writes)
 
     def test_voice_clearance_survives_help_and_modal(self):
-        from PyQt5.QtWidgets import QMessageBox
+        from PyQt5.QtWidgets import QDialog
         self.live_input()
         self.prepare_auto()
         with patch.object(self.v, "new_code",return_value="4867"):
@@ -1220,9 +1220,13 @@ class VoiceMotionTest(TestCase):
         self.assertEqual(s.check.steps,(5,5))
         self.live_final("Where should I confirm everything is ready?", "a")
         self.p.dismiss()
-        box = QMessageBox(self.p)
+        # Exercise the real Qt modal guard. An empty QMessageBox crashes
+        # the Windows offscreen plugin before it receives a user turn.
+        box = QDialog(self.p)
+        box.setWindowTitle("Review")
         box.setModal(True)
         box.show()
+        self.assertIs(QApplication.activeModalWidget(), box)
         self.v.refresh()
         self.assertIs(self.v.spoken.pending, s)
         self.live_final("Confirm clearance", "b")
