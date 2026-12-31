@@ -6,7 +6,7 @@ import numpy as np
 from . import field_registration as registration
 from .motion_draft import stage_settings
 from .stage_map import Axes
-from .stage_plans import CHUNK, MAX_JOG
+from .stage_plans import MAX_JOG
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class AxisCheck:
         if (any(not float(n).is_integer() or not 1 <= n <= MAX_JOG for n in counts)
                 or any(not .008 <= s <= .4 for s in speeds)):
             raise ValueError("Set Stage X and Y to 1–6,000 whole steps and 0.008–0.4 rev/s.")
-        return cls(tuple(map(int, counts)), speeds)
+        return cls(tuple(min(1000, int(n)) for n in counts), speeds)
 
     def description(self):
         return ", then ".join(f"{a} +{n} at {s:g} rev/s" for a, n, s in zip("XY", self.steps, self.speeds))
@@ -35,16 +35,10 @@ class AxisCheck:
         sides = []
         for axis, count in zip("XY", self.steps):
             worker.progress.emit("Measuring +" + axis + " with the camera…")
-            # Measure between overlapping fields, even with a large Stage pitch.
-            # Balance the segments to avoid a tiny, unmeasurable last move.
-            parts = (count + 999) // 1000
-            side = None
-            for i in range(parts):
-                remaining = count // parts + int(i < count % parts)
-                observed = self.measure(worker, axis, remaining)
-                if side is not None and observed != side:
-                    raise ValueError("Image direction changed. Directions unconfirmed.")
-                side = observed
+            # One overlapping measurement per axis. A failed check stops the job.
+            side = self.measure(worker, axis, count)
+            worker.guard()
+            worker.measured.emit(f"Two frames agree. Positive {axis} reveals {side}.")
             sides.append(side)
         worker.guard()
         worker.measured_axes = Axes(*sides)
@@ -54,10 +48,8 @@ class AxisCheck:
     def measure(worker, axis, remaining):
         before = worker.read_frame()
         ref = registration.features(before)
-        while remaining:
-            size = min(CHUNK, remaining)
-            worker.move(axis, size)
-            remaining -= size
+        worker.move_span(axis, remaining)
+        worker.progress.emit(f"Checking {axis} against two settled frames…")
         vectors = []
         for wait in (.32, .18):
             worker.halt.wait(wait)

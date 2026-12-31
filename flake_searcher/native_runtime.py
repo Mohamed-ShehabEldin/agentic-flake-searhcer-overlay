@@ -107,6 +107,7 @@ class NativeSession(QObject):
         self.browser_voice = None
         self.live_words = ""
         self.segments = {}
+        self.speech_sequence = 0
         self.live_question = None
         self.proc = self.server = self.temp = self.tools = None
         self.thread = self.turn = self.pending = self.identity = None
@@ -360,13 +361,30 @@ class NativeSession(QObject):
         self.ask(None)
         return self.active and self.realtime
 
+    def speak_status(self, message):
+        """Fixed instrument receipts only. Never create a second user turn."""
+        bridge = self.browser_voice
+        if (not self.realtime or not self.thread or not bridge or not bridge.direct
+                or not bridge.live or bridge.closed or bridge.reconnecting
+                or not self.panel.call_active() or not self.panel.call_speak.isChecked()
+                or getattr(bridge, "status_audio_unavailable", False)):
+            return
+        self.speech_sequence += 1
+        self.rpc(f"stage-status-{self.speech_sequence}", "thread/realtime/appendSpeech",
+                 threadId=self.thread, text=message)
+
     def start_webrtc(self, offer):
         p = self.panel
         self.timer.start(45000)
         self.panel.voice_status("Starting ChatGPT live audio…")
         self.rpc(6, "thread/realtime/start", threadId=self.thread, outputModality="audio", version="v3",
                  transport=dict(type="webrtc", sdp=offer), includeStartupContext=False,
-                 prompt=("Speak naturally and briefly. Follow the speaker's language as it changes. "
+                 prompt=("You are Agentic Flake Searcher, the assistant inside an optical microscope app. "
+                         "Stage, motors and controller mean this microscope's XY stage, even after small talk. "
+                         "For an instrument request, delegate before responding. Do not narrate intentions. "
+                         "Connection only checks the firmware. Never start calibration on a connection request. "
+                         "For connection questions report experiment.voice.last_connection_check. "
+                         "Speak naturally and briefly. Follow the speaker's language as it changes. "
                          "Allow interruptions. Delegate app requests to "
                          "the backing agent. Never claim a motor moved without its result. "
                          "For hardware, read experiment before speaking about progress. Never say connecting, "
@@ -521,6 +539,8 @@ class NativeSession(QObject):
             p.log.stream_reply(params.get("delta", params.get("text")))
         elif kind == "transcript/done" and params.get("role") == "assistant":
             p.log.discard_reply()
+            if not isinstance(params.get("text"), str) or not params["text"].strip():
+                return
             p.line("Assistant", params["text"])
             if self.live_question and isinstance(params["text"], str):
                 self.remember_pair(self.live_question, params["text"])
@@ -1028,6 +1048,11 @@ class NativeSession(QObject):
                 self.write(dict(id=i, result=dict(success=not r["isError"],contentItems=items)))
             self.deliver_tool(r, send)
         elif not method:
+            if isinstance(i, str) and i.startswith("stage-status-"):
+                if "error" in event and self.browser_voice and not getattr(self.browser_voice, "status_audio_unavailable", False):
+                    self.browser_voice.status_audio_unavailable = True
+                    self.panel.line("App", "Spoken stage updates unavailable. Results remain in chat.")
+                return
             if i == 5:
                 if self.cancelling and "error" in event:
                     self.fail("The runtime could not confirm cancellation.")

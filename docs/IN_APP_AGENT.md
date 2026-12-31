@@ -37,8 +37,9 @@ offline. Review adds a spoken confirmation for detector changes.
 
 Start the waveform with B, C or D. When a reset is safe, say “connect stage” in Direct.
 Say “read stage settings”, then “set up motion” or “check motor directions”
-to measure both axes from the live view. Review the travel area and speak
-the displayed clearance code. You can also choose **Connect · reset…** or
+to measure both axes from the live view. After checking the travel area,
+say “The path is clear” in Direct. Review mode uses a displayed clearance code.
+You can also choose **Connect stage** or
 [Set up motion…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
 “Could you do just the first row, eight pictures across?” can produce a grid
 proposal. “Actually make that six” can revise it. Verify the latest route in
@@ -144,9 +145,10 @@ works, check the stage and request a fresh preview before taking action.
   The agent can also offer a JavaScript calculation. Check its source before allowing
   it to run in a separate Qt engine with no application bindings and a four-second
   timeout. Shell access, arbitrary file management and general typing are unavailable.
-- When the agent requests a stage connection, choose the port once. The agent
-  receives the connection result. A jog, axis check or boundary preview that
-  needs the connection can continue immediately to review. Opening a port can reset the controller.
+- Direct checks eligible stage adapters in sequence. A connection request
+  ends after verification. A first jog can start discovery without queuing
+  a move. Ask why a connection failed for the last local check. Review mode
+  provides manual selection. Opening a port can reset the controller.
   A verified greeting establishes neither absolute position nor axis orientation.
   For a [chip edge or corner](AGENT_GUIDE.md#find-a-chip-corner), the agent can
   prepare the existing local camera-guided search. Confirm directions first.

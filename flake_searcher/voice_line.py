@@ -169,10 +169,7 @@ class LineRoute:
             motor, steps = axes.command(*moves[0])
             worker.approach_factor = self.speed_factor
             worker.progress.emit(f"Moving {self.line.direction} · {self.line.steps-self.remaining} / {self.line.steps}")
-            while steps:
-                chunk = max(-10, min(10, steps))
-                worker.move(motor, chunk)
-                steps -= chunk
+            worker.move_span(motor, steps)
 
 
 def shortcut(words):

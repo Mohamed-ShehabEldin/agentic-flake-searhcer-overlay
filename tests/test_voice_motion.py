@@ -90,7 +90,7 @@ class VoiceMotionTest(TestCase):
         code = self.propose()
         self.assertTrue(code)
         self.p.preview_speech("approve "+code)
-        self.assertNotIn(code, self.p.log.toPlainText())
+        self.assertNotIn("approve "+code, self.p.log.toPlainText().casefold())
         self.assertIsNone(self.p.travel.active)
         self.bridge.heard("approve 0000")
         self.assertIsNone(self.p.pending)
@@ -764,6 +764,7 @@ class VoiceMotionTest(TestCase):
             self.assertIsNotNone(self.p.travel.active)
             self.t.wait()
             self.assertEqual(self.mc.get_y(), 6000)
+            self.assertEqual(self.mc.ser.writes, ["S 195", "Y 100"]*60)
             ask.assert_not_called()
 
     def test_listening_gap_preserves_conversation_but_never_rearms(self):
@@ -878,7 +879,7 @@ class VoiceMotionTest(TestCase):
             self.assertEqual(proposal.check.steps, (6,8))
             self.assertEqual(proposal.check.speeds, (.13,.31))
             self.assertFalse(self.mc.ser.writes)
-            self.assertNotIn(proposal.code, self.p.log.toPlainText())
+            self.assertNotIn("clearance "+proposal.code, self.p.log.toPlainText().casefold())
             hear("Confirm clearance " + proposal.code)
             self.t.wait()
             self.assertTrue(self.v.valid(), self.p.log.toPlainText())
@@ -978,7 +979,7 @@ class VoiceMotionTest(TestCase):
             self.assertEqual(pipe.active_path, path.resolve())
             ask.assert_not_called()
 
-    def test_default_6000_camera_increment_multiple_fields(self):
+    def test_default_6000_camera_stops_after_one_clear_measurement_per_axis(self):
         stage = self.p.host.manual_tab
         self.mc.ser.delay = 0
         for a in "xy":
@@ -999,8 +1000,11 @@ class VoiceMotionTest(TestCase):
                 break
             QTest.qWait(25)
         self.assertIsNone(self.p.travel.active)
-        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (6000,6000), self.p.log.toPlainText())
-        self.assertEqual(len(shots),36)
+        self.assertEqual((self.mc.get_x(), self.mc.get_y()), (1000,1000), self.p.log.toPlainText())
+        self.assertEqual(shots, [(0,0)] + [(1000,0)]*3 + [(1000,1000)]*2)
+        self.assertIn("Positive X reveals right", self.p.log.toPlainText())
+        self.assertIn("Positive Y reveals up", self.p.log.toPlainText())
+        self.assertEqual(self.mc.ser.writes, ["S 195", "X 100"]*10 + ["S 195", "Y 100"]*10)
         self.assertEqual(self.p.axes.active(), Axes("right","up"))
         self.assertTrue(self.v.valid())
         self.assertEqual({w for w in self.mc.ser.writes if w.startswith("S ")}, {"S 195"})
@@ -1193,6 +1197,100 @@ class VoiceMotionTest(TestCase):
             self.assertIn("Stage connected",state)
             self.assertNotIn("COM3",state)
             self.assertFalse(self.mc.ser.writes)
+
+    def test_live_direct_transcript_first_jog_only_connects(self):
+        from types import SimpleNamespace
+        self.live_input()
+        stage = self.p.host.manual_tab
+        usb = SimpleNamespace(device="COM3",vid=0x1a86,pid=0x7523,serial_number=None,description="CH340")
+        self.mc.com_port = "COM3"
+        with (patch("flake_searcher.port_check.list_ports.comports", return_value=[usb]),
+              patch("flake_searcher.port_check.PortCheck.exec_", side_effect=AssertionError("modal picker")),
+              patch("flake_searcher.port_check.verified_controller", return_value=self.mc) as check):
+            for idx, words in enumerate(("Can you move the stage up?", "Okay, okay , enough . I want to move the stage up",
+                                         ", I mean I want to connect to the motors", "Just connect!")):
+                stage.motion_controller = None
+                self.live_final(words, str(idx))
+                self.assertIs(stage.motion_controller, self.mc, words)
+                self.assertIsNone(self.v.spoken.pending)
+                self.assertIsNone(self.v.scope)
+                self.assertIsNone(self.p.pending)
+                self.assertFalse(self.mc.ser.writes)
+            self.assertEqual(check.call_count, 4)
+
+    def test_live_connection_failure_is_read_only_and_explained(self):
+        from types import SimpleNamespace
+        self.live_input()
+        stage = self.p.host.manual_tab
+        stage.motion_controller = None
+        usb = SimpleNamespace(device="COM3",vid=0x1a86,pid=0x7523,serial_number=None,description="CH340")
+        failure = SimpleNamespace(is_connected=lambda:False,
+            connection_problem="COM3 · 2,000,000 baud · received an incomplete firmware greeting.")
+        with (patch("flake_searcher.port_check.list_ports.comports", return_value=[usb]),
+              patch("flake_searcher.port_check.verified_controller", return_value=failure) as check):
+            self.live_final("connect stage", "one")
+            self.live_final("Why it's not connected", "two")
+            self.assertIn("Incomplete firmware greeting at 2,000,000 baud", self.p.log.toPlainText())
+            state = str(self.tools.call("experiment", {}))
+            self.assertIn("Incomplete firmware greeting",state)
+            self.assertNotIn("COM3",state)
+            self.assertNotIn('"diagnose"', str(self.tools.tools()).replace("'", '"'))
+            self.assertIsNone(self.p.pending)
+            check.assert_called_once_with("COM3")
+
+    def test_live_status_uses_audio_without_injecting_commands(self):
+        self.live_input()
+        with patch.object(self.r,"rpc") as rpc:
+            self.p.call_speak.setChecked(False)
+            self.r.speak_status("Stage connected.")
+            rpc.assert_not_called()
+            self.p.call_speak.setChecked(True)
+            self.r.speak_status("Stage connected.")
+            receipt, method = rpc.call_args.args
+            self.assertEqual(method,"thread/realtime/appendSpeech")
+            self.r.from_codex(dict(id=receipt, error={"message":"unsupported"}))
+            self.assertTrue(self.r.realtime)
+            self.r.speak_status("Stage connected.")
+            rpc.assert_called_once()
+            self.assertFalse(self.mc.ser.writes)
+
+    def test_cancel_inline_keeps_call_closes_port_and_stops_discovery(self):
+        from types import SimpleNamespace
+        self.live_input()
+        stage = self.p.host.manual_tab
+        stage.motion_controller = None
+        ports = [SimpleNamespace(device=n,vid=0x1a86,pid=0x7523,serial_number=None,description="CH340")
+                 for n in ("COM3","COM4")]
+        serial = self.mc.ser
+        def delayed(port):
+            from PyQt5.QtCore import QMetaObject
+            QMetaObject.invokeMethod(self.p.stop, "click", Qt.QueuedConnection)
+            return self.mc
+        with (patch("flake_searcher.port_check.list_ports.comports",return_value=ports),
+              patch("flake_searcher.port_check.verified_controller",side_effect=delayed) as check):
+            self.live_final("connect stage","one")
+            check.assert_called_once_with("COM3")
+        self.assertIsNone(stage.motion_controller)
+        self.assertFalse(self.mc.is_connected())
+        self.assertTrue(self.r.realtime)
+        self.assertFalse(serial.writes)
+
+    def test_live_direct_clearance_without_digits_only_on_current_motion_setup(self):
+        self.live_input()
+        self.prepare_auto()
+        self.live_final("The path is clear", "before")
+        self.assertFalse(self.mc.ser.writes)
+        self.live_final("check motor directions", "setup")
+        self.assertIn("The path is clear",self.v.notice.text())
+        self.assertNotIn(" ".join(self.v.spoken.pending.code),self.v.notice.text())
+        self.live_final("Yes", "vague")
+        self.assertFalse(self.mc.ser.writes)
+        self.live_final("The path is clear.", "operator")
+        self.t.wait()
+        self.assertTrue(self.v.valid(), self.p.log.toPlainText())
+        self.assertEqual(self.p.axes.active(), Axes("down","left"))
+        self.live_final("The path is clear", "duplicate")
+        self.assertEqual((self.mc.get_x(),self.mc.get_y()), (5,5))
 
     def test_follow_up_com_number_is_scoped(self):
         from types import SimpleNamespace

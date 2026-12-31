@@ -406,7 +406,11 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    “move left” or “move right” request. No movement is queued across a reset.
    If the port is busy, check for a minimized copy of Agentic holding it.
    If prompted for a port, answer “COM three” within 45 seconds. You can also say “connect COM three” or
-   use **Connect · reset…** to select idle, reset-safe ports. Agentic listens
+   use **Connect stage** to start discovery. **Cancel check** ends discovery.
+   For a manual port selection use Stage. Both launch paths read
+   `stage-baud.txt` in the user's Agentic Flake Searcher folder if present.
+   Use plain text `250000` for a Nano configured for 250,000 baud.
+   An explicit launcher rate or Expert selection takes precedence. Agentic listens
    for the exact firmware greeting. It sends no motor commands.
 
    If COM3 is dedicated to this stage, “connect and remember COM three” saves
@@ -419,8 +423,9 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    revolutions per second”. “Set up motion” uses those panel values.
    To remeasure even a known mapping say “check motor directions”.
    Add “with 12000 steps each way for 10 minutes” only if that entire
-   area is clear. Check the displayed summary, then say “confirm clearance”
-   and its four digits, or “cancel”. The yellow strip above the message field
+   area is clear. Check the displayed summary. In Direct, say “The path
+   is clear” or “cancel”. In Review, say “confirm clearance” with the four
+   displayed digits, or “cancel”. Connection alone needs neither. The yellow strip above the message field
    stays available for two minutes during questions. Changes to the stage,
    view or connection cancel it. A dialog must close before movement can start.
    The default proposal is ±1,000,000 steps on each axis. This is a software
@@ -436,9 +441,9 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    Check the entire rectangle, allowing for backlash. For edges or smart scans,
    click bare chip and verify the green mask. If directions are unknown, use a
    textured field. **Start direction check** moves positive X then positive Y
-   by the displayed Stage amounts up to 6,000 steps per axis. Each segment
-   covers at most 1,000 steps. Two settled measurements must agree on
-   direction for each segment. The stage stays at its new counts. The mapping
+   once each at the Stage speed for that axis. Each measurement uses
+   the smaller of its Stage step and 1,000 steps. Two settled frames must
+   agree with the baseline comparison before the next axis can start. The stage stays at its new counts. The mapping
    lasts for this connection. Failed checks end access without a retry.
 4. Choose **Review each route** or **Direct commands**. With known directions,
    **Enable XY** starts the session without moving. Say **stop** to end travel.

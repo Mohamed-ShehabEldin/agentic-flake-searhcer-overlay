@@ -273,7 +273,8 @@ exceptions. Keep the original tabs useful for manual work.
   or iterates known stages and eligible Arduino and Nano USB adapters on a
   Direct request. Recheck identity before and after, skip built-in ports,
   and stop on the first firmware match. Stage and Agent share one receive-only check and baud
-  override. Keep fragmented reads within one open and a four-second
+  override. Direct uses an inline cancellable check. Preserve the per-machine
+  stage-baud.txt fallback across both launchers. Keep fragmented reads within one open and a four-second
   deadline. Never queue movement across connection or retry a fault.
   Direct accepts typed or final voice requests locally. Bind Live Audio control
   to the active signed-in bridge, current thread and valid local state.
@@ -289,8 +290,13 @@ exceptions. Keep the original tabs useful for manual work.
   settings, view, controller and position. Keep it for up to 120 seconds during
   ordinary dialogue. Revalidate before execution. Default reviewed travel is
   independent of pitch and uses DEFAULT_SEARCH_STEPS. Keep digits out of synthesized
-  speech. auto_axes.py measures X then Y in segments up to 1,000 steps
-  using each Stage increment and speed inside the local setup grant.
+  speech. Direct motion setup alone accepts an explicit clearance sentence
+  in the live pending review. A connection request never starts setup.
+  auto_axes.py measures X then Y once each using the Stage speed and
+  at most 1,000 steps. Require both settled comparisons on each axis.
+  Keep status speech separate from user input. Voice moves may group
+  same-direction XY packets up to 100 steps, with a fresh permit check
+  before and after every speed acknowledgment.
   voice_workflow.py handles local final speech for detectors, focus, results,
   scan edits, alerts and chat controls without a stage. Keep model tools
   limited to bundled detectors. voice_detectors.py also accepts direct

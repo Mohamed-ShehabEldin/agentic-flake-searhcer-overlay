@@ -16,6 +16,27 @@ from flake_searcher.motion_controller import (
 )
 
 
+class StageBaudTest(unittest.TestCase):
+    def test_machine_setting_shared_across_launchers(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from pathlib import Path
+        import os
+        from flake_searcher.motion_controller import stage_baud
+        with TemporaryDirectory() as tmp, patch("pathlib.Path.home", return_value=Path(tmp)), patch.dict(os.environ):
+            os.environ.pop("FLAKE_STAGE_BAUD", None)
+            self.assertEqual(stage_baud(), 2000000)
+            path = Path(tmp) / "Agentic Flake Searcher" / "stage-baud.txt"
+            path.parent.mkdir()
+            path.write_bytes(b"250000\r\n")
+            self.assertEqual(stage_baud(), 250000)
+            path.write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                stage_baud()
+            os.environ["FLAKE_STAGE_BAUD"] = "2000000"
+            self.assertEqual(stage_baud(), 2000000)
+
+
 def speed_ack(delay=195):
     rps = 1_000_000 // (2 * delay * 6400)
     return f"Speed set: stepDelay={delay}us (~{rps} rev/s)\n".encode()

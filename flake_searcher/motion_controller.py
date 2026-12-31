@@ -3,6 +3,7 @@ import os
 import numbers
 import threading
 import time
+from pathlib import Path
 from dataclasses import dataclass
 
 from PyQt5.QtCore import QThread, pyqtSignal
@@ -11,7 +12,15 @@ import serial
 
 
 def stage_baud():
-    value = os.getenv("FLAKE_STAGE_BAUD", "2000000")
+    value = os.getenv("FLAKE_STAGE_BAUD")
+    if value is None:
+        # Per-PC setting survives switching versions, including --choose.
+        try:
+            value = (Path.home() / "Agentic Flake Searcher" / "stage-baud.txt").read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            value = "2000000"
+        except (OSError, UnicodeError) as exc:
+            raise ValueError("Cannot read stage-baud.txt. Check the local stage setting.") from exc
     if value not in ("2000000", "250000"):
         raise ValueError("Use 2000000 or 250000 baud with matching firmware.")
     return int(value)

@@ -322,6 +322,8 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertEqual(params["version"], "v3")
         self.assertIn("tungsten diselenide", params["prompt"])
         self.assertFalse(params["includeStartupContext"])
+        self.assertIn("Agentic Flake Searcher", params["prompt"])
+        self.assertIn("XY stage", params["prompt"])
         r.audio_event("sdp", {"sdp":"answer"})
         self.assertEqual(messages, ["ready"])
         r.audio_event("started", {})

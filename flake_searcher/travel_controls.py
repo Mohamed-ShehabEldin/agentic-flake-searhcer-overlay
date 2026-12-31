@@ -198,7 +198,7 @@ class Supervisor(QObject):
         if not self.active:
             return
         if (not self.panel.isVisible() or self.host.isMinimized()
-                or ((self.active.search or self.active.smart or self.active.line) and self.view_key() != self.capture_area)):
+                or ((self.active.search or self.active.smart or self.active.line or self.active.axis_check) and self.view_key() != self.capture_area)):
             self.stop()
         else:
             self.active.pulse()
@@ -384,6 +384,7 @@ class Supervisor(QObject):
         scan.start_btn.setEnabled(False)
         job.capture.connect(self.capture)
         job.progress.connect(self.panel.live.setText)
+        job.measured.connect(self.report_measurement)
         job.finished.connect(self.finished)
         self.timer.start()
         self.panel.live.setText("Focusing…" if sweep else "Stage moving…")
@@ -398,6 +399,13 @@ class Supervisor(QObject):
                               f"(up to {search.increments[motor]} steps at {search.speeds[motor]:g} rev/s)")
             return f"Finding {search.corner}. Use Stop or Esc. Reviewed travel " + " then ".join(bounds) + "."
         return "Moving. Use Stop or Esc to interrupt."
+
+    def report_measurement(self, message):
+        job = self.sender()
+        if job is self.active and job.axis_check and not job.halt.is_set():
+            self.panel.line("App", message)
+            if message.startswith("Two frames agree. Positive X"):
+                self.panel.native.speak_status(message)
 
     def capture(self):
         worker = self.sender()
@@ -419,6 +427,12 @@ class Supervisor(QObject):
         self.timer.stop()
         self.active = None
         self.panel.voice_motion.completed(job)
+        if job.axis_check:
+            axes = self.panel.axes.active()
+            if job.ok and axes and self.panel.voice_motion.valid():
+                self.panel.native.speak_status("Direction check complete. " + axes.describe())
+            else:
+                self.panel.native.speak_status("Direction check stopped. No new mapping applied.")
         stage, scan = self.host.manual_tab, self.host.autoscan_tab
         stage.agent_running = False
         stage.set_scan_active(False)
@@ -441,7 +455,7 @@ class Supervisor(QObject):
         elif job.smart:
             self.panel.returns.clear()
         elif not job.search and not job.axis_check and not job.probe and job.executed and not job.sweep and job.mc is scan.mc() and job.mc.is_position_valid():
-            self.remember(state_key(self.host), "travel", tuple(job.executed))
+            self.remember(state_key(self.host), "travel", job.moves if job.voice_packets() and job.moves else tuple(job.executed))
         if job.probe or job.search:
             self.panel.axes.finished(job, self.capture_area)
         elif getattr(job, "check_after", None) and job.ok and not job.halt.is_set():

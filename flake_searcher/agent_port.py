@@ -31,6 +31,25 @@ def ports():
     return {f"{p.device} · {hint(p)} · {p.description}": p.device for p in ranked}
 
 
+def connection_summary(status):
+    """Only pass known diagnosis categories and configured rates to the model."""
+    rate = next((s for s in ("250,000", "2,000,000") if s + " baud" in status), None)
+    suffix = f" at {rate} baud" if rate else ""
+    if "busy or access denied" in status:
+        return "Port busy or access denied. Check for another open session."
+    if "incomplete firmware greeting" in status:
+        return "Incomplete firmware greeting" + suffix + ". Check that Stage baud matches the controller."
+    if "no firmware greeting" in status or "no matching stage firmware greeting" in status:
+        return "No matching firmware greeting" + suffix + ". Check the controller and baud rate."
+    if "No ports detected" in status:
+        return "No serial ports detected. Check the USB connection."
+    if "Available ports include" in status or "No unique saved" in status:
+        return "No eligible stage detected. The app can accept a named port."
+    if "cancelled" in status or "No connection attempted" in status:
+        return "Cancelled or unavailable. No connection established."
+    return "No verified controller. Check the USB cable and firmware settings."
+
+
 def verified_controller(port, factory=None, *, baud=None):
     """One open and one receive-only check. Keep the requested rate for this connection."""
     if baud is not None and baud not in (250000, 2000000):

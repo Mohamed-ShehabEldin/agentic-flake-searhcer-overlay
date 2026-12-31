@@ -131,9 +131,10 @@ class ManualTab(QWidget):
 
     def _refresh_connection_controls(self):
         connected = self._controller_connected()
-        self.stage_rate.setEnabled(not connected and not self._scan_active)
-        self.combo_connect_M.setEnabled(not self._scan_active)
-        self.push_connect_M.setEnabled(not self._scan_active)
+        available = not self._scan_active and not getattr(self, "_checking_port", False)
+        self.stage_rate.setEnabled(not connected and available)
+        self.combo_connect_M.setEnabled(available)
+        self.push_connect_M.setEnabled(available)
         self.push_connect_M.setText("Reconnect" if connected else "Connect")
         self.disconnect_M_btn.setEnabled(connected)
 
@@ -260,6 +261,9 @@ class ManualTab(QWidget):
         from .agent_port import verified_controller
         rate = self.stage_rate.currentData()
         from .port_check import check_one
+        agent = getattr(self.window(), "agent", None)
+        if agent and hasattr(agent, "voice_motion"):
+            agent.voice_motion.connection_result = None
         self._checking_port = True
         self._set_controller_status(f"Checking {comPort} firmware…", "busy")
         try:

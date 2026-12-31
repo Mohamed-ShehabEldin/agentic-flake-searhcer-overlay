@@ -40,7 +40,8 @@ class SpokenSetup:
             return dict(pending=False, status=self.status if not r else "Review expired or setup changed.")
         return dict(pending=True, seconds_left=max(0, int(r.expires-monotonic())),
                     location="Yellow strip above the message field in Agent and in the voice tab",
-                    instruction="Say confirm clearance followed by the four displayed digits, or cancel.",
+                    instruction=("Ask whether the path is clear. Wait for the operator's own clearance statement."
+                                 if r.direct else "Say confirm clearance followed by the four displayed digits, or cancel."),
                     measuring_after_confirmation=bool(r.check), distances=r.distances, minutes=r.minutes)
 
     def clear(self):
@@ -84,12 +85,17 @@ class SpokenSetup:
         self.pending = Review(code, monotonic()+120, identity, p.view_key(), direct,
                               (x,x,y,y), minutes, check, saved)
         v.workflow.reset()
+        if direct:
+            v.show(summary + "\nSay “The path is clear” or “cancel”.")
+            return summary + " Is the path clear? State it clearly or cancel."
         v.show(summary + "\nSay “confirm clearance " + " ".join(code) + "” or “cancel”.")
         return summary + " If verified, say confirm clearance and the displayed digits, or cancel."
 
     def confirm(self, code):
         v, p, r = self.voice, self.p, self.pending
         if self.current() and code is None:
+            if r.direct:
+                return "Setup still pending. Is the path clear? State it clearly or cancel."
             return "Still waiting. Say confirm clearance and all four digits in the yellow strip above the message field."
         if self.current() and not v.idle():
             return "Setup still pending. Finish the open task before confirming. No movement queued."
@@ -115,6 +121,10 @@ class SpokenSetup:
     def handle(self, words):
         v, p = self.voice, self.p
         text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", " ".join(words.casefold().split()).rstrip(".!?"))
+        if (self.pending and self.pending.direct and "?" not in words and text in
+                ("the path is clear", "path is clear", "i confirm clearance", "confirm clearance")):
+            self.status = self.confirm(self.pending.code)
+            return self.status
         text = re.sub(r"^(?:(?:please|can you|could you|would you) )+", "", text).removesuffix(" please")
         text = re.sub(r"^confirm clearance[:,]?\s*", "confirm clearance ", text).rstrip()
         if text.startswith("confirm clearance "):

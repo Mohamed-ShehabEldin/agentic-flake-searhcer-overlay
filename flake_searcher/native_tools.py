@@ -156,13 +156,14 @@ class NativeTools(InstrumentTools):
                  "Only for 'keep going' with voice clearance, use 0 for one bounded leg.",
                  direction=dict(type="string", enum=["left","right","up","down","+X","-X","+Y","-Y"]),
                  steps=dict(type="integer")),
-            spec("controls", "Offer a local app control for operator review. Connect opens the port chooser "
-                 "and returns the actual result. Other controls are offers. Do not poll pending controls. "
+            spec("controls", "Offer a local app control for operator review. For connection problems read experiment and "
+                 "last_connection_check. Direct voice discovery runs locally. Only use recheck_missed_flake "
+                 "for a flake missed by the detector. Other controls are offers. Do not poll pending controls. "
                  "For one pass use seek_edge (first edge) or seek_base (full off-chip field). "
                  "Use smart_visit to offer Smart Go for a numbered candidate. It compares the saved "
                  "field locally and requires separate on-screen review for any correction. "
                  "undo_scan and redo_scan revise the scan draft only.",
-                 action=dict(type="string", enum=["connect","load","second","inspect","diagnose","focus",
+                 action=dict(type="string", enum=["connect","load","second","inspect","recheck_missed_flake","focus",
                      "autofocus","colour","neural","review","slower","origin","visit","smart_visit","alerts_voice",
                      "alerts_chat","alerts_off","path","preview_trial","retest_axes","seek_base","seek_edge","undo_scan","redo_scan"]),
                  # A string keeps the tool compatible with providers without union types.
@@ -198,7 +199,7 @@ class NativeTools(InstrumentTools):
         if p.host.autoscan_tab._controller_ready():
             return text(dict(already_connected=True, stage=measure(p.host, "stage")))
         if self.runtime.realtime:
-            return text(dict(connected=False, last_local_check=p.voice_motion.connection_result,
+            return text(dict(connected=False, last_local_check=p.voice_motion.connection_status(),
                              instruction="Read experiment for current state. Local Direct handles connection. "
                                          "Do not ask for a port or claim an attempt without a local result."), True)
         if self.connection_requested:
@@ -299,7 +300,7 @@ class NativeTools(InstrumentTools):
                              voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
                                         strategy=p.policy.mode, awaiting_clearance=clearance["pending"],
                                         clearance=clearance, measuring_axes=motion.checking,
-                                        last_connection_check=motion.connection_result,
+                                        last_connection_check=motion.connection_status(),
                                         automatic_screenshots=bool(self.runtime.voice_images()),
                                         awaiting_route=bool(p.voice_motion.code),
                                         level="direct" if p.voice_motion.level.currentIndex() else "review",
@@ -491,6 +492,8 @@ class NativeTools(InstrumentTools):
                 if detail:
                     raise ValueError()
                 return self.connect_stage()
+            if action == "recheck_missed_flake":
+                action = "diagnose"
             if action == "preview_trial":
                 if not p.scan_chat.public_state():
                     return text("Create a scan draft first.", True)

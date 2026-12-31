@@ -94,7 +94,8 @@ Codex, Claude and DeepSeek use capability information when available.
 
 Both Stage and Agent require the exact firmware greeting. The default
 remains 2,000,000 baud. A bench build compiled with STAGE_BAUD=250000
-requires FLAKE_STAGE_BAUD=250000 on the host process. Never try a second
+takes the matching rate from Expert, FLAKE_STAGE_BAUD, or a plain ASCII
+stage-baud.txt inside the home Agentic Flake Searcher folder, in that order. Never try a second
 rate automatically. Keep the first reply error and invalidate the
 coordinate reference on failure. Tests use simulated ports.
 
@@ -113,7 +114,11 @@ acknowledged commands and cannot detect missed steps or backlash.
 Paths accept 2–128 integer step pairs, starting at (0,0), with a relative
 extent of ±1000 per axis and 5000 total steps after scaling. These are
 software budgets. The operator must check physical clearance. Segments
-are split into commands of at most 10 steps. Stop is checked before
+are planned in increments of at most 10 steps. A voice permit allows
+combining adjacent steps on the same axis in the same direction up to
+100 steps (about 39 ms of pulses at 0.4 rev/s). Slower rates target
+40 ms with a floor of 10 steps. Never combine across camera samples.
+Stop is checked before
 each movement and again after the speed acknowledgement. A 1.5 s GUI
 heartbeat, a deadline and exclusive stage ownership bound the worker.
 Only an independent hardware stop can interrupt a blocking firmware move.

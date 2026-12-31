@@ -399,6 +399,11 @@ class AgentTab(ProviderControls, QWidget):
         self.abort_run.setVisible(scan.worker is not None)
         self.skip_maps.setVisible(scan.worker is not None)
         self.skip_maps.setEnabled(scan.skip_btn.isEnabled())
+        if getattr(self.host.manual_tab, "_checking_port", False):
+            self.live.setText("Checking stage firmware…")
+            self.stop.setText("Cancel check")
+            self.stop.setEnabled(True)
+            return
         self.stop.setEnabled(active or comparing or scan.worker is not None)
         self.stop.setText("Stop motion" if active else "Stop Smart Go" if comparing else "Stop scan")
         if active:
@@ -949,6 +954,10 @@ class AgentTab(ProviderControls, QWidget):
         self.apply.hide()
 
     def stop_scan(self, checked=False, *, from_runtime=False):
+        if getattr(self.host.manual_tab, "_inline_check", False):
+            self.travel.stop()
+            self.line("App", "Cancelling discovery. Any port being checked will close.")
+            return
         self.voice_motion.end(stop=False)
         self.native.observer.stop()
         self.native.followup = self.native.typed_followup = None

@@ -4,7 +4,7 @@ import os
 import re
 from tempfile import NamedTemporaryFile
 
-from PyQt5.QtCore import Qt, QThread, QTimer
+from PyQt5.QtCore import Qt, QThread, QTimer, QEventLoop
 from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QListWidget,
                              QListWidgetItem, QPushButton, QVBoxLayout)
 
@@ -14,18 +14,28 @@ from .library import library_root
 from serial.tools import list_ports
 
 
+def request_body(words):
+    """Strip spoken lead-ins only at the start. Keep negation and mixed intents intact."""
+    phrase = " ".join(words.casefold().split()).lstrip(", ").rstrip(".!").strip()
+    phrase = re.sub(r"^(?:(?:okay|ok|alright|well|so|um+|uh+|enough|now|first|i mean|"
+                    r"please|go ahead and|just|let['’]s|actually|i (?:want|need) (?:you )?to|"
+                    r"i(?:['’]d| would) like (?:you )?to|(?:can|could|would|will) (?:we|you))"
+                    r"[\s,.!]+)+", "", phrase)
+    if re.search(r"\b(?:can|could|would|will) (?:we|you)\b", words, re.I):
+        phrase = phrase.rstrip("?").strip()
+    return phrase.removesuffix(" please").rstrip(",")
+
+
 def local_request(words):
     """Parse complete operator requests only. Never process model output."""
-    phrase = " ".join(words.casefold().split()).rstrip(".!").strip()
-    if phrase.startswith(("can you ", "could you ", "would you ", "will you ")):
-        phrase = phrase.split(" ", 2)[2].rstrip("?").strip()
-    phrase = phrase.removesuffix(" please").rstrip(",")
-    phrase = re.sub(r"^(?:please |go ahead and |let['’]s )+", "", phrase)
+    phrase = request_body(words)
+    if phrase in ("connect", "connect it", "connect them", "connect it please"):
+        return "connect", None
     phrase = re.sub(r"^(?:find and connect|connect me|connect us) ", "connect ", phrase)
     phrase = re.sub(r"\bcom[ -]+(?=[0-9])", "com", phrase)
     if phrase == "forget stage port":
         return "forget", None
-    device = r"(?:my |the )?(?:stage|motors?|arduino|controller)"
+    device = r"(?:my |the |our )?(?:(?:microscope|xy|x y) )?(?:stage|motors?|arduino|controller|motor controller)"
     match = re.fullmatch(
         rf"(?:please )?connect (and remember )?(?:to )?(?:{device}|(?:{device} (?:on |to )?)?"
         r"com\s*([1-9][0-9]{0,3}|one|two|three|four|five|six|seven|eight|nine))", phrase)
@@ -234,6 +244,28 @@ class PortCheck(QDialog):
         self.current = current
         QTimer.singleShot(0, self.begin)
         return True
+
+    def run_inline(self, panel, stage):
+        """Reuse sequential checks without showing the manual port picker."""
+        loop = QEventLoop()
+        self.finished.connect(loop.exit)
+        stage._checking_port = stage._inline_check = True
+        try:
+            stage._refresh_connection_controls()
+            panel.refresh()
+            self.queue = self.auto_queue.copy()
+            QTimer.singleShot(0, self.advance)
+            return loop.exec_()
+        finally:
+            # On app shutdown the loop can quit before a serial read finishes.
+            if self.worker is not None:
+                self.cancelled = True
+                self.worker.wait()
+                if self.worker.controller:
+                    self.worker.controller.disconnect()
+            stage._checking_port = stage._inline_check = False
+            stage._refresh_connection_controls()
+            panel.refresh()
 
     def selected(self):
         rows = (self.ports.item(i) for i in range(self.ports.count()))

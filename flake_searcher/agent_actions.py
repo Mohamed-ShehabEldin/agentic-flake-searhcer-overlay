@@ -286,7 +286,9 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
         reserved = None
         if select_ports:
             from .port_check import PortCheck, remember_port
-            dialog = PortCheck(panel, choices, baud, unchanged)
+            generation = panel.travel.cancel_count
+            dialog = PortCheck(panel, choices, baud, lambda: (
+                generation == panel.travel.cancel_count and stage.stage_rate.currentData() == override and unchanged()))
             dialog.rate_override = override
             try:
                 matched = panel.voice_motion.level.currentIndex() == 1 and dialog.match_saved(requested_port)
@@ -298,11 +300,13 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
                         return ("No unique saved USB identity. Available ports include " + ", ".join(names)
                                 + ". If idle and reset-safe, say the stage COM number.")
                     return "No unique saved USB identity. Choose an idle, reset-safe port in Stage."
-                if not dialog.exec_():
+                if not (dialog.run_inline(panel, stage) if matched else dialog.exec_()):
                     return "Connection cancelled."
                 mc = dialog.controller
                 if not mc:
-                    return " ".join(dialog.failures) or "No port verified."
+                    failure = " ".join(dialog.failures) or "No port verified."
+                    stage._set_controller_status(failure + " Position unknown.", "error")
+                    return failure
                 port = mc.com_port
                 if remember and requested_port == port:
                     reserved = dialog.selected_signature

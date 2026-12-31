@@ -98,18 +98,32 @@ class VoiceMotion:
         p = self.p
         # Help and application-owned sharing dialogs may keep a review alive,
         # but authorizing travel still requires an unobstructed, idle panel.
-        return ((review or not modal()) and (review or not p.native.busy) and not p.transport.job
+        return (not getattr(p.host.manual_tab, "_checking_port", False)
+                and (review or not modal()) and (review or not p.native.busy) and not p.transport.job
                 and (review or not p.turn)
                 and not p.travel.active and not p.travel.smart.ticket and not p.check_timer.isActive()
                 and not p.capture_context and not p.host.autoscan_tab.worker
                 and not p.host.manual_tab.has_active_motion() and not p.host.autoscan_tab.has_active_jogging())
+
+    def connection_status(self):
+        from .agent_port import connection_summary
+        stage = self.p.host.manual_tab
+        if getattr(stage, "_checking_port", False):
+            return "Checking the controller. No motion requested."
+        if stage._controller_ready():
+            return "Stage connected."
+        if stage._controller_connected() or getattr(stage.motion_controller, "last_failure", ""):
+            return "Stage unavailable. Position unknown. Check Stage before reconnecting."
+        if self.connection_result and not self.connection_result.startswith(("Stage connected", "Checking")):
+            return self.connection_result
+        return connection_summary(getattr(stage.motion_controller, "connection_problem", ""))
 
     def request_connection(self, words, *, spoken):
         """Only explicit local requests can open a saved or named port without a picker."""
         p = self.p
         if self.level.currentIndex() != 1 or not p.host.hands_free.isChecked():
             return False
-        from .port_check import local_request, forget_port
+        from .port_check import local_request, forget_port, request_body
         request = local_request(words)
         question, self.port_question = self.port_question, None
         if not request and spoken and question and re.fullmatch(
@@ -122,8 +136,8 @@ class VoiceMotion:
         # A fresh Direct jog can prepare a known stage, but is never queued
         # or replayed after a reset. Do not reconnect a faulted session.
         prepare = (not request and p.host.autoscan_tab.mc() is None and
-                   re.fullmatch(r"(?:please )?(?:move|jog) (?:the stage )?(up|down|left|right)",
-                                " ".join(words.casefold().split()).rstrip(".!")))
+                   re.fullmatch(r"(?:move|jog) (?:(?:the )?(?:stage|motors?) )?(up|down|left|right)",
+                                request_body(words)))
         if not request and not prepare:
             return False
         action, port = request or ("connect", None)
@@ -155,12 +169,10 @@ class VoiceMotion:
             p.line("App", self.connection_result)
             try:
                 status = apply_action(p, "connect", state_key(p.host), select_ports=True,
-                                      still_current=current, requested_port=port, automatic_only=bool(spoken or prepare),
+                                      still_current=current, requested_port=port, automatic_only=True,
                                       remember=action == "remember")
                 if prepare and p.host.autoscan_tab._controller_ready():
                     status += f" Say set up motion to check directions and travel before moving {prepare[1]}. No move queued."
-                elif p.host.autoscan_tab._controller_ready():
-                    status += " Say set up motion to use saved directions or check directions to measure them by camera."
             except (OSError, RuntimeError, ValueError):
                 status = "Connection failed. Check the stage and USB cable."
             p.refresh()
@@ -168,14 +180,11 @@ class VoiceMotion:
             # Keep adapter names, serial errors and port numbers on this computer.
             if p.host.autoscan_tab._controller_ready():
                 self.connection_result = "Stage connected. Connection does not establish axis directions."
-            elif "Available ports include" in status:
-                self.connection_result = "No eligible stage detected. The app can accept a named port."
-            elif "busy or access denied" in status:
-                self.connection_result = "Port busy or access denied. Check for another open session."
-            elif "cancelled" in status or "No connection attempted" in status:
-                self.connection_result = "Cancelled or unavailable. No connection established."
             else:
-                self.connection_result = "No verified controller. Check the local diagnostic."
+                from .agent_port import connection_summary
+                self.connection_result = connection_summary(status)
+            if spoken and source and action == "connect":
+                p.native.speak_status(self.connection_result)
             if spoken and not port and not p.host.manual_tab._controller_connected() and (
                     "Available ports include" in status or "firmware greeting" in status
                     or "could not verify" in status or "busy or access denied" in status):
@@ -199,8 +208,12 @@ class VoiceMotion:
         p = self.p
         source = self.source()
         if source and self.idle() and not p.host.manual_tab._controller_connected():
-            p.line("App", apply_action(p, "connect", state_key(p.host), select_ports=True,
-                                      still_current=lambda: self.source() is source))
+            if self.level.currentIndex() == 1:
+                self.request_connection("Connect stage", spoken=False)
+            else:
+                p.line("App", apply_action(p, "connect", state_key(p.host), select_ports=True,
+                                          still_current=lambda: self.source() is source))
+            return
         identity = self.session()
         if not identity or not self.idle():
             p.line("App", "XY setup needs an idle verified controller and active voice.")
@@ -294,7 +307,8 @@ class VoiceMotion:
             review = self.spoken.pending
             seconds = max(0, int(review.expires-monotonic()))
             x, _, y, _ = review.distances
-            text = f"X ±{x:,} · Y ±{y:,} steps · {seconds}s\n" + text.split("\n")[-1]
+            check = review.check.description() + "\n" if review.check else ""
+            text = f"X ±{x:,} · Y ±{y:,} steps · {seconds}s\n" + check + text.split("\n")[-1]
         if self.notice.text() != text:
             self.notice.setText(text)
 
@@ -304,7 +318,7 @@ class VoiceMotion:
             self.show("")
 
     def end(self, *, stop=True):
-        self.port_question = self.connection_result = None
+        self.port_question = None
         self.spoken.status = "Motion setup ended."
         self.p.policy.context = self.p.policy.detectors = None
         self.spoken.clear()
@@ -353,7 +367,7 @@ class VoiceMotion:
             return
         if not self.scope:
             enabled = bool(self.session())
-            self.button.setText("Set up motion…" if enabled else "Connect · reset…")
+            self.button.setText("Set up motion…" if enabled else "Connect stage")
             self.button.setToolTip("Direct checks eligible USB adapters on Connect or a first jog request. "
                                    "Opening a port may reset it. No motor commands during connection.")
             self.button.setEnabled(self.idle())
@@ -504,6 +518,14 @@ class VoiceMotion:
             result = str(exc) if isinstance(exc, ValueError) else "Setup failed. Check Stage."
         if result is not None:
             self.workflow.speak(result)
+            return True
+        if phrase.replace("’", "'").rstrip("?!.,") in (
+                "why it's not connected", "why isn't it connected", "why is it not connected",
+                "why didn't it connect", "why isn't the stage connected", "why did the connection fail",
+                "why is the stage offline", "check the stage connection", "connection status"):
+            p.line("You", words)
+            self.workflow.speak(self.connection_status())
+            p.native.speak_status(self.connection_status())
             return True
         if self.request_connection(words, spoken=True):
             return True

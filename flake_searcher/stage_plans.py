@@ -1,5 +1,6 @@
 """Generate deterministic motor steps and score a focus sweep without any AI calls."""
 from dataclasses import dataclass
+from itertools import groupby
 from math import cos, sin, tau, ceil
 from threading import Event
 from time import monotonic
@@ -104,6 +105,7 @@ class Travel(QThread):
     """One reviewed motion. The worker alone may send moves until it releases ownership."""
     capture = pyqtSignal()
     progress = pyqtSignal(str)
+    measured = pyqtSignal(str)
 
     def __init__(self, mc, moves, speed, *, continuous=False, sweep=None, returning=False, search=None, probe=None):
         super().__init__()
@@ -199,17 +201,36 @@ class Travel(QThread):
                 or self.mc.revision != self.revision):
             raise MotionError("Position unknown")
 
-    def move(self, axis, delta):
-        self.guard()
-        if not self.mc.supports_axis(axis) or not 1 <= abs(delta) <= (50 if self.search else CHUNK):
-            raise MotionError("Invalid step")
-        command = {"X": self.mc.move_x, "Y": self.mc.move_y, "Z": self.mc.move_z}[axis]
+    def axis_speed(self, axis):
         speed = min(self.speed, self.search.speeds[axis]) if self.search else self.speed
         if self.axis_check:
             speed = min(speed, self.axis_check.speeds["XY".index(axis)])
         if self.line and self.voice_permit.adaptive:
             speed = min(speed, max(.008, speed * self.approach_factor))
-        command(delta, speed=speed, owner=self)
+        return speed
+
+    def voice_packets(self):
+        return (getattr(self, "voice_permit", None) is not None
+                and not (self.search or self.sweep or self.probe or self.continuous))
+
+    def move_span(self, axis, remaining):
+        # Keep each packet within Stage Hold's 100 steps and ~40 ms of pulses
+        # where possible. Never cross a camera sample, axis change or reversal.
+        while remaining:
+            speed = self.axis_speed(axis)
+            delay = MotionController._speed_to_delay(speed)
+            limit = max(CHUNK, min(100, 40000 // (2 * delay))) if self.voice_packets() else CHUNK
+            delta = max(-limit, min(limit, remaining))
+            self.move(axis, delta, speed=speed)
+            remaining -= delta
+
+    def move(self, axis, delta, *, speed=None):
+        self.guard()
+        limit = 50 if self.search else 100 if self.voice_packets() and axis in ("X", "Y") else CHUNK
+        if not self.mc.supports_axis(axis) or not 1 <= abs(delta) <= limit:
+            raise MotionError("Invalid step")
+        command = {"X": self.mc.move_x, "Y": self.mc.move_y, "Z": self.mc.move_z}[axis]
+        command(delta, speed=self.axis_speed(axis) if speed is None else speed, owner=self)
         self.revision += 1
         self.executed.append((axis, delta))
 
@@ -263,8 +284,12 @@ class Travel(QThread):
             elif self.sweep:
                 self.result = self.focus()
             else:
-                for axis, delta in self.moves:
-                    self.move(axis, delta)
+                if self.voice_packets():
+                    for (axis, _), group in groupby(self.moves, lambda move: (move[0], move[1] > 0)):
+                        self.move_span(axis, sum(n for _, n in group))
+                else:
+                    for axis, delta in self.moves:
+                        self.move(axis, delta)
                 totals = {a: sum(n for axis, n in self.executed if axis == a) for a in "XY"}
                 delta = ", ".join(f"{axis} {n:+d}" for axis, n in totals.items())
                 self.result = f"Controller acknowledged {len(self.executed)} move(s). Net {delta} steps. Verify motion in the view."

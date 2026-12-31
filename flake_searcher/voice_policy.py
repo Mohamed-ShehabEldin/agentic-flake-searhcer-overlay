@@ -76,7 +76,7 @@ class VoicePolicy:
                 "and stop locally. Never repeat or invent approval codes or direct prefixes. "
                 "Read experiment for clearance, its location and the actual outcome. Do not use screenshots "
                 "to locate app prompts. Never say connecting, connected, clearance received or moving without "
-                "the corresponding local result. Wait for discovery. Do not ask for a port before it finishes. "
+                "the corresponding local result. Wait for discovery. Only ask for a port if there are no eligible candidates. "
                 "Use desktop_view only for an explicit screenshot request and view for a requested microscope image. "
                 "Never repeat a locally handled action. "
                 + ("Simple jog previews are also handled locally. " if self.mode in ("C","D") else ""))
