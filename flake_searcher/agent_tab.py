@@ -197,7 +197,7 @@ class AgentTab(ProviderControls, QWidget):
         self.voice_motion = VoiceMotion(self)
         from .voice_policy import VoicePolicy
         self.policy = VoicePolicy(self)
-        self.end_sharing = menu.addAction("Stop sharing microscope views", self.native.stop_sharing)
+        self.end_sharing = menu.addAction("Stop sharing images", self.native.stop_sharing)
         self.watch_button.clicked.connect(self.native.observer.stop)
         self.watch_scan = menu.addAction("Watch this scan…", lambda: self.native.observer.configure())
         self.interrupt_voice = False
@@ -488,15 +488,16 @@ class AgentTab(ProviderControls, QWidget):
                 button.show()
             self.line("App", engine(provider) + " is ready. Ask directly or use Shortcuts. "
                       "Your agent can read settings and run Find on this PC for counts. "
-                      "Sharing images or files and moving the stage require approval.")
+                      "Direct voice can share requested screenshots of this display, including other windows, "
+                      "with your model. Say “stop sharing” to turn it off. Files and motion need review.")
             if self.voice.waveform_mode(self) == "live":
                 self.line("App", self.policy.notice() + " Expert lets you choose Browser speech instead.")
-                self.line("App", "Direct can open a known stage on a connection or jog request. Opening may reset it.")
+                self.line("App", "Direct checks stage USB adapters on a connection or jog request. Opening them may reset them.")
             elif self.voice.waveform_mode(self) == "browser" and not self.voice.local_only:
                 self.line("App", "The dark waveform starts browser speech across tabs. Your browser may send "
                           "audio to its speech service. Final words go to the selected model. "
                           "Expert shows voice options before listening. The white mic fills a draft.")
-                self.line("App", "Direct can connect the saved stage on a first jog request. Opening a port may reset it. "
+                self.line("App", "Direct checks stage USB adapters on connect or a first jog. Opening a port may reset it. "
                           "Switch to Review to select the port yourself.")
             self.reset_mic()
             return
@@ -517,7 +518,7 @@ class AgentTab(ProviderControls, QWidget):
             action.setVisible(not active)
         self.quick.setToolTip("Optional controls. Ask the same agent before, during or after a scan."
                               if native else "Controls and settings")
-        self.end_sharing.setVisible(native and self.native.share_area is not None)
+        self.end_sharing.setVisible(native and (self.native.share_area is not None or bool(self.native.voice_display)))
         link = self.instrument_link
         link.action.setVisible(provider == OFFLINE and
                                (self.expert or link.server.isListening() or link.client is not None))

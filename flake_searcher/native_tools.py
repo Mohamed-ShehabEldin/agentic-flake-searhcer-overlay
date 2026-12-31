@@ -87,8 +87,9 @@ class NativeTools(InstrumentTools):
                 if item["name"] == "view":
                     item["description"] = ("See the microscope frame for this turn. Same frame as check_detector. "
                                            "Shared once with operator permission. A new message gets a fresh frame.")
-            items.append(spec("desktop_view", "Request one reviewed screenshot of the display containing the app. "
-                              "Use only for an explicit desktop question. Use view for the microscope."))
+            items.append(spec("desktop_view", "Request one screenshot of the display containing the app. "
+                              "Use only for an explicit desktop question. Use view for the microscope. "
+                              "Use experiment for the app status, clearance prompt and its location."))
             items.append(spec("navigate_display", "Offer one reviewed desktop click or scroll outside "
                               "Flake Searcher. Requires disconnected stage, explicit user request, and "
                               "a fresh desktop_view. Never use on hardware controls. X,Y range 0 to 1000.",
@@ -197,8 +198,9 @@ class NativeTools(InstrumentTools):
         if p.host.autoscan_tab._controller_ready():
             return text(dict(already_connected=True, stage=measure(p.host, "stage")))
         if self.runtime.realtime:
-            return text("In a Direct voice call say “connect stage” or name the idle, reset-safe "
-                        "port, for example “connect COM three”. Otherwise use Stage. The call stays active.", True)
+            return text(dict(connected=False, last_local_check=p.voice_motion.connection_result,
+                             instruction="Read experiment for current state. Local Direct handles connection. "
+                                         "Do not ask for a port or claim an attempt without a local result."), True)
         if self.connection_requested:
             return text("Connection already requested this turn. Do not retry.", True)
         self.connection_requested = True
@@ -287,13 +289,18 @@ class NativeTools(InstrumentTools):
             except ValueError as error:
                 return text(str(error), True)
         if name == "experiment":
+            motion = p.voice_motion
+            clearance = motion.spoken.reading()
             return text(dict(previous_conversation=(self.runtime.recent[-2:] if self.runtime.realtime and
                                                      not self.runtime.browser_speech else []),
                              active_tab=p.host.tab_widget.tabText(p.host.tab_widget.currentIndex()),
                              stage=measure(p.host, "stage"),
                              training=p.training_summary, orientation=p.axes.direction(),
                              voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
-                                        strategy=p.policy.mode, awaiting_clearance=bool(p.voice_motion.spoken.pending),
+                                        strategy=p.policy.mode, awaiting_clearance=clearance["pending"],
+                                        clearance=clearance, measuring_axes=motion.checking,
+                                        last_connection_check=motion.connection_result,
+                                        automatic_screenshots=bool(self.runtime.voice_images()),
                                         awaiting_route=bool(p.voice_motion.code),
                                         level="direct" if p.voice_motion.level.currentIndex() else "review",
                                         save_line_hits=p.voice_motion.follow.detect,
@@ -305,6 +312,9 @@ class NativeTools(InstrumentTools):
                              events=[e for _, e in p.session.events]))
         if self.runtime.observing:
             return text("Automated observations allow measurements only.", True)
+        if name == "controls" and args.get("action") == "connect" and self.runtime.realtime and not args.get("detail"):
+            # A voice tool may report the local outcome, never open or retry hardware.
+            return self.connect_stage()
         if name == "stop_motion":
             self.read_only = True
             self.owner = self.motion_receipt = None
@@ -406,6 +416,8 @@ class NativeTools(InstrumentTools):
                 return text("Pointer moved. Nothing clicked.")
             return text("No verified pointer move. A fresh reviewed screenshot is required.", True)
         if name == "desktop_view":
+            if self.runtime.voice_images() and not self.runtime.voice_image_ready:
+                return text("No new voice request. Use experiment for local state.", True)
             from .desktop_review import DisplayReference
             self.display = None
             screen = p.screen()

@@ -1,4 +1,4 @@
-"""Check only operator-selected ports, one at a time, by receiving the startup banner."""
+"""Check stage candidates one at a time by receiving the startup banner."""
 import json
 import os
 import re
@@ -17,9 +17,12 @@ from serial.tools import list_ports
 def local_request(words):
     """Parse complete operator requests only. Never process model output."""
     phrase = " ".join(words.casefold().split()).rstrip(".!").strip()
-    if phrase.startswith(("can you ", "could you ", "would you ")):
+    if phrase.startswith(("can you ", "could you ", "would you ", "will you ")):
         phrase = phrase.split(" ", 2)[2].rstrip("?").strip()
-    phrase = phrase.removesuffix(" please")
+    phrase = phrase.removesuffix(" please").rstrip(",")
+    phrase = re.sub(r"^(?:please |go ahead and |let['’]s )+", "", phrase)
+    phrase = re.sub(r"^(?:find and connect|connect me|connect us) ", "connect ", phrase)
+    phrase = re.sub(r"\bcom[ -]+(?=[0-9])", "com", phrase)
     if phrase == "forget stage port":
         return "forget", None
     device = r"(?:my |the )?(?:stage|motors?|arduino|controller)"
@@ -84,6 +87,29 @@ def known_stage():
     return matches[0] if len(matches) == 1 else None
 
 
+def stage_candidates():
+    """A reservation is exclusive. Otherwise prefer known stages over Nano adapters."""
+    preferred = known_stage()
+    if (library_root() / "dedicated-stage-port.json").exists():
+        return [preferred] if preferred else []
+    rows = list(list_ports.comports())
+    if len({p.device for p in rows}) != len(rows):
+        return []
+    result = [preferred] if preferred else []
+    remaining = []
+    for p in rows:
+        identity = signature(p)
+        if not identity or (preferred and p.device == preferred[0]):
+            continue
+        serial = (p.serial_number or "").strip()
+        key = f"usb:{p.vid}:{p.pid}:{serial}" if serial else "port:" + p.device
+        if saved_mapping(key) and (serial or hint(p) != "Other"):
+            result.append((p.device, identity))
+        elif hint(p) == "Arduino" or (p.vid, p.pid) in ((0x1a86, 0x7523), (0x1a86, 0x5523)):
+            remaining.append((p.device, identity))
+    return result + sorted(remaining)
+
+
 class Listen(QThread):
     def __init__(self, parent, port):
         super().__init__(parent)
@@ -146,6 +172,7 @@ class PortCheck(QDialog):
                        "for up to four seconds. Opening a port may reset the device. "
                        "Stop at the first matching firmware greeting. No commands sent.")
         label.setWordWrap(True)
+        self.instructions = label
         layout.addWidget(label)
         self.ports = QListWidget()
         layout.addWidget(self.ports)
@@ -170,34 +197,43 @@ class PortCheck(QDialog):
         # port only on explicit request after a successful firmware greeting.
         def selected():
             if not requested:
-                return known_stage()
+                return stage_candidates()
             rows = [p for p in list_ports.comports() if p.device == requested]
             if len(rows) == 1:
-                return requested, signature(rows[0])
+                return [(requested, signature(rows[0]))]
 
         try:
             identity = selected()
         except (OSError, ValueError):
             return False
-        if identity:
-            for i in range(self.ports.count()):
-                item = self.ports.item(i)
-                if item.data(Qt.UserRole) == identity[0]:
-                    item.setCheckState(Qt.Checked)
-                    self.ports.setEnabled(False)
-                    if requested:
-                        self.selected_signature = identity[1]
-                    original = self.current
+        if not identity:
+            return False
+        items = {self.ports.item(i).data(Qt.UserRole): self.ports.item(i)
+                 for i in range(self.ports.count())}
+        if any(name not in items for name, _ in identity):
+            return False
+        self.setWindowTitle("Connecting stage")
+        self.instructions.setText("Checking USB stage ports for the firmware greeting. "
+                                  "No motor commands will be sent.")
+        self.ports.hide()
+        self.start.hide()
+        self.resize(380, 140)
+        self.auto_queue = [name for name, _ in identity]
+        for name in self.auto_queue:
+            items[name].setCheckState(Qt.Checked)
+        self.ports.setEnabled(False)
+        if requested:
+            self.selected_signature = identity[0][1]
+        original = self.current
 
-                    def current():
-                        try:
-                            return original() and selected() == identity
-                        except (OSError, ValueError):
-                            return False
-                    self.current = current
-                    QTimer.singleShot(0, self.begin)
-                    return True
-        return False
+        def current():
+            try:
+                return original() and selected() == identity
+            except (OSError, ValueError):
+                return False
+        self.current = current
+        QTimer.singleShot(0, self.begin)
+        return True
 
     def selected(self):
         rows = (self.ports.item(i) for i in range(self.ports.count()))
@@ -207,7 +243,7 @@ class PortCheck(QDialog):
         if self.isVisible() and not self.worker and self.selected():
             self.start.setEnabled(False)
             self.ports.setEnabled(False)
-            self.queue = self.selected()
+            self.queue = self.auto_queue.copy() if hasattr(self, "auto_queue") else self.selected()
             self.advance()
 
     def advance(self):

@@ -44,6 +44,7 @@ class VoiceMotion:
         self.follow = FollowUps(self)
         self.workflow = Workflow(self)
         self.spoken = SpokenSetup(self)
+        self.port_question = self.connection_result = None
         self.button = QPushButton("Set up motion…")
         self.button.clicked.connect(self.setup)
         self.bar = QWidget()
@@ -93,9 +94,12 @@ class VoiceMotion:
         if source and p.host.autoscan_tab._controller_ready() and mc.connection_id is not None:
             return (source, p.native.current(), mc, mc.connection_id, mc.get_z(), axes, p.travel.view_key(), stage_values(p.host))
 
-    def idle(self):
+    def idle(self, *, review=False):
         p = self.p
-        return (not modal() and not p.native.busy and not p.transport.job and not p.turn
+        # Help and application-owned sharing dialogs may keep a review alive,
+        # but authorizing travel still requires an unobstructed, idle panel.
+        return ((review or not modal()) and (review or not p.native.busy) and not p.transport.job
+                and (review or not p.turn)
                 and not p.travel.active and not p.travel.smart.ticket and not p.check_timer.isActive()
                 and not p.capture_context and not p.host.autoscan_tab.worker
                 and not p.host.manual_tab.has_active_motion() and not p.host.autoscan_tab.has_active_jogging())
@@ -107,6 +111,14 @@ class VoiceMotion:
             return False
         from .port_check import local_request, forget_port
         request = local_request(words)
+        question, self.port_question = self.port_question, None
+        if not request and spoken and question and re.fullmatch(
+                r"com\s*(?:[1-9][0-9]{0,3}|one|two|three|four|five|six|seven|eight|nine)[.!]?",
+                words.strip(), re.I):
+            source, expiry, key = question
+            if (source is self.source(connection=True) and monotonic() < expiry
+                    and key == state_key(p.host) and not p.host.manual_tab._controller_connected()):
+                request = local_request("connect " + words.strip())
         # A fresh Direct jog can prepare a known stage, but is never queued
         # or replayed after a reset. Do not reconnect a faulted session.
         prepare = (not request and p.host.autoscan_tab.mc() is None and
@@ -139,6 +151,8 @@ class VoiceMotion:
         else:
             p.cancel_followup()
             p.dismiss()
+            self.connection_result = "Checking for a matching firmware greeting. No motion requested."
+            p.line("App", self.connection_result)
             try:
                 status = apply_action(p, "connect", state_key(p.host), select_ports=True,
                                       still_current=current, requested_port=port, automatic_only=bool(spoken or prepare),
@@ -150,6 +164,22 @@ class VoiceMotion:
             except (OSError, RuntimeError, ValueError):
                 status = "Connection failed. Check the stage and USB cable."
             p.refresh()
+        if current():
+            # Keep adapter names, serial errors and port numbers on this computer.
+            if p.host.autoscan_tab._controller_ready():
+                self.connection_result = "Stage connected. Connection does not establish axis directions."
+            elif "Available ports include" in status:
+                self.connection_result = "No eligible stage detected. The app can accept a named port."
+            elif "busy or access denied" in status:
+                self.connection_result = "Port busy or access denied. Check for another open session."
+            elif "cancelled" in status or "No connection attempted" in status:
+                self.connection_result = "Cancelled or unavailable. No connection established."
+            else:
+                self.connection_result = "No verified controller. Check the local diagnostic."
+            if spoken and not port and not p.host.manual_tab._controller_connected() and (
+                    "Available ports include" in status or "firmware greeting" in status
+                    or "could not verify" in status or "busy or access denied" in status):
+                self.port_question = (source, monotonic()+45, state_key(p.host))
         if (not p.native.busy and ((spoken and source and self.source(connection=True) is source)
                                    or (not spoken and p.native.browser_speech and p.call_active()))):
             self.workflow.speak(status)
@@ -158,7 +188,11 @@ class VoiceMotion:
         return True
 
     def setup(self):
-        self.spoken.clear()
+        if self.spoken.pending:
+            self.spoken.clear()
+            self.spoken.status = "Setup cancelled."
+            self.refresh()
+            return
         if self.scope:
             self.end()
             return
@@ -257,16 +291,21 @@ class VoiceMotion:
             self.compact_hidden.clear()
         if compact and self.spoken.pending:
             # The full summary remains in the scrollable chat and the browser.
-            text = text.split("\n")[-1]
+            review = self.spoken.pending
+            seconds = max(0, int(review.expires-monotonic()))
+            x, _, y, _ = review.distances
+            text = f"X ±{x:,} · Y ±{y:,} steps · {seconds}s\n" + text.split("\n")[-1]
         if self.notice.text() != text:
             self.notice.setText(text)
 
     def clear(self):
         self.offer = self.route = self.code = None
-        if self.notice.text():
+        if self.notice.text() and not self.spoken.pending:
             self.show("")
 
     def end(self, *, stop=True):
+        self.port_question = self.connection_result = None
+        self.spoken.status = "Motion setup ended."
         self.p.policy.context = self.p.policy.detectors = None
         self.spoken.clear()
         self.workflow.reset()
@@ -299,11 +338,23 @@ class VoiceMotion:
     def refresh(self):
         p = self.p
         if self.spoken.pending and not self.spoken.current():
+            expired = monotonic() >= self.spoken.pending.expires
             self.spoken.clear()
+            self.spoken.status = ("Clearance expired." if expired else "Setup changed. Clearance cancelled.")
+            p.line("App", self.spoken.status + " No movement started by this review.")
+        if self.spoken.pending:
+            seconds = max(0, int(self.spoken.pending.expires-monotonic()))
+            self.fit_notice()
+            self.button.setToolTip("Cancel this setup. The call stays open.")
+            self.button.setText(f"Cancel setup · {seconds}s")
+            self.button.setEnabled(True)
+            self.button.show()
+            self.caption.hide()
+            return
         if not self.scope:
             enabled = bool(self.session())
             self.button.setText("Set up motion…" if enabled else "Connect · reset…")
-            self.button.setToolTip("Direct can open a known USB stage on Connect or a first jog request. "
+            self.button.setToolTip("Direct checks eligible USB adapters on Connect or a first jog request. "
                                    "Opening a port may reset it. No motor commands during connection.")
             self.button.setEnabled(self.idle())
             listening = bool(self.source())
@@ -370,6 +421,7 @@ class VoiceMotion:
             axes.cancel()
             axes.binding, axes.mapping, axes.anchor = job.start_connection, job.measured_axes, None
             self.identity = self.session()
+            self.spoken.status = "Camera check complete. " + axes.mapping.describe()
             self.checking = False
             self.refresh()
         elif job.voice_permit and (not job.ok or job.halt.is_set()):
@@ -415,6 +467,13 @@ class VoiceMotion:
     def heard(self, words):
         phrase = words.casefold().strip().rstrip(".!?")
         p = self.p
+        p.native.voice_image_ready = False
+        if phrase in ("stop sharing", "stop sharing images", "stop sharing my screen", "stop sharing screenshots"):
+            p.native.stop_sharing()
+            return True
+        if phrase in ("enable screenshot sharing", "allow screenshots", "resume screen sharing"):
+            p.native.enable_voice_images()
+            return True
         reference = p.policy.detector_reference(phrase)
         if reference:
             words = reference

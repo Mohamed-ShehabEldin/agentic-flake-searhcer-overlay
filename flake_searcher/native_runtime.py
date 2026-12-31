@@ -16,6 +16,7 @@ from . import agent_transport, native_archive
 from .agent_api import MODEL_ID
 from .instrument_mcp import dispatch
 from .native_tools import NativeTools
+from .live_transcript import transcript
 from .provider_controls import CHATGPT, OPENAI, CLAUDE, DEEPSEEK, OLLAMA
 
 CONTEXT = """You are speaking directly to a person in Flake Searcher. General conversation is welcome.
@@ -56,7 +57,8 @@ The mic edits a draft until Send. The waveform is conversation. Speech can be de
 Changing providers clears the current conversation. Never assume context transfers across providers.
 When a user changes tabs or connects manually, read experiment for current tab and stage state.
 Conversation continues across tabs. Local hardware reviews require Agent to be visible.
-Use controls/connect for a required connection and continue from its result. Do not poll unchanged
+In a Direct call, the local app searches for the controller. Read experiment for the connection
+result. Never ask which port or claim an attempt while discovery is pending. For text use controls/connect. Do not poll unchanged
 readings or wait by repeating tool calls. For local setup awaiting input, explain the next decision
 and finish the turn. Use preview_boundary for camera-guided edges or corners instead of guessing jogs.
 Only verified_new_material_sides describes an active calibration. A feature moving one way reveals
@@ -110,7 +112,8 @@ class NativeSession(QObject):
         self.thread = self.turn = self.pending = self.identity = None
         self.active = self.busy = self.vision = self.realtime = False
         self.timer = QTimer(self)
-        self.share_area = None
+        self.share_area = self.voice_display = None
+        self.voice_image_ready = False
         self.local_phase = ""
         self.local_issue = ""
         self.deadline = None
@@ -134,13 +137,39 @@ class NativeSession(QObject):
         self.panel.end_sharing.setVisible(True)
         self.panel.line("App", "Microscope sharing on request. Shortcuts → Stop sharing microscope views.")
 
+    def enable_voice_images(self):
+        p, b = self.panel, self.browser_voice
+        if (b and p.voice_motion.level.currentIndex() == 1 and p.voice_motion.source() is b
+                and self.vision and self.active and not self.observing):
+            screen = p.screen()
+            self.voice_display = (b, self.current(), screen, screen.geometry())
+            p.end_sharing.setVisible(True)
+            p.line("App", "Direct · requested screenshots can include other windows on this display. "
+                   "Say “stop sharing” or use Shortcuts to turn this off.")
+
+    def voice_images(self):
+        p, b = self.panel, self.browser_voice
+        if not self.voice_display or not b or not self.realtime or self.observing:
+            return False
+        screen = p.screen()
+        return (self.vision and self.active and p.voice_motion.level.currentIndex() == 1
+                and p.voice_motion.source() is b and self.current() == self.identity
+                and self.voice_display == (b, self.identity, screen, screen.geometry()))
+
     def stop_sharing(self):
+        if self.voice_display:
+            self.voice_display = None
+            self.voice_image_ready = False
+            self.panel.end_sharing.setVisible(False)
+            self.panel.line("App", "Automatic voice screenshots off.")
         if self.share_area is not None:
             self.share_area = None
             self.panel.end_sharing.setVisible(False)
             self.panel.line("App", "Microscope sharing off.")
 
     def update_status(self):
+        if self.voice_display and not self.voice_images():
+            self.stop_sharing()
         if self.share_area is not None and self.share_area != self.panel.travel.view_key():
             self.stop_sharing()
         if self.deadline is not None and self.busy and not self.cancelling:
@@ -340,7 +369,8 @@ class NativeSession(QObject):
                  prompt=("Speak naturally and briefly. Follow the speaker's language as it changes. "
                          "Allow interruptions. Delegate app requests to "
                          "the backing agent. Never claim a motor moved without its result. "
-                         "Keep hardware approvals on screen. " + p.policy.instructions() + CONVERSATION))
+                         "For hardware, read experiment before speaking about progress. Never say connecting, "
+                         "confirmed or moving based on speech alone. The local app supplies the result. " + p.policy.instructions() + CONVERSATION))
 
     def end_voice(self):
         if not self.realtime:
@@ -356,7 +386,7 @@ class NativeSession(QObject):
         p.line("App", "Live voice ended. " + ("Your next text message can use prior completed text. Clear to forget."
                                               if restore else "The next message starts a fresh session."))
 
-    def audio_event(self, kind, params, *, verified=False):
+    def audio_event(self, kind, params, *, verified=False, route=None):
         if not self.realtime:
             return
         p = self.panel
@@ -367,30 +397,56 @@ class NativeSession(QObject):
             from .browser_voice import failure_message
             self.fail(failure_message(bridge, kind, params.get("message") or params.get("reason")))
             return
-        if kind == "item/started":
-            item = params.get("item", {})
-            if item.get("type") == "transcriptSegment" and item.get("id"):
-                self.segments[item["id"]] = item.get("role")
+        if kind in ("item/started", "item/completed"):
+            item = params.get("item")
+            if not isinstance(item, dict) or (bridge and not bridge.transcript.matches(item)):
+                return
+            part = transcript(item)
+            if not isinstance(part, dict) or part.get("role") not in ("user", "assistant"):
+                return
+            key, role = item.get("id"), part["role"]
+            keyed = isinstance(key, str) and bool(key)
+            if keyed and bridge and key in bridge.completed:
+                return
+            if kind == "item/started":
+                if keyed:
+                    self.segments.setdefault(key, role)
+                return
+            prior = self.segments.pop(key, None) if keyed else None
+            if bridge and keyed:
+                bridge.completed.add(key)
+            if prior and prior != role:
+                return
+            # A committed item may be the only notification for a user turn.
+            # Accept it on the current thread/session only. After a gap require
+            # a fresh start so a delayed old completion cannot resume control.
+            committed = (bridge and not bridge.transcript.interrupted and self.thread
+                         and params.get("threadId") == self.thread and item.get("realtimeSessionId"))
+            if isinstance(part.get("text"), str):
+                self.audio_event("transcript/done", part, route=item["type"],
+                                 verified=bool(keyed and role == "user" and (prior == role or committed)))
             return
         if kind == "item/transcript/delta":
             role = self.segments.get(params.get("itemId"))
             if role in ("user", "assistant"):
                 self.audio_event("transcript/delta", dict(role=role, delta=params.get("delta")))
             return
-        if kind == "item/completed":
-            item = params.get("item", {})
-            key = item.get("id")
-            prior = self.segments.pop(key, None)
-            if item.get("type") == "transcriptSegment" and isinstance(item.get("text"), str):
-                if bridge and isinstance(key, str) and key:
-                    if key in bridge.completed:
-                        return
-                    bridge.completed.add(key)
-                    if prior and prior != item.get("role"):
-                        return
-                self.audio_event("transcript/done", item, verified=bool(
-                    isinstance(key, str) and key and prior == "user" and item.get("role") == "user"))
-            return
+        if bridge and bridge.direct and kind == "transcript/done":
+            role, words = params.get("role"), params.get("text")
+            if role not in ("user", "assistant") or not isinstance(words, str):
+                return
+            if route is None and self.thread and params.get("threadId") == self.thread:
+                # The flat protocol has a thread ID but no item ID.
+                route = "flat"
+                verified = role == "user" and (bridge.transcript.flat_started or not bridge.transcript.interrupted)
+            if (route and (verified or role == "assistant") and not p.requests_stop(words)
+                    and not bridge.transcript.accept(role, words, route)):
+                self.live_words = ""
+                p.preview_speech("")
+                return
+        if (bridge and kind == "transcript/delta" and params.get("role") == "user"
+                and self.thread and params.get("threadId") == self.thread and not bridge.reconnecting):
+            bridge.transcript.flat_started = True
         if bridge and kind == "sdp":
             if not bridge.offer or bridge.answer or not isinstance(params.get("sdp"), str):
                 self.fail("Unexpected live voice negotiation.")
@@ -399,6 +455,7 @@ class NativeSession(QObject):
             bridge.ready()
             return
         if bridge and kind == "started":
+            bridge.transcript.session = params.get("realtimeSessionId")
             bridge.started = True
             bridge.ready()
             return
@@ -448,11 +505,17 @@ class NativeSession(QObject):
                             and p.call_active() and p.model_ready() and 0 < len(text) <= 2000):
                         # Never feed local commands back into the model as a second user turn.
                         bridge.local_turn = True
+                        if p.isVisible() and self.tools and not self.tools.inside:
+                            self.tools.read_only = False
                         if p.voice_motion.heard(text.strip()):
                             return
                         bridge.local_turn = False
+                        self.voice_image_ready = bool(self.voice_images())
                         if not text.casefold().strip().startswith(("approve", "confirm clearance", "stage ")):
                             self.live_question = text
+                    elif text.casefold().strip().startswith(("approve", "confirm clearance", "stage ")):
+                        p.line("App", "Voice command could not be verified. No action taken.")
+                        return
                 p.line("You", text)
         elif kind == "transcript/delta" and params.get("role") == "assistant":
             p.log.stream_reply(params.get("delta", params.get("text")))

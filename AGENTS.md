@@ -140,8 +140,10 @@ exceptions. Keep the original tabs useful for manual work.
   consistent across previews and the dialog. Tilt following needs a current corner.
   Shortcuts are optional. Find counts are instrument readings. Keep one
   microscope capture per turn and stationary field. Sharing pixels requires
-  review or an explicit same-chat grant for that area. Never extend it to the
-  desktop, scan observer or saved sessions. Send only public detector labels.
+  review or an explicit same-chat grant for that area. Never extend that area grant to the
+  desktop, scan observer or saved sessions. Direct voice has a distinct
+  revocable grant for one requested image per spoken turn on the current
+  display during a live call. Keep motion codes masked in the Agent panel. Send only public detector labels.
   A Find change requires confirmation and must preserve any pinned scan.
   In this mode the selected process owns the conversation. Pass ordinary messages
   unchanged. Keep native tool requests separate from generated prose. Use
@@ -267,16 +269,16 @@ exceptions. Keep the original tabs useful for manual work.
   code per reviewed action. Never narrate codes or include them in model input.
   Check each endpoint before starting and every command under the controller
   transaction lock, including after speed ACK. Revoke on Stop or session loss.
-  Keep Z outside the voice grant. port_check.py listens on explicitly selected
-  ports or a single saved stage candidate on a local Direct connect request
-  or first explicit directional jog. For serial-less adapters require the
-  prior port mapping and exactly one recognized USB adapter, then verify
-  the greeting. Stage and Agent share one receive-only check and baud
+  Keep Z outside the voice grant. port_check.py checks a dedicated reservation exclusively
+  or iterates known stages and eligible Arduino and Nano USB adapters on a
+  Direct request. Recheck identity before and after, skip built-in ports,
+  and stop on the first firmware match. Stage and Agent share one receive-only check and baud
   override. Keep fragmented reads within one open and a four-second
   deadline. Never queue movement across connection or retry a fault.
   Direct accepts typed or final voice requests locally. Bind Live Audio control
-  to the active signed-in bridge, a matching user start and completion ID
-  and valid local state. Never dispatch deltas, model replies or duplicate IDs.
+  to the active signed-in bridge, current thread and valid local state.
+  Handle committed transcript segments, voice frames and flat user finals.
+  Suppress mirrored notifications and require fresh evidence after a gap. Never dispatch deltas, model replies or duplicate IDs.
   Never insert local challenge digits into a prompt. The user’s spoken audio,
   including codes, goes to the selected recognition service. Disclose this.
   Store dedicated-stage-port.json outside the repository only on explicit
@@ -284,7 +286,9 @@ exceptions. Keep the original tabs useful for manual work.
   infer identity from a COM name. Never let a model select or remember a port.
   Direct is preselected at the top of Agent, with the mic and motors off.
   spoken_setup.py binds a spoken clearance review to the active voice,
-  settings, view, controller and position. Keep digits out of synthesized
+  settings, view, controller and position. Keep it for up to 120 seconds during
+  ordinary dialogue. Revalidate before execution. Default reviewed travel is
+  independent of pitch and uses DEFAULT_SEARCH_STEPS. Keep digits out of synthesized
   speech. auto_axes.py measures X then Y in segments up to 1,000 steps
   using each Stage increment and speed inside the local setup grant.
   voice_workflow.py handles local final speech for detectors, focus, results,

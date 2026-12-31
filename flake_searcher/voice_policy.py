@@ -74,7 +74,11 @@ class VoicePolicy:
                 "For motion setup or camera direction measurement, use preview_voice_setup if no review is open. "
                 "The app handles connection, settings, spoken setup, approvals, direct stage commands "
                 "and stop locally. Never repeat or invent approval codes or direct prefixes. "
-                "Check state before reporting a result. Never repeat a locally handled action. "
+                "Read experiment for clearance, its location and the actual outcome. Do not use screenshots "
+                "to locate app prompts. Never say connecting, connected, clearance received or moving without "
+                "the corresponding local result. Wait for discovery. Do not ask for a port before it finishes. "
+                "Use desktop_view only for an explicit screenshot request and view for a requested microscope image. "
+                "Never repeat a locally handled action. "
                 + ("Simple jog previews are also handled locally. " if self.mode in ("C","D") else ""))
 
     def notice(self):

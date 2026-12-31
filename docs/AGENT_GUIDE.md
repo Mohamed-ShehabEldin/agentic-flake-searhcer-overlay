@@ -364,7 +364,13 @@ needed for these requests in strategies B through D.
   results” or “where is flake two?” during the current session. A field
   position is a controller reading. It does not verify a flake's identity.
 - Use “scroll up”, “bottom of chat” or “show scan folders”. Folder links
-  remain local. Sign-in, file selection and sharing still use on-screen controls.
+  remain local. Sign-in and file selection still use on-screen controls.
+- During a Direct call in Agent with ChatGPT Live Audio or Browser speech
+  and a vision model, the model can request one screenshot per spoken question
+  without a click. This can include other windows on that display. Hide private
+  content before starting. Say “stop sharing” or use **Shortcuts → Stop sharing images**.
+  “Allow screenshots” restores automatic sharing. Leaving Agent or ending
+  the call revokes it. Review mode keeps the image dialog.
 
 - Say “mute replies” to read while the mic stays on, or “speak replies”.
   Try “switch to the Stage tab” and “show Agent tab”. Return to Agent
@@ -392,13 +398,14 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    visible and stay at the microscope. Anyone audible could issue a command.
    Browser recognition may send audio, including spoken codes, to its service.
 2. Click the waveform. With the stage idle and a reset safe, say “connect stage”
-   in a Direct voice call or type it in Agent. A unique saved USB controller
-   is selected automatically. A USB adapter without a serial number can be
-   checked when its port has saved directions and it is the only USB serial
-   adapter. Direct also tries that connection on a first “move up”, “move down”,
+   in a Direct voice call or type it in Agent. The app checks known stages first,
+   then Arduino and common CH340/CH341 adapters until the exact greeting
+   arrives. Each check can reset the device, so only use Direct with
+   reset-safe devices attached. Built-in COM ports are skipped.
+   Direct also tries that connection on a first “move up”, “move down”,
    “move left” or “move right” request. No movement is queued across a reset.
    If the port is busy, check for a minimized copy of Agentic holding it.
-   Otherwise say “connect COM three” for COM3, or
+   If prompted for a port, answer “COM three” within 45 seconds. You can also say “connect COM three” or
    use **Connect · reset…** to select idle, reset-safe ports. Agentic listens
    for the exact firmware greeting. It sends no motor commands.
 
@@ -413,13 +420,18 @@ with 10 minutes selected initially. Conversation can continue after it ends.
    To remeasure even a known mapping say “check motor directions”.
    Add “with 12000 steps each way for 10 minutes” only if that entire
    area is clear. Check the displayed summary, then say “confirm clearance”
-   and its four digits, or “cancel”. The review expires in a minute.
+   and its four digits, or “cancel”. The yellow strip above the message field
+   stays available for two minutes during questions. Changes to the stage,
+   view or connection cancel it. A dialog must close before movement can start.
+   The default proposal is ±1,000,000 steps on each axis. This is a software
+   limit, not a measurement of the available space. Request a smaller area
+   whenever necessary. The direction check counts against that limit.
    For a corner or smart scan, say “sample bare chip at center” or name a
    bare quarter such as “top right”. Try “find top left corner” and revise
    with “change to the right edge” before approving the route.
 
    Alternatively, in **Set up motion…** verify the four distances in raw motor steps
-   from here. Direct suggests one Stage increment in each direction. You can
+   from here. Direct proposes 1,000,000 steps in each direction. You can
    link all four values and enter a distance once. Zero blocks that direction.
    Check the entire rectangle, allowing for backlash. For edges or smart scans,
    click bare chip and verify the green mask. If directions are unknown, use a

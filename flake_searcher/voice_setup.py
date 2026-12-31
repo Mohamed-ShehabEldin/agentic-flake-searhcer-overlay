@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QG
 from .auto_axes import AxisCheck
 from .motion_draft import stage_settings
 from .chip_scan import ChipPlan
-from .stage_map import MAX_SEARCH_STEPS
+from .stage_map import MAX_SEARCH_STEPS, DEFAULT_SEARCH_STEPS
 
 
 def sample_patch(frame, x, y):
@@ -75,9 +75,7 @@ class VoiceSetup(QDialog):
             box.setRange(0, MAX_SEARCH_STEPS)
             box.setAccessibleName(name + " clear steps")
             if self.level.currentIndex():
-                n = values[name[-1]]["steps"]
-                if float(n).is_integer() and 1 <= n <= 6000:
-                    box.setValue(int(n))
+                box.setValue(DEFAULT_SEARCH_STEPS)
             grid.addWidget(QLabel(name), i//2, 2*(i%2))
             grid.addWidget(box, i//2, 2*(i%2)+1)
             self.distances.append(box)

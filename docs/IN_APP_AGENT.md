@@ -123,14 +123,16 @@ works, check the stage and request a fresh preview before taking action.
   Check the label and approve the switch. Private filenames stay local.
 - The image and Find result use the same microscope capture within a request
   while the field stays stationary. Each new question can get a fresh frame.
-  Review the image before sharing. Choose **Share once**, or tick the checkbox
+  In text chat review the image before sharing. Choose **Share once**, or tick the checkbox
   and choose **Allow for this chat** for subsequent requests from the same
   screen area. Anything covering the
-  area can be shared. Use **Shortcuts → Stop sharing microscope views**, leave
-  Agent or clear the chat to end the grant. Desktop captures always need review.
-  **Desktop view includes other windows on that display.** Cancel if anything private
+  area can be shared. Use **Shortcuts → Stop sharing images**, leave
+  Agent or clear the chat to end the grant. In Direct voice with Live Audio or Browser speech,
+  the model can request one image per spoken turn without an extra click.
+  Say “stop sharing” to restore reviews. See [hands-free sharing](AGENT_GUIDE.md#hands-free-agent).
+  **Desktop view includes other windows on that display.** Hide sensitive content before the call. Cancel a review if anything private
   is visible. The approved image can remain in the provider's context.
-- After a reviewed desktop image, the model can propose a location. Check the red
+- After a desktop image, the model can propose a location. Check the red
   circle before allowing a pointer move, single click or scroll. Each image allows one
   attempt within a minute. Click and scroll are experimental. They require a disconnected
   stage, a target outside this app, matching target pixels and a separate confirmation.
@@ -244,7 +246,7 @@ You can also choose it in [Voice and dictation](AGENT_GUIDE.md#voice-and-dictati
 Starting live audio opens a WebRTC
 session through Codex and sends microphone audio to OpenAI after connection
 and browser permission. This experimental path depends on account access.
-Switching modes requires an explicit choice. Only matched final user segments in B, C or D can enter spoken review. Model tool calls cannot approve travel.
+Switching modes requires an explicit choice. Only final user speech from the current session in B, C or D can enter spoken review. Model tool calls cannot approve travel.
 
 With headphones, optional interruption mode listens during playback and cuts it
 when speech is recognized. In a native text turn, an interruption cancels the

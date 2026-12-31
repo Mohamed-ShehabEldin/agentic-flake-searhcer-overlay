@@ -150,12 +150,33 @@ class InstrumentLink(QObject):
         from PyQt5.QtWidgets import QMessageBox
         from PyQt5.QtCore import Qt
         from PyQt5.QtGui import QImage, QPixmap
+        runtime = self.panel.native if embedded else None
+        automatic = bool(runtime and runtime.voice_images())
+        if automatic:
+            from PyQt5.QtWidgets import QApplication
+            if (not runtime.voice_image_ready or not runtime.can_call() or not runtime.tools
+                    or runtime.tools.read_only or self.moving() or QApplication.activeModalWidget()
+                    or QApplication.activePopupWidget()):
+                return
+            runtime.voice_image_ready = False
         if desktop:
             from PyQt5.QtCore import QBuffer, QIODevice
             import numpy as np
             pix = self.panel.screen().grabWindow(0)
             if pix.isNull():
                 return
+            # Keep local approval digits and direct prefixes out of the pixels.
+            from PyQt5.QtGui import QPainter
+            from PyQt5.QtCore import QPoint, QRect
+            motion = self.panel.voice_motion
+            painter = QPainter(pix)
+            try:
+                for widget in (motion.notice, motion.button, self.panel.caption):
+                    if widget.isVisible():
+                        top = widget.mapToGlobal(QPoint()) - self.panel.screen().geometry().topLeft()
+                        painter.fillRect(QRect(top, widget.size()), Qt.black)
+            finally:
+                painter.end()
             buffer = QBuffer()
             buffer.open(QIODevice.WriteOnly)
             if not pix.scaled(2200, 1600, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(buffer, "PNG"):
@@ -191,7 +212,9 @@ class InstrumentLink(QObject):
             remember.toggled.connect(lambda enabled: share.setText(
                 "Allow for this chat" if enabled else "Share once"))
         box.setDefaultButton(QMessageBox.Cancel)
-        if (remember and sharing.sharing_enabled()) or box.exec_() == QMessageBox.Yes:
+        if automatic or (remember and sharing.sharing_enabled()) or box.exec_() == QMessageBox.Yes:
+            if automatic and (not runtime.voice_images() or not runtime.can_call() or self.moving()):
+                return
             if sharing is not None and not sharing.valid_view():
                 return
             ok, encoded = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))

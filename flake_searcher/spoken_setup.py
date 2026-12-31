@@ -5,7 +5,7 @@ from time import monotonic
 
 from .auto_axes import AxisCheck
 from .motion_draft import stage_settings
-from .stage_map import CORNERS, EDGES, device_key, saved_mapping
+from .stage_map import DEFAULT_SEARCH_STEPS, CORNERS, EDGES, device_key, saved_mapping
 from .voice_setup import sample_patch
 
 
@@ -32,6 +32,16 @@ class SpokenSetup:
         self.voice = motion
         self.p = motion.p
         self.pending = None
+        self.status = "No setup requested."
+
+    def reading(self):
+        r = self.pending
+        if not r or not self.current():
+            return dict(pending=False, status=self.status if not r else "Review expired or setup changed.")
+        return dict(pending=True, seconds_left=max(0, int(r.expires-monotonic())),
+                    location="Yellow strip above the message field in Agent and in the voice tab",
+                    instruction="Say confirm clearance followed by the four displayed digits, or cancel.",
+                    measuring_after_confirmation=bool(r.check), distances=r.distances, minutes=r.minutes)
 
     def clear(self):
         if self.pending:
@@ -42,7 +52,7 @@ class SpokenSetup:
         r, v = self.pending, self.voice
         return (r and monotonic() < r.expires and not self.p.pending and not v.scope
                 and r.identity == v.session() and r.view == self.p.view_key()
-                and r.direct == bool(v.level.currentIndex()) and v.idle())
+                and r.direct == bool(v.level.currentIndex()) and v.idle(review=True))
 
     def prepare(self, limit, minutes, *, retest=False):
         v, p = self.voice, self.p
@@ -55,10 +65,8 @@ class SpokenSetup:
             return "Use 1–60 minutes and a positive whole distance within the stage limits."
         mc = identity[2]
         values = AxisCheck.for_stage(p.host)
-        if limit is None:
-            x, y = values.steps
-        else:
-            x = y = limit
+        # A pitch describes one jog. Only the reviewed rectangle grants travel.
+        x = y = DEFAULT_SEARCH_STEPS if limit is None else limit
         # A measured pair supersedes the old map only after a reviewed retest.
         saved = None if retest or identity[5] else saved_mapping(device_key(mc))
         axes = None if retest else identity[5] or saved
@@ -70,10 +78,10 @@ class SpokenSetup:
         direct = bool(v.level.currentIndex())
         mode = "Direct with session prefix" if direct else "Review each route"
         summary = (f"{settings(p)}. {mode} for {minutes} minutes. "
-                   f"From X {mc.get_x()}, Y {mc.get_y()}, allow ±{x} X and ±{y} Y steps. {detail} "
+                   f"From X {mc.get_x()}, Y {mc.get_y()}, allow ±{x:,} X and ±{y:,} Y steps. {detail} "
                    "Check the full area, live feed and independent stop. Anyone audible could issue commands.")
         code = v.new_code()
-        self.pending = Review(code, monotonic()+60, identity, p.view_key(), direct,
+        self.pending = Review(code, monotonic()+120, identity, p.view_key(), direct,
                               (x,x,y,y), minutes, check, saved)
         v.workflow.reset()
         v.show(summary + "\nSay “confirm clearance " + " ".join(code) + "” or “cancel”.")
@@ -81,6 +89,10 @@ class SpokenSetup:
 
     def confirm(self, code):
         v, p, r = self.voice, self.p, self.pending
+        if self.current() and code is None:
+            return "Still waiting. Say confirm clearance and all four digits in the yellow strip above the message field."
+        if self.current() and not v.idle():
+            return "Setup still pending. Finish the open task before confirming. No movement queued."
         valid = self.current() and code == r.code
         self.clear()
         if not valid:
@@ -104,13 +116,17 @@ class SpokenSetup:
         v, p = self.voice, self.p
         text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", " ".join(words.casefold().split()).rstrip(".!?"))
         text = re.sub(r"^(?:(?:please|can you|could you|would you) )+", "", text).removesuffix(" please")
+        text = re.sub(r"^confirm clearance[:,]?\s*", "confirm clearance ", text).rstrip()
+        if text.startswith("confirm clearance "):
+            text = re.sub(r",\s*", " ", text)
         if re.match(r"^confirm clearance\b", text):
             from .voice_motion import approval
-            return self.confirm(approval("approve" + text[len("confirm clearance"):]))
-        if self.pending:
+            self.status = self.confirm(approval("approve" + text[len("confirm clearance"):]))
+            return self.status
+        if self.pending and text in ("cancel", "cancel setup", "no", "cancel that", "cancel clearance"):
             self.clear()
-            if text in ("cancel", "cancel setup", "no", "cancel that"):
-                return "Setup cancelled."
+            self.status = "Setup cancelled."
+            return self.status
         if not v.source():
             return None
         setup = re.fullmatch(r"(set up motion|setup motion|set up xy|enable xy|check (?:the )?(?:motor )?directions|"

@@ -64,6 +64,8 @@ class BrowserVoice(QObject):
         self.speech = self.reconnecting = False
         self.local_turn = False
         self.completed = set()
+        from .live_transcript import LiveTranscript
+        self.transcript = LiveTranscript()
         self.paused = False
         self.correction = None
         self.utterance = 0
@@ -198,6 +200,7 @@ class BrowserVoice(QObject):
             r.busy = False
             r.panel.busy(False)
             r.panel.voice_motion.refresh()
+            r.enable_voice_images()
             r.panel.voice_status("Browser speech · microphone on · tap waveform to end")
         elif not self.live and data.startswith("startup-"):
             reason = {"network": "Browser speech could not reach its recognition service.",
@@ -218,6 +221,9 @@ class BrowserVoice(QObject):
             r.panel.line("App", reason + ". You can type here. Use Resume microphone in the voice tab to talk again.")
             r.panel.reset_mic()
         elif self.live and data == "listening-gap":
+            self.completed.update(r.segments)
+            self.transcript.gap()
+            r.stop_sharing()
             r.segments.clear()
             r.live_question = None
             self.reconnecting = True
@@ -248,6 +254,7 @@ class BrowserVoice(QObject):
             r.timer.stop()
             r.busy = False
             r.panel.busy(False)
+            r.enable_voice_images()
             r.panel.voice_status("Live · microphone on · tap waveform to end")
             r.panel.voice_motion.refresh()
         elif self.provider == CHATGPT and data.startswith("v=0\r\n") and not self.offer and not self.speech:
@@ -273,6 +280,7 @@ class BrowserVoice(QObject):
             return
         if p.voice_motion.heard(words):
             return
+        r.voice_image_ready = bool(r.voice_images())
         if r.busy:
             self.correction = words
             if not r.cancelling and (r.turn or r.claude):

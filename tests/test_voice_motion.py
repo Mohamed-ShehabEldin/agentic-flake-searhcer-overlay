@@ -1145,3 +1145,140 @@ class VoiceMotionTest(TestCase):
             stage.connect_M_device()
             verify.assert_called_once_with("COM3", baud=250000)
         self.assertFalse(self.mc.ser.writes)
+
+    def live_final(self, words, key=None, *, frame=False, role="user", session="call", thread="thread"):
+        part = dict(role=role, text=words)
+        if key:
+            item = dict(id=key, realtimeSessionId=session)
+            if frame:
+                item.update(type="frame", channels=dict(voice_transcript=part))
+            else:
+                item.update(type="transcriptSegment", **part)
+            method, params = "item/completed", dict(item=item)
+        else:
+            method, params = "transcript/done", part
+        self.r.from_codex(dict(method="thread/realtime/" + method, params=dict(threadId=thread, **params)))
+
+    def test_discovery_to_com3_on_live_final(self):
+        from types import SimpleNamespace
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        self.live_input()
+        self.r.audio_event("started", dict(realtimeSessionId="call"))
+        self.mc.com_port = "COM3"
+        stage = self.p.host.manual_tab
+        stage.motion_controller = None
+        def port(n, vid, pid):
+            return SimpleNamespace(device="COM"+str(n), vid=vid, pid=pid,
+                                   serial_number=None, description="test")
+        ports = [port(1,None,None), port(2,0x2341,1), port(3,0x1a86,0x7523),
+                 port(4,0x1a86,0x7523),port(5,99,99)]
+        with (TemporaryDirectory() as tmp,
+              patch("flake_searcher.port_check.library_root", return_value=Path(tmp)),
+              patch("flake_searcher.port_check.list_ports.comports",return_value=ports),
+              patch("flake_searcher.port_check.saved_mapping",return_value=None),
+              patch("flake_searcher.port_check.verified_controller",side_effect=[None,self.mc]) as check):
+            self.live_final("Connect stage", "a", role="assistant")
+            self.live_final("Connect stage", "b", session="old")
+            self.live_final("Connect stage", "c", thread="elsewhere")
+            self.live_final("COM3", "d")
+            check.assert_not_called()
+            self.live_final("Connect stage", "e", frame=True)
+            self.live_final("Connect stage")
+            self.live_final("Connect stage", "e", frame=True)
+            self.assertEqual([c.args[0] for c in check.call_args_list], ["COM2","COM3"])
+            self.assertIs(stage.motion_controller, self.mc)
+            self.assertIn("Connected on COM3", self.p.log.toPlainText())
+            state = str(self.tools.call("experiment",{}))
+            self.assertIn("Stage connected",state)
+            self.assertNotIn("COM3",state)
+            self.assertFalse(self.mc.ser.writes)
+
+    def test_follow_up_com_number_is_scoped(self):
+        from types import SimpleNamespace
+        self.live_input()
+        stage = self.p.host.manual_tab
+        stage.motion_controller = None
+        other = SimpleNamespace(device="COM3",vid=10,pid=23,serial_number=None,description="Other")
+        with (patch("flake_searcher.port_check.list_ports.comports", return_value=[other]),
+              patch("flake_searcher.port_check.verified_controller", return_value=self.mc) as check):
+            self.live_final("COM3", "one")
+            self.live_final("Can you connect to the stage?", "two")
+            check.assert_not_called()
+            self.live_final("COM three", "three")
+            check.assert_called_once_with("COM3")
+            self.assertFalse(self.mc.ser.writes)
+
+    def test_voice_clearance_survives_help_and_modal(self):
+        from PyQt5.QtWidgets import QMessageBox
+        self.live_input()
+        self.prepare_auto()
+        with patch.object(self.v, "new_code",return_value="4867"):
+            self.live_final("Check motor directions")
+        s = self.v.spoken.pending
+        self.assertEqual(s.distances,(1000000,)*4)
+        self.assertEqual(s.check.steps,(5,5))
+        self.live_final("Where should I confirm everything is ready?", "a")
+        self.p.dismiss()
+        box = QMessageBox(self.p)
+        box.setModal(True)
+        box.show()
+        self.v.refresh()
+        self.assertIs(self.v.spoken.pending, s)
+        self.live_final("Confirm clearance", "b")
+        self.assertFalse(self.mc.ser.writes)
+        box.close()
+        QTest.qWait(20)
+        state = str(self.tools.call("experiment", {}))
+        self.assertIn("Yellow strip",state)
+        self.assertNotIn(s.code,state)
+        self.live_final("Confirm clearance four eight six seven", "c", frame=True)
+        self.t.wait()
+        self.assertTrue(self.v.valid(),self.p.log.toPlainText())
+        self.assertEqual(self.p.axes.active(), Axes("down","left"))
+        self.assertEqual((self.mc.get_x(),self.mc.get_y()), (5,5))
+        self.assertNotIn("four eight six seven",self.p.log.toPlainText())
+
+    def test_flat_user_receipt_once(self):
+        self.live_input()
+        self.live_final("set up motion")
+        code = self.v.spoken.pending.code
+        self.live_final("confirm clearance "+" ".join(code))
+        self.assertTrue(self.v.valid())
+        phrase = "Stage "+self.v.prefix+" right"
+        self.live_final(phrase)
+        self.t.wait()
+        self.live_final(phrase)
+        self.live_final(phrase,"mirror")
+        self.t.wait()
+        self.assertEqual(self.mc.get_x(),5)
+        self.assertFalse(self.p.travel.active)
+
+    def test_direct_voice_images_single_use_and_revocation(self):
+        from PyQt5.QtGui import QPixmap
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtWidgets import QMessageBox
+        self.live_input()
+        self.r.enable_voice_images()
+        self.assertTrue(self.r.voice_images())
+        screen = Mock()
+        screen.geometry.return_value = self.p.screen().geometry()
+        pix = QPixmap(400,300)
+        pix.fill(Qt.white)
+        screen.grabWindow.return_value = pix
+        with (patch.object(self.p,"screen",return_value=screen),
+              patch.object(QMessageBox,"exec_",return_value=QMessageBox.Cancel) as dialog):
+            self.r.enable_voice_images()
+            self.live_final("Could you take a screenshot?", "ask")
+            self.assertFalse(self.tools.call("desktop_view",{})["isError"])
+            self.assertTrue(self.tools.call("desktop_view",{})["isError"])
+            screen.grabWindow.assert_called_once()
+            self.live_final("Can you look at my microscope?", "ask2")
+            self.assertFalse(self.tools.call("view",{})["isError"])
+            dialog.assert_not_called()
+            self.live_final("stop sharing", "stop")
+            self.assertFalse(self.r.voice_images())
+            self.live_final("allow screenshots", "start")
+            self.assertTrue(self.r.voice_images())
+            self.bridge.receive(self.bridge.page, "listening-gap")
+            self.assertFalse(self.r.voice_images())

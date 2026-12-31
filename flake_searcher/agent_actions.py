@@ -296,7 +296,7 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
                     names = [name for name in choices.values() if re.fullmatch(r"COM[1-9]\d*", name)]
                     if names and len(names) <= 5:
                         return ("No unique saved USB identity. Available ports include " + ", ".join(names)
-                                + ". If the stage is idle and safe to reset, say connect followed by its COM number.")
+                                + ". If idle and reset-safe, say the stage COM number.")
                     return "No unique saved USB identity. Choose an idle, reset-safe port in Stage."
                 if not dialog.exec_():
                     return "Connection cancelled."
@@ -337,6 +337,8 @@ def apply_action(panel, action, key, points=(), number=0, spoken=False, *, still
         stage._refresh_connection_controls()
         stage.show_coords()
         result = "Firmware greeting verified. Coordinates start at zero. No motion tested."
+        if select_ports:
+            result += f" Connected on {port}."
         if remember:
             if reserved:
                 try:
