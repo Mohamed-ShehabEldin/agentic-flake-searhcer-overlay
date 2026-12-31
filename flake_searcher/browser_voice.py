@@ -223,7 +223,8 @@ class BrowserVoice(QObject):
         elif self.live and data == "listening-gap":
             self.completed.update(r.segments)
             self.transcript.gap()
-            r.stop_sharing()
+            self.local_turn = False
+            r.stop_sharing(reason="Listening interrupted")
             r.segments.clear()
             r.live_question = None
             self.reconnecting = True

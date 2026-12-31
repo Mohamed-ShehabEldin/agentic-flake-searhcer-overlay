@@ -362,7 +362,7 @@ class AgentTab(ProviderControls, QWidget):
 
     def hideEvent(self, event):
         self.voice_motion.end()
-        self.native.stop_sharing()
+        self.native.stop_sharing(reason="Agent panel hidden")
         self.native.observer.stop()
         self.cancel_followup()
         self.dismiss()

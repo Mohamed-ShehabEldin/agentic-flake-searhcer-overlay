@@ -118,6 +118,43 @@ class VoiceMotion:
             return self.connection_result
         return connection_summary(getattr(stage.motion_controller, "connection_problem", ""))
 
+    def active_port(self):
+        """Only the current verified Windows port, never the picker, USB metadata or a saved path."""
+        stage = self.p.host.manual_tab
+        if not stage._controller_ready() or getattr(stage, "_checking_port", False):
+            return None
+        name = getattr(stage.motion_controller, "com_port", None)
+        if isinstance(name, str) and re.fullmatch(r"COM[1-9][0-9]{0,3}", name, re.I):
+            return name.upper()
+
+    def connection_reading(self):
+        port = self.active_port()
+        if not port:
+            return self.connection_status()
+        axes = "Directions verified." if self.p.axes.active() else "Directions still unverified."
+        return f"The stage controller matched the firmware greeting on {port}. {axes}"
+
+    def connection_question(self, phrase):
+        # Status questions only. Never open a port, retry, move or arm a stage here.
+        from .port_check import request_body
+        text = request_body(phrase).rstrip("?")
+        if re.fullmatch(r"(?:which|what) (?:com )?port(?: (?:is|are|did|do|has|was|were) .+)?"
+                        r"|(?:check|verify|confirm|read|tell me) (?:the )?(?:stage |motor |controller )?(?:com )?port"
+                        r"|(?:is|are) (?:the )?(?:stage|motors?|controller|we|it) (?:still )?connected", text):
+            return self.connection_reading()
+        match = re.fullmatch(
+            r"(?:(?:are you (?:really )?sure|check|verify|confirm)(?: that)? )?"
+            r"(?:(?:is|are) )?(?:(?:the )?(?:motor controller|stage|controller|motors?|it|we) )?"
+            r"(?:(?:is|are) )?(?:connected )?(?:on )?com[ -]?([1-9][0-9]{0,3}|one|two|three|four|five|six|seven|eight|nine)", text)
+        if not match or text.startswith("com"):
+            return None
+        port = self.active_port()
+        if not port:
+            return self.connection_reading()
+        n = match[1]
+        requested = "COM" + (str(DIGITS.index(n)) if n in DIGITS else n)
+        return ("Yes. " if requested == port else "No. ") + self.connection_reading()
+
     def request_connection(self, words, *, spoken):
         """Only explicit local requests can open a saved or named port without a picker."""
         p = self.p
@@ -177,14 +214,17 @@ class VoiceMotion:
                 status = "Connection failed. Check the stage and USB cable."
             p.refresh()
         if current():
-            # Keep adapter names, serial errors and port numbers on this computer.
+            # Keep adapter names, serial identifiers and raw errors on this computer.
             if p.host.autoscan_tab._controller_ready():
                 self.connection_result = "Stage connected. Connection does not establish axis directions."
             else:
                 from .agent_port import connection_summary
                 self.connection_result = connection_summary(status)
             if spoken and source and action == "connect":
-                p.native.speak_status(self.connection_result)
+                message = self.connection_reading() if self.active_port() else self.connection_result
+                if prepare and p.host.autoscan_tab._controller_ready():
+                    message += " No move queued. Say set up motion to check travel."
+                p.native.speak_status(message)
             if spoken and not port and not p.host.manual_tab._controller_connected() and (
                     "Available ports include" in status or "firmware greeting" in status
                     or "could not verify" in status or "busy or access denied" in status):
@@ -486,6 +526,7 @@ class VoiceMotion:
         phrase = words.casefold().strip().rstrip(".!?")
         p = self.p
         p.native.voice_image_ready = False
+        self.workflow.begin(words)
         if phrase in ("stop sharing", "stop sharing images", "stop sharing my screen", "stop sharing screenshots"):
             p.native.stop_sharing()
             return True
@@ -523,13 +564,15 @@ class VoiceMotion:
         if result is not None:
             self.workflow.speak(result)
             return True
-        if phrase.replace("’", "'").rstrip("?!.,") in (
+        answer = self.connection_question(phrase)
+        if answer or phrase.replace("’", "'").rstrip("?!.,") in (
                 "why it's not connected", "why isn't it connected", "why is it not connected",
                 "why didn't it connect", "why isn't the stage connected", "why did the connection fail",
                 "why is the stage offline", "check the stage connection", "connection status"):
             p.line("You", words)
-            self.workflow.speak(self.connection_status())
-            p.native.speak_status(self.connection_status())
+            answer = answer or self.connection_reading()
+            self.workflow.speak(answer)
+            p.native.speak_status(answer)
             return True
         if self.request_connection(words, spoken=True):
             return True

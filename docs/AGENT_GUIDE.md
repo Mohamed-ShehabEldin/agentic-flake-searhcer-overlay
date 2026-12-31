@@ -400,10 +400,18 @@ needed for these requests in strategies B through D.
   When several match, select by spoken number. Custom neural archives still
   require a trusted file selection in Find.
 
-Direct applies an explicit detector choice. **Hands-free · Review**
-asks first. A model suggestion during browser speech also requires “use that
-detector” or “cancel” within one minute. More conversational wording can go
-to your selected model. Spoken input may go to the browser recognition service.
+Direct applies a clear detector choice, including a delegated request in the
+current voice turn. Try “Can we look for graphene today?” then “Monolayer at
+100×, use the CNN.” The primary detector is A. B is an optional second one.
+Ask which detector is active to check. An active scan keeps its own detector.
+**Hands-free · Review** asks first. You can ask about the choice before
+saying “use that detector” or “cancel” within one minute.
+
+Ask “Which port are we on?” to read the current verified connection without
+reopening it. Live instrument readings can include its Windows COM number.
+Connection alone does not move the stage or verify axes. Tab switches and
+listening gaps can revoke motion and screen sharing. Return to Agent and speak
+again. Spoken input may go to the browser recognition service.
 
 ## Hands-free XY
 

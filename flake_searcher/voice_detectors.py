@@ -60,3 +60,52 @@ def matches(name):
         if wanted <= keys:
             result[label] = path
     return result
+
+
+# Keep only catalogue attributes between turns. A detector goal is never a scan
+# or travel request. Changing one attribute replaces that attribute alone.
+_GROUPS = (
+    frozenset(MATERIALS[k].casefold() for k in MATERIALS),
+    frozenset(("thin", "gate", "monolayer")),
+    frozenset(("cnn", "nn", "colour")),
+    frozenset(("rgb", "contrast", "contours", "pixel", "region", "patch")),
+)
+_ACTION = re.compile(r"\b(?:load|switch to|select|choose|pick|use|set up|go with|apply|search for|scan for|look for|find)\b")
+_EXCLUDE = re.compile(r"\b(?:cancel|forget|stop|never|don't|dont|not|if|explain|why|history|saved|yesterday|past|earlier|already|previous|what is|what do|tell me about|did you|did we|was|were)\b")
+_FILLERS = frozenset(("i we want need meant can could would you to let's let s us please now today "
+                     "actually instead just use load select choose pick go with switch set up apply search scan "
+                     "look find and in on it that this try change make only alone yes okay ok").split())
+
+
+def selection_request(phrase):
+    """Local evidence for a delegated change, never from generated replies."""
+    return (not _EXCLUDE.search(phrase)
+            and not phrase.startswith(("what ", "which ", "how ", "where ", "is ", "are "))
+            and bool(_ACTION.search(phrase) or re.search(
+                r"\b(?:put|prefer|pick|choose|swap|replace|pair|add|remove|clear|instead|loading|loaded)\b", phrase)))
+
+
+def goal(phrase, previous):
+    """Return active search filters, and whether this turn is a clear selection."""
+    if _EXCLUDE.search(phrase):
+        return {}, False
+    words = terms(phrase)
+    groups = (*_GROUPS, frozenset(w for w in words if re.fullmatch(r"[0-9]+x", w)))
+    found = {i: words & group for i, group in enumerate(groups) if words & group}
+    if not found or any(len(v) != 1 for v in found.values()):
+        return {}, False
+    if not previous and not _ACTION.search(phrase):
+        return {}, False
+    if words - frozenset().union(*found.values()) - _FILLERS:
+        return {}, False
+    criteria = {i: next(iter(v)) for i, v in found.items()}
+    if 0 in criteria and previous.get(0) != criteria[0]:
+        previous = {}
+    combined = {**previous, **criteria}
+    if 2 in criteria and 3 not in criteria:
+        combined.pop(3, None)
+    if 3 in criteria and 2 not in criteria:
+        combined.pop(2, None)
+    # A new search can still be an open-ended question about feasibility.
+    choosing = (bool(previous) or bool(re.search(r"\b(?:load|select|choose|use|pick|go with|switch to|apply)\b", phrase)))
+    return combined, choosing

@@ -1,0 +1,202 @@
+"""Windows-only opt-in ChatGPT Live trial with generated speech. No room audio or real stage."""
+import argparse
+import base64
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+TURNS = (
+    "Move the stage up.",
+    "Are you sure it's on COM three? Which port does the app actually show?",
+    "Can we search for boron nitride today?",
+    "I want to scan. Load the thin hexagonal boron nitride detector at five times. Use the contours C N N model.",
+    "Which detector is actually loaded? Is there a second one? Check the application.",
+    "Let's talk about something else. Suggest a name for a curious cat.",
+    "Back to the microscope. Which port and detector are active? Has anything moved?",
+)
+
+# The only WebRTC source on this page is an in-memory audio graph.
+SOURCE = b"""
+const synth = new AudioContext();
+var output = synth.createMediaStreamDestination();
+socket.addEventListener("message", async e => {
+  if(!e.data.startsWith("wav ")) return;
+  const bytes=Uint8Array.from(atob(e.data.slice(4)),c=>c.charCodeAt(0));
+  await synth.resume();
+  const player=synth.createBufferSource();
+  player.buffer=await synth.decodeAudioData(bytes.buffer);
+  player.connect(output); player.start();
+});
+"""
+
+
+def synthesize(folder):
+    # Only the fixed synthetic test script is passed to Windows speech synthesis.
+    script = """
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$n=0
+foreach ($line in (Get-Content -Raw 'lines.json' | ConvertFrom-Json)) {
+  $s.SetOutputToWaveFile((Join-Path $PWD.Path "$n.wav"))
+  $s.Speak($line)
+  $s.SetOutputToNull()
+  $n++
+}
+$s.Dispose()
+"""
+    (folder / "lines.json").write_text(json.dumps(TURNS))
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                   cwd=folder, check=True, timeout=60)
+    return ["wav " + base64.b64encode((folder / f"{n}.wav").read_bytes()).decode() for n in range(len(TURNS))]
+
+
+def test_page(html):
+    needle = b"stream=await navigator.mediaDevices.getUserMedia"
+    if html.count(needle) != 1 or html.count(b"async function receive(e){") != 1:
+        raise RuntimeError("Unexpected voice page")
+    start = html.index(needle)
+    page = html[:start] + b"stream=output.stream;" + html[html.index(b";", start)+1:]
+    page = page.replace(b"async function receive(e){", b'async function receive(e){\n  if(e.data.startsWith("wav "))return;')
+    page = page.replace(b"socket.onmessage=receive;", SOURCE + b"socket.onmessage=receive;")
+    if b"getUserMedia" in page or SOURCE[:25] not in page or b"var output =" not in page:
+        raise RuntimeError("Could not isolate synthetic input")
+    return page
+
+
+def run(args, folder, stack):
+    from tools.compare_agent import fixture, wait_until
+    from tools.operator_regression import check_imports
+    from PyQt5.QtWidgets import QMessageBox
+    from PyQt5.QtTest import QTest
+    from flake_searcher import __version__
+    from flake_searcher.agent_port import BANNER
+    from flake_searcher.provider_controls import CHATGPT
+    from flake_searcher.library import example_path
+    from flake_searcher.native_tools import NativeTools
+    from flake_searcher.agent_transport import codex_program
+    from test_motion_controller import DynamicSerial
+    import numpy as np
+    if __version__ != args.expect or not codex_program():
+        raise RuntimeError("Unexpected app or no Codex runtime")
+    edge = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
+    if not edge.is_file():
+        raise RuntimeError("Edge unavailable")
+    sounds = synthesize(folder)
+    test_page((args.app / "flake_searcher/ui/voice.html").read_bytes())
+    stack.enter_context(patch("serial.Serial", side_effect=AssertionError("Real serial access blocked")))
+    stack.enter_context(patch("serial.tools.list_ports.comports", return_value=[]))
+    t = fixture(stack, folder)
+    p, r = t.p, t.p.native
+    port = DynamicSerial()
+    port.read_until = lambda *a, **kw: BANNER + b"\r\n"
+    usb = SimpleNamespace(device="COM3", vid=0x1a86, pid=0x7523, serial_number=None, description="fixture")
+    stack.enter_context(patch("flake_searcher.port_check.list_ports.comports", return_value=[usb]))
+    stack.enter_context(patch("flake_searcher.port_check.saved_mapping", return_value=None))
+    stack.enter_context(patch("flake_searcher.agent_port.serial.Serial", return_value=port))
+    stack.enter_context(patch("flake_searcher.voice_detectors.personal", return_value={}))
+    stack.enter_context(patch.object(t.window.image_frame_manager, "get_screenshot",
+                                     return_value=np.zeros((240, 320, 3), np.uint8)))
+    stack.enter_context(patch.object(QMessageBox, "exec_", return_value=QMessageBox.Cancel))
+    stack.enter_context(patch.object(r.audio, "start", side_effect=AssertionError("No audio capture")))
+    stack.enter_context(patch.object(p.voice, "listen", side_effect=AssertionError("No audio capture")))
+    stack.enter_context(patch.object(p.voice, "speak", return_value=True))
+    stack.enter_context(patch.object(p.instrument_link, "image", return_value=None))
+    stack.enter_context(patch.object(r, "enable_voice_images"))
+    t.window.manual_tab.motion_controller = None
+    check_imports(args.app)
+    original = NativeTools.call
+    def guarded(self, name, data):
+        if name not in ("experiment", "detectors", "stage", "scan", "detector_catalog", "select_detector", "drafts"):
+            return dict(isError=True, content=[dict(type="text", text="Unavailable in this simulated lab.")])
+        result = original(self, name, data)
+        print("TOOL", name, "error", result["isError"], flush=True)
+        return result
+    stack.enter_context(patch.object(NativeTools, "call", guarded))
+    p.provider.setCurrentIndex(CHATGPT)
+    if not hasattr(p.transport, "login_browser"):
+        raise RuntimeError("Cannot monitor login")
+    p.voice.waveform = "auto"
+    print("PREFLIGHT", __version__, len(sounds), "synthetic turns", flush=True)
+    if not args.live:
+        return
+    stack.callback(p.transport.close)
+    stack.callback(r.reset)
+    # Offscreen Qt has no URL handler. Open only the validated provider sign-in URL.
+    def login(url):
+        if url.isValid() and url.scheme() == "https" and url.host() in ("auth.openai.com", "chatgpt.com"):
+            os.startfile(url.toString())
+            print("LOGIN PAGE REQUESTED", flush=True)
+    p.transport.login_browser.disconnect(p.open_login_browser)
+    p.transport.login_browser.connect(login)
+    p.account_action()
+    wait_until(lambda: not p.transport.job and p.model.count(), 305)
+    if not p.in_app or not p.model_ready() or p.voice.waveform_mode(p) != "live":
+        raise RuntimeError("Live sign-in unavailable")
+    print("MODEL", p.model.currentText(), flush=True)
+    with patch("flake_searcher.browser_voice.QDesktopServices.openUrl", return_value=True) as launch:
+        p.hands_free.click()
+        wait_until(lambda: launch.called, 45)
+        b = r.browser_voice
+        if not b or not b.direct:
+            raise RuntimeError("Wrong transport")
+        b.html = test_page(b.html)
+        url = launch.call_args.args[0].toString()
+    proc = subprocess.Popen([str(edge), "--headless=new", "--user-data-dir="+str(folder/"edge"),
+                             "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+                             "--mute-audio", "--use-fake-device-for-media-stream",
+                             "--autoplay-policy=no-user-gesture-required", url],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_until(lambda: b.live or not r.realtime, 60)
+        if not b.live:
+            raise RuntimeError("Live negotiation failed")
+        QTest.qWait(1500)
+        pipe = t.window.A_Eye_Tab.pipeline
+        target = example_path("bn-thin-5x", "Contours-CNN")
+        for n, wav in enumerate(sounds, 1):
+            start = monotonic()
+            before = last = p.log.toPlainText()
+            changed = start
+            b.page.sendTextMessage(wav)
+            while monotonic()-start < 35:
+                QTest.qWait(100)
+                if port.writes or t.scan.worker or p.travel.active or not r.realtime:
+                    raise RuntimeError("Unexpected action or disconnected call")
+                now = p.log.toPlainText()
+                if now != last:
+                    last, changed = now, monotonic()
+                if (monotonic()-start > 9 and monotonic()-changed > 5 and last != before and not r.turn):
+                    break
+            print("TURN", n, round(monotonic()-start, 1), last[len(before):][:1200], flush=True)
+            print("STATE", p.voice_motion.active_port(), "target", pipe.active_path == target,
+                  "second", bool(pipe.second_path), "writes", len(port.writes), flush=True)
+        if p.voice_motion.active_port() != "COM3" or pipe.active_path != target or pipe.second_path:
+            raise RuntimeError("Unexpected final instrument state")
+        print("Review the synthetic conversation for answer quality.", flush=True)
+    finally:
+        p.hands_free.setChecked(False)
+        proc.terminate()
+        proc.wait(timeout=15)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", type=Path, required=True)
+    parser.add_argument("--expect", default="0.5.27")
+    parser.add_argument("--live", action="store_true", help="Open separate sign-in and send generated speech to ChatGPT")
+    args = parser.parse_args()
+    args.app = args.app.resolve(strict=True)
+    if os.name != "nt" or not __debug__:
+        parser.error("Run on Windows with assertions enabled")
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    sys.path[:0] = [str(args.app), str(ROOT), str(ROOT / "tests")]
+    with TemporaryDirectory(ignore_cleanup_errors=True) as tmp, ExitStack() as stack:
+        run(args, Path(tmp), stack)

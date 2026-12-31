@@ -21,6 +21,8 @@ CASES = {
         interruptions_across_tabs_and_repeated_stops panel_stop_during_speed_ack_blocks_queue_hold_and_arrows
         visible_stop_and_end_voice_have_separate_effects cancel_reply_does_not_execute_draft
         reordered_interruptions_never_replay_a_review
+        status_to_search_after_interruption delegated_choice_readback_and_manual_change
+        review_questions_then_change_or_cancel goal_corrections_and_topic_changes
     """,
     "test_agent.PolicyTests": """
         split_greeting_on_one_open_at_selected_rate port_busy_and_silent_and_wrong_device_are_distinct

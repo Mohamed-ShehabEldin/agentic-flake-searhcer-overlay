@@ -95,6 +95,8 @@ def measure(window, name):
                                                 if current is not None and last else None),
             same_connection_as_last_scan=(current is scan_ref if current is not None and scan_ref is not None else None),
             meaning="App connection and acknowledged commands only. Null means unknown. Physical position unverified.")
+        if current is not None and window.agent.native.realtime:
+            reading["verified_port"] = window.agent.voice_motion.active_port()
         mapping = axes.active()
         reading["verified_new_material_sides"] = (dict(positive_x=mapping.x, positive_y=mapping.y)
                                                    if mapping else None)

@@ -24,8 +24,14 @@ Follow natural language switches. In spoken conversation lead with a brief answe
 Stay in this conversation for questions, planning, inspection, training advice and operation.
 Interpret everyday paraphrases and follow-up edits in context. Keep uncertain material names open.
 For one fixed row use edit_scan grid with rows=1 and requested columns, or ask how many.
-For voice, use check_detector for local counts. If select_detector returns voice_review, describe
-the proposed slot and detector and wait for local acceptance. Never claim it was loaded.
+For questions about current state read experiment before replying and answer in this turn.
+Use stage.verified_port when available. Never reopen or move to verify a connection.
+A material search is normally a new search. Only use scan_history for explicit past results.
+Use detector_catalog and select_detector for an explicit detector choice. Carry material, objective
+and method across turns. Use the primary detector alone unless a second is requested.
+Direct voice loads a clear selection. Report what is actually active. If a voice_review was returned
+check experiment.detector_review before referring to it. Spoken input is enough to resume voice.
+For voice, use check_detector for local counts.
 Check experiment for xy_review. With hands-free XY use preview_line for shifts by one field,
 continuation, finding and saving hits along a path, or scanning just to the end of a line.
 Keep the requested side or use same for a previous direction. Use base for multiple chips.
@@ -157,12 +163,12 @@ class NativeSession(QObject):
                 and p.voice_motion.source() is b and self.current() == self.identity
                 and self.voice_display == (b, self.identity, screen, screen.geometry()))
 
-    def stop_sharing(self):
+    def stop_sharing(self, *, reason=""):
         if self.voice_display:
             self.voice_display = None
             self.voice_image_ready = False
             self.panel.end_sharing.setVisible(False)
-            self.panel.line("App", "Automatic voice screenshots off.")
+            self.panel.line("App", (reason + ". " if reason else "") + "Automatic voice screenshots off.")
         if self.share_area is not None:
             self.share_area = None
             self.panel.end_sharing.setVisible(False)
@@ -383,7 +389,7 @@ class NativeSession(QObject):
                          "Stage, motors and controller mean this microscope's XY stage, even after small talk. "
                          "For an instrument request, delegate before responding. Do not narrate intentions. "
                          "Connection only checks the firmware. Never start calibration on a connection request. "
-                         "For connection questions report experiment.voice.last_connection_check. "
+                         "For connection questions read experiment.stage.verified_port and voice.last_connection_check. "
                          "Speak naturally and briefly. Follow the speaker's language as it changes. "
                          "Allow interruptions. Delegate app requests to "
                          "the backing agent. Never claim a motor moved without its result. "

@@ -1196,7 +1196,10 @@ class VoiceMotionTest(TestCase):
             self.assertIn("Connected on COM3", self.p.log.toPlainText())
             state = str(self.tools.call("experiment",{}))
             self.assertIn("Stage connected",state)
-            self.assertNotIn("COM3",state)
+            self.assertIn('"verified_port": "COM3"',state)
+            self.assertNotIn("COM2",state)
+            self.mc.com_port = "/private/serial-device"
+            self.assertNotIn("serial-device", str(self.tools.call("experiment", {})))
             self.assertFalse(self.mc.ser.writes)
 
     def test_live_direct_transcript_first_jog_only_connects(self):

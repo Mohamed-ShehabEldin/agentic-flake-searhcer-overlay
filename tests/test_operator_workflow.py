@@ -194,7 +194,8 @@ class OperatorWorkflow(unittest.TestCase):
             self.assertEqual((mc.get_x(), mc.get_y()), (5, 10))
             self.assertEqual(self.port.writes[-2:], ["S 390", "Y 5"])
             eye = p.host.A_Eye_Tab
-            eye.select_model(starter_path("bn-thin-5x"))
+            self.say("Load thin hBN at five times")
+            self.assertEqual(eye.pipeline.active_path, starter_path("bn-thin-5x"))
             session.enter_context(patch.object(eye.pipeline, "test",
                                                return_value=(None, None, dict(filtered=40, regions=1))))
             session.enter_context(patch("flake_searcher.autoscan_tab.SETTLE_S", .08))
@@ -469,3 +470,111 @@ class OperatorWorkflow(unittest.TestCase):
             self.say(f"Stage {v.prefix} right", paired=True)
             self.idle()
             self.assertEqual((mc.get_x(), mc.get_y()), (5, 0))
+
+    def instrument(self):
+        result = self.r.tools.call("experiment", {})
+        self.assertFalse(result["isError"], result)
+        return json.loads(result["content"][0]["text"])
+
+    def test_status_to_search_after_interruption(self):
+        from flake_searcher.library import example_path, public_label
+        with ExitStack() as session:
+            self.fresh_window(session)
+            p, r = self.p, self.r
+            bridge = r.browser_voice
+            self.say("move the stage up")
+            self.assertEqual(self.instrument()["stage"]["verified_port"], "COM3")
+            self.assertFalse(self.port.writes)
+            win = p.host
+            win.tab_widget.setCurrentWidget(self.stage)
+            win.tab_widget.setCurrentWidget(p)
+            bridge.receive(bridge.page, "listening-gap")
+            bridge.receive(bridge.page, "listening-resumed")
+            for question, response in (("Are you sure it is COM3?", "Yes."),
+                                       ("Is it on COM four?", "No."),
+                                       ("Which port did you use?", "")):
+                self.say(question, paired=True)
+                result = p.log.toPlainText().splitlines()[-1]
+                self.assertTrue(result.startswith(response), result)
+                self.assertIn("COM3", result)
+                self.assertIn("firmware", result)
+            self.assertEqual(self.serial.call_count, 1)
+            self.say("Can we search for hBN today?", paired=True)
+            self.assertIn("hbn", self.instrument()["search_filters"])
+            self.say("I want to scan for hBN I meant for you to load the model", paired=True)
+            self.assertFalse(self.instrument()["detectors"]["slots"])
+            self.say("Thin hBN let's use 5x and CNN model!", paired=True)
+            target = example_path("bn-thin-5x", "Contours-CNN")
+            pipe = win.A_Eye_Tab.pipeline
+            self.assertEqual(pipe.active_path, target, p.log.toPlainText()[-400:])
+            self.assertIsNone(pipe.second_path)
+            self.assertIsNone(self.v.workflow.choice)
+            self.assertIsNone(p.pending)
+            self.say("Tell me a story about penguins", paired=True)
+            self.say("Back to my experiment, where did we get to?", paired=True)
+            now = self.instrument()
+            self.assertEqual(now["stage"]["verified_port"], "COM3")
+            self.assertEqual(now["detectors"]["slots"]["A"]["label"], public_label(target))
+            self.assertNotIn("B", now["detectors"]["slots"])
+            self.assertFalse(self.port.writes)
+            self.assertIsNone(self.scan.worker)
+            self.assertIs(r.browser_voice, bridge)
+            self.stage.motion_controller.disconnect()
+            self.assertFalse(self.instrument()["stage"].get("verified_port"))
+            self.say("Are you sure it is COM3?", paired=True)
+            self.assertNotIn("matched the firmware", p.log.toPlainText().splitlines()[-1])
+            self.assertEqual(self.serial.call_count, 1)
+
+    def test_delegated_choice_readback_and_manual_change(self):
+        from flake_searcher.library import example_path, public_label
+        with ExitStack() as session:
+            self.fresh_window(session)
+            first = example_path("gr-monolayer-100x", "Contours-CNN")
+            other = starter_path("bn-thin-5x")
+            eye = self.p.host.A_Eye_Tab
+            # Delegate a paraphrase to the real app tool boundary. No local detector syntax.
+            self.say("For today's monolayer graphene, put the hundred times convolutional one in charge")
+            result = self.r.tools.call("select_detector", dict(label=public_label(first), slot="A"))
+            self.assertFalse(result["isError"], result)
+            self.assertTrue(json.loads(result["content"][0]["text"])["applied"])
+            self.assertEqual(eye.pipeline.active_path, first)
+            self.assertIsNone(self.v.workflow.choice)
+            self.assertFalse(self.instrument()["detector_review"])
+            eye.select_model(other)
+            self.assertEqual(self.instrument()["detectors"]["slots"]["A"]["label"], public_label(other))
+            self.say("Stop")
+            self.r.tools.call("select_detector", dict(label=public_label(first), slot="A"))
+            self.assertEqual(eye.pipeline.active_path, other)
+            self.assertFalse(self.port.writes)
+
+    def test_review_questions_then_change_or_cancel(self):
+        from flake_searcher.library import public_label
+        with ExitStack() as session:
+            self.fresh_window(session)
+            self.v.level.setCurrentIndex(0)
+            target = starter_path("bn-thin-5x")
+            pipe = self.p.host.A_Eye_Tab.pipeline
+            for cancel in (True, False):
+                self.say("Load thin hBN five times")
+                self.say("And also what do you mean slot A")
+                self.assertEqual(self.instrument()["detector_review"]["detector"], public_label(target))
+                self.assertIsNone(pipe.active_path)
+                if cancel:
+                    self.say("Cancel")
+                self.say("Use that detector")
+                self.assertEqual(pipe.active_path, None if cancel else target)
+                self.assertIsNone(self.instrument()["detector_review"])
+
+    def test_goal_corrections_and_topic_changes(self):
+        from flake_searcher.library import example_path
+        with ExitStack() as session:
+            self.fresh_window(session)
+            pipe = self.p.host.A_Eye_Tab.pipeline
+            for phrase in ("Can we search for graphene today?", "Show yesterday's scans",
+                           "CNN at 5x", "Don't load thin hBN 5x CNN", "What if we use hBN?",
+                           "Can we look for graphene?", "monolayer", "five times"):
+                self.say(phrase)
+                self.assertIsNone(pipe.active_path)
+            self.say("Actually 100x, use the CNN")
+            self.assertEqual(pipe.active_path, example_path("gr-monolayer-100x", "Contours-CNN"))
+            self.assertFalse(self.port.writes)

@@ -251,3 +251,19 @@ known target and blank field. Follow the supervised bench procedure in AGENTS.md
 for motor feel, measured travel, frame overlap, interruption and candidate return.
 Record untested items explicitly. Keep raw audio, personal paths, images, keys,
 settings and individual lab data out of CI artifacts.
+
+### Windows conversation check
+
+Before release, include the spoken detector choice in the uninterrupted
+operator test. Exercise verification after a tab change, a listening gap,
+a manual setting change, questions during Review and a return from unrelated
+conversation. Assert the instrument state separately from the dialogue.
+
+Run `python -I -B tools/live_voice_dialogue.py --app . --expect 0.5.27` from the
+matching Windows checkout to prepare a synthetic audio trial. Substitute the
+current version. With the operator available to sign in and authorizing
+ChatGPT service use, add `--live`. This uses a fresh browser sign-in, sends
+generated speech to ChatGPT Live and uses a simulated stage. No room microphone
+or real microscope images are needed. Keep the trial output local. Inspect
+the answers as well as the final detector and port. Record failed turns, late
+answers and unavailable services separately from automated regression counts.

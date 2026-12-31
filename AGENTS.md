@@ -153,7 +153,11 @@ exceptions. Keep the original tabs useful for manual work.
   desktop, scan observer or saved sessions. Direct voice has a distinct
   revocable grant for one requested image per spoken turn on the current
   display during a live call. Keep motion codes masked in the Agent panel. Send only public detector labels.
-  A Find change requires confirmation and must preserve any pinned scan.
+  Direct voice treats an explicit current detector choice as confirmation.
+  Review mode, stale requests and suggestions must never auto-apply. Preserve
+  pinned scans. Live state may report a verified Windows COM number only,
+  never a port list, path, hardware identifier or unverified selection.
+  Exercise detector loading through the conversation before starting a scan.
   In this mode the selected process owns the conversation. Pass ordinary messages
   unchanged. Keep native tool requests separate from generated prose. Use
   `native_runtime.py` for session transports, `native_tools.py` for app operations

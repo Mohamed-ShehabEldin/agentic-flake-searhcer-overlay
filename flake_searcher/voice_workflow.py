@@ -6,7 +6,7 @@ from time import monotonic
 from .library import bundled_detectors, STARTERS, starter_path, public_label
 from .scan_memory import candidate_reading, normalize, number_of
 from .scan_alerts import alert_request
-from .voice_detectors import inventory, matches, personal, stamp
+from .voice_detectors import inventory, matches, personal, stamp, goal, selection_request
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,43 @@ class Workflow:
         self.reset()
 
     def reset(self):
-        self.choice = self.catalog = None
+        self.choice = self.catalog = self.request = self.goal = None
+
+    def begin(self, words):
+        """Bind a reversible Find change to this call, user turn and unchanged setup."""
+        self.request = None
+        if not self.voice.source() or self.p.policy.mode == "A":
+            return
+        phrase = normalize(words.replace("’", "'"))
+        if self.goal and (self.goal[0] is not self.voice.source() or monotonic() >= self.goal[1]):
+            self.goal = None
+        filters, choosing = goal(phrase, self.goal[2] if self.goal else {})
+        self.goal = (self.voice.source(), monotonic()+90, filters, choosing) if filters else None
+        if not choosing and not selection_request(phrase):
+            return
+        self.request = (self.voice.source(), self.p.view_key(), monotonic()+60)
+
+    def direct_request(self):
+        r = self.request
+        return bool(r and self.voice.level.currentIndex() and r[0] is self.voice.source()
+                    and monotonic() < r[2] and r[1] == self.p.view_key() and self.available())
+
+    def candidates(self):
+        if not self.goal or self.goal[0] is not self.voice.source() or monotonic() >= self.goal[1]:
+            return {}
+        return matches(" ".join(self.goal[2].values()))
+
+    def current_choice(self):
+        c = self.choice
+        if (c and self.available() and self.voice.source() is c.source and c.view == self.p.view_key()
+                and monotonic() < c.expires and inventory().get(c.label) == c.path
+                and stamp(c.path) == c.file_id):
+            return c
+
+    def reading(self):
+        c = self.current_choice()
+        return (dict(position="primary" if c.slot == "A" else "optional second",
+                     detector=public_label(c.path) if c.path else "remove second") if c else None)
 
     def speak(self, message):
         p = self.p
@@ -75,15 +111,15 @@ class Workflow:
         if slot not in ("A", "B") or (path is None and (slot != "B" or label)):
             raise ValueError("Choose a detector from the bundled list.")
         self.choice = Choice(self.voice.source(), self.p.view_key(), monotonic()+60, label, slot, path, stamp(path))
-        return (f"Find {slot} · {label or 'remove detector B'}. "
+        name = "Primary detector" if slot == "A" else "Second detector"
+        return (f"{name} · {label or 'remove second detector'}. "
                 "Say “use that detector” or “cancel”.")
 
     def select(self):
-        c, self.choice = self.choice, None
+        c = self.current_choice()
+        self.choice = self.request = self.goal = None
         p = self.p
-        if (not c or not self.available() or self.voice.source() is not c.source
-                or c.view != p.view_key() or monotonic() >= c.expires
-                or inventory().get(c.label) != c.path or stamp(c.path) != c.file_id):
+        if not c:
             raise ValueError("Detector review expired or the setup changed.")
         find = p.host.A_Eye_Tab
         find.select_model(c.path, second=c.slot == "B")
@@ -91,7 +127,12 @@ class Workflow:
         if actual != c.path:
             raise ValueError("Detector unchanged. Check the objective and other detector in Find.")
         p.last_check = None
-        return f"Find {c.slot} · {c.label or 'removed'}."
+        name = "Primary detector" if c.slot == "A" else "Second detector"
+        if c.path:
+            p.native.speak_status(f"{name} loaded. {public_label(c.path)}.")
+        else:
+            p.native.speak_status("Second detector removed.")
+        return f"{name} · {c.label or 'removed'}."
 
     def choices(self, items, slot="A"):
         if not items:
@@ -115,7 +156,9 @@ class Workflow:
             self.choice = None
             self.speak("Detector change cancelled.")
             return True
-        if phrase not in ("use that detector", "load that detector", "use that model", "load that model"):
+        if self.choice and not (phrase.startswith(("what ", "which ", "why ", "how ", "where ", "is ", "are ", "explain "))
+                                or words.rstrip().endswith("?") or "what do you mean" in phrase
+                                or phrase in ("use that detector", "load that detector", "use that model", "load that model")):
             self.choice = None
         try:
             result = self.handle(phrase)
@@ -181,6 +224,14 @@ class Workflow:
 
     def handle(self, phrase):
         p, scan = self.p, self.p.host.autoscan_tab
+        # Resolve a unique choice even when material, magnification and method
+        # arrived in different turns. Never start a scan from a search goal.
+        if self.goal and self.goal[3] and self.direct_request() and not self.choice:
+            options = self.candidates()
+            if len(options) == 1:
+                label = next(iter(options))
+                self.propose("A", label, library=True)
+                return self.select()
         if phrase in ("skip maps", "skip the maps", "skip scan maps", "skip map generation"):
             if not scan.worker:
                 return "No scan in progress."

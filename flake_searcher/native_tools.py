@@ -122,8 +122,9 @@ class NativeTools(InstrumentTools):
             spec("check_detector", "Run Find on this turn's microscope frame using the selected detectors. "
                  "Returns measured candidate counts and detector labels, without sending pixels."),
             spec("detector_catalog", "List available bundled Find detector labels for select_detector."),
-            spec("select_detector", "Request a change in Find only when asked. Requires operator confirmation. "
-                 "Use an exact label from detector_catalog. An empty label removes B.",
+            spec("select_detector", "Load only the requested detector. Use the exact detector_catalog label. "
+                 "Use A (primary) by default, B only when explicitly pairing. Empty label removes B. "
+                 "Direct voice applies a clear current choice. Check applied and actual detectors.",
                  slot=dict(type="string", enum=["A", "B"]), label=dict(type="string")),
             spec("calculate", "Offer a reviewed JavaScript calculation. Provide a function body returning "
                  "a small JSON value. No modules or host access. Four-second time limit.",
@@ -136,8 +137,8 @@ class NativeTools(InstrumentTools):
             spec("watch_scan", "Offer recurring read-only observations for the running scan. "
                  "Only on explicit request. Operator chooses counts or images and can stop anytime.",
                  goal=dict(type="string", maxLength=600)),
-            spec("experiment", "Check voice and interruption settings, local stop phrase count, current training, "
-                 "recent local inspection, orientation and controller events."),
+            spec("experiment", "Read current connection, verified port, directions, motion, detector selection, "
+                 "scan progress, recent local results and voice reviews. Read again after changes."),
             spec("notebook", "Offer an editable text report, or ask operator to choose a text, code or CSV file. "
                  "Only text explicitly shared by the user comes back. Pass empty draft for import.",
                  draft=dict(type="string", maxLength=8000)),
@@ -296,6 +297,11 @@ class NativeTools(InstrumentTools):
                                                      not self.runtime.browser_speech else []),
                              active_tab=p.host.tab_widget.tabText(p.host.tab_widget.currentIndex()),
                              stage=measure(p.host, "stage"),
+                             detectors=measure(p.host, "detectors")["find"],
+                             scan=measure(p.host, "scan")["counts"],
+                             detector_review=motion.workflow.reading(),
+                             search_filters=(list(motion.workflow.goal[2].values())
+                                             if motion.workflow.candidates() else []),
                              training=p.training_summary, orientation=p.axes.direction(),
                              voice=dict(hands_free=p.hands_free.isChecked(), xy_review=p.voice_motion.valid(),
                                         strategy=p.policy.mode, awaiting_clearance=clearance["pending"],
@@ -325,7 +331,9 @@ class NativeTools(InstrumentTools):
         if self.runtime.realtime and bridge and bridge.direct and bridge.local_turn:
             return text("The app handled this turn locally. Read experiment for current status. Do not retry.", True)
         if self.read_only:
-            return text("Only readings are available until the operator sends another message.", True)
+            return text("No change made. Read experiment for current state. A fresh spoken request in Agent "
+                        "can resume controls. No typed message is required." if self.runtime.realtime else
+                        "Only readings are available until the operator sends another message.", True)
         if name == "preview_voice_setup":
             motion = p.voice_motion
             if (not self.runtime.realtime or not bridge or not bridge.direct or not motion.source()
@@ -354,7 +362,17 @@ class NativeTools(InstrumentTools):
             def current():
                 return find.pipeline.second_path if slot == "B" else find.pipeline.active_path
             if self.runtime.realtime and p.voice_motion.source() and current() != path:
-                prompt = p.voice_motion.workflow.propose(slot, label)
+                workflow = p.voice_motion.workflow
+                direct = workflow.direct_request()
+                if direct and label and workflow.goal:
+                    options = workflow.candidates()
+                    if label not in options or len(options) != 1:
+                        return text("No change. Check detector_catalog and clarify only the missing "
+                                    "material, objective or method. Do not guess.", True)
+                prompt = workflow.propose(slot, label)
+                if direct:
+                    p.line("App", workflow.select())
+                    return text(dict(applied=True, detectors=measure(p.host, "detectors")["find"]))
                 p.line("App", prompt)
                 return text(dict(applied=False, voice_review=prompt))
             def ready():
