@@ -345,6 +345,11 @@ class VoiceMotion:
         self.caption.show()
         self.level.setEnabled(True)
 
+    def update_caption(self):
+        p = self.p
+        self.caption.setText("Voice active" if p.hands_free.isChecked() else
+                             "Start with waveform" if p.host.hands_free.isChecked() else "Hands-free off")
+
     def valid(self):
         return (self.scope is not None and not self.scope.revoked.is_set()
                 and monotonic() < self.scope.deadline and self.session() == self.identity)
@@ -372,8 +377,7 @@ class VoiceMotion:
                                    "Opening a port may reset it. No motor commands during connection.")
             self.button.setEnabled(self.idle())
             listening = bool(self.source())
-            self.caption.setText("Voice active" if p.hands_free.isChecked() else
-                                 "Start with waveform" if p.host.hands_free.isChecked() else "Hands-free off")
+            self.update_caption()
             self.caption.setVisible(not listening)
             self.button.setVisible(listening)
             return

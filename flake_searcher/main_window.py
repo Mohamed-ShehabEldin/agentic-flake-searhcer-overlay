@@ -145,6 +145,7 @@ class MainWindow(QMainWindow):
 
     def sync_call_header(self):
         active = self.agent.hands_free.isChecked()
+        self.agent.voice_motion.update_caption()
         self.hands_free.setVisible(not active)
         self.end_call.setVisible(active)
         toggle = self.agent.hands_free

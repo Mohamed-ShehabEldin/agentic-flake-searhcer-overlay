@@ -293,6 +293,7 @@ class OperatorWorkflow(unittest.TestCase):
                     self.assertEqual(p.entry.text(), "unsent note")
             self.say("End voice")
             self.assertFalse(self.r.realtime)
+            self.assertEqual(self.v.caption.text(), "Start with waveform")
             self.assertFalse(win.end_call.isVisible())
             self.assertFalse(self.port.writes)
 
@@ -388,8 +389,10 @@ class OperatorWorkflow(unittest.TestCase):
                             self.assertTrue(self.r.realtime)
                             self.assertIs(self.r.browser_voice, bridge)
                         self.scan.stop_btn.setEnabled(False)
+            self.v.refresh()
             win.end_call.click()
             self.assertFalse(self.r.realtime)
+            self.assertEqual(self.v.caption.text(), "Start with waveform")
             self.assertFalse(p.hands_free.isChecked())
             self.assertEqual(p.hands_free.accessibleName(), "Start voice")
             self.assertFalse(self.port.writes)
