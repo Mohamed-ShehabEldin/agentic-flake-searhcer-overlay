@@ -130,9 +130,12 @@ def run(args, folder, stack):
     stack.callback(p.transport.close)
     stack.callback(r.reset)
     # Offscreen Qt has no URL handler. Open only the validated provider sign-in URL.
-    def login(url):
-        if url.isValid() and url.scheme() == "https" and url.host() in ("auth.openai.com", "chatgpt.com"):
-            os.startfile(url.toString())
+    def login(link):
+        from PyQt5.QtCore import QUrl
+        url = QUrl(link)
+        if (url.isValid() and url.scheme() == "https" and url.host() in ("auth.openai.com", "chatgpt.com")
+                and not url.userInfo() and url.port() in (-1, 443)):
+            os.startfile(link)
             print("LOGIN PAGE REQUESTED", flush=True)
     p.transport.login_browser.disconnect(p.open_login_browser)
     p.transport.login_browser.connect(login)
