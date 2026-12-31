@@ -5,6 +5,7 @@ from time import monotonic
 
 from .auto_axes import AxisCheck
 from .motion_draft import stage_settings
+from .port_check import request_body
 from .stage_map import DEFAULT_SEARCH_STEPS, CORNERS, EDGES, device_key, saved_mapping
 from .voice_setup import sample_patch
 
@@ -27,6 +28,19 @@ def settings(panel):
                                  for axis, v in stage_settings(panel.host).items())
 
 
+# The on-screen and spoken connection prompts must work verbatim. These
+# expressions only open a review. Never use them to interpret clearance.
+_DIRECTION = r"(?:(?:the )?(?:(?:stage|motor|axis|xy) )?directions?|(?:the )?axes|(?:the )?directions? of (?:the )?motors?)"
+_SETUP = re.compile(
+    rf"(?P<setup>set ?up (?:the )?(?:motion|xy)|enable xy|retest motors|calibrate (?:the )?axes|"
+    rf"(?:check|test|verify) {_DIRECTION})"
+    rf"(?: (?:to|and) (?:check|test|verify|review) (?:(?P<measure>{_DIRECTION})(?: and travel)?|travel)"
+    rf"(?: before moving (?:up|down|left|right))?)?"
+    r"(?: (?:with|to) (?P<limit>\d{1,10}) steps(?: each way)?)?(?: for (?P<minutes>\d{1,3}) minutes?)?"
+)
+_CLEAR = "After checking, say “The path is clear” or “cancel”."
+
+
 class SpokenSetup:
     def __init__(self, motion):
         self.voice = motion
@@ -40,7 +54,8 @@ class SpokenSetup:
             return dict(pending=False, status=self.status if not r else "Review expired or setup changed.")
         return dict(pending=True, seconds_left=max(0, int(r.expires-monotonic())),
                     location="Yellow strip above the message field in Agent and in the voice tab",
-                    instruction=("Ask whether the path is clear. Wait for the operator's own clearance statement."
+                    camera_check=(r.check.description() if r.check else None),
+                    instruction=(_CLEAR + " A plain yes cannot start motion."
                                  if r.direct else "Say confirm clearance followed by the four displayed digits, or cancel."),
                     measuring_after_confirmation=bool(r.check), distances=r.distances, minutes=r.minutes)
 
@@ -87,7 +102,7 @@ class SpokenSetup:
         v.workflow.reset()
         if direct:
             v.show(summary + "\nSay “The path is clear” or “cancel”.")
-            return summary + " Is the path clear? State it clearly or cancel."
+            return summary + " No motion yet. " + _CLEAR
         v.show(summary + "\nSay “confirm clearance " + " ".join(code) + "” or “cancel”.")
         return summary + " If verified, say confirm clearance and the displayed digits, or cancel."
 
@@ -95,7 +110,7 @@ class SpokenSetup:
         v, p, r = self.voice, self.p, self.pending
         if self.current() and code is None:
             if r.direct:
-                return "Setup still pending. Is the path clear? State it clearly or cancel."
+                return "Setup still pending. " + _CLEAR
             return "Still waiting. Say confirm clearance and all four digits in the yellow strip above the message field."
         if self.current() and not v.idle():
             return "Setup still pending. Finish the open task before confirming. No movement queued."
@@ -118,11 +133,19 @@ class SpokenSetup:
         return ("Measuring directions from camera frames." if r.check else
                 "XY ready. Use the displayed stage prefix." if r.direct else "XY ready for reviewed routes.")
 
+    def reminder(self):
+        r = self.pending
+        if not self.current():
+            return "Setup expired or changed. No move queued. Say “set up motion” for a new review."
+        check = ("Camera check uses " + r.check.description() + ". ") if r.check else ""
+        return (f"Waiting for clearance. No move queued. {check}"
+                + (_CLEAR if r.direct else "Say confirm clearance and the displayed digits, or cancel."))
+
     def handle(self, words):
         v, p = self.voice, self.p
         text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", " ".join(words.casefold().split()).rstrip(".!?"))
-        if (self.pending and self.pending.direct and "?" not in words and text in
-                ("the path is clear", "path is clear", "i confirm clearance", "confirm clearance")):
+        if (self.pending and self.pending.direct and "?" not in words and re.fullmatch(
+                r"(?:yes[, ]+)?(?:(?:the )?path is clear|(?:i )?confirm clearance)", text)):
             self.status = self.confirm(self.pending.code)
             return self.status
         text = re.sub(r"^(?:(?:please|can you|could you|would you) )+", "", text).removesuffix(" please")
@@ -139,15 +162,27 @@ class SpokenSetup:
             return self.status
         if not v.source():
             return None
-        setup = re.fullmatch(r"(set up motion|setup motion|set up xy|enable xy|check (?:the )?(?:motor )?directions|"
-                             r"check axes|retest motors|test (?:the )?(?:motor )?directions|calibrate axes|"
-                             r"(?:check|test) (?:the )?direction of (?:the )?motors)"
-                             r"(?: (?:with|to) (\d{1,10}) steps(?: each way)?)?(?: for (\d{1,3}) minutes?)?", text)
+        request = request_body(text)
+        if self.pending:
+            if re.fullmatch(r"(?:i (?:already )?said )?(?:yes|yeah|ok|okay|go ahead|sure)", request):
+                if self.current() and self.pending.direct:
+                    return "I need an explicit path check before starting. " + _CLEAR
+                return self.reminder()
+            if request.rstrip("?") in ("why", "why not", "why is it waiting"):
+                return "Setup needs explicit clearance before either motor can move. " + self.reminder()
+            if (re.fullmatch(r"(?:go|move|jog) (?:(?:the )?stage )?(?:up|down|left|right)", request)
+                    or re.search(r"\b(?:nothing happened|i see nothing|still waiting|nothing moved)\b", request)
+                    or request.rstrip("?") in ("motion status", "setup status", "the stage", "the motors")):
+                return self.reminder()
+            if re.fullmatch(r"(?:(?:use )?(?:the )?defaults?(?: test(?:ing)?| settings)?|[0-9]+(?: steps)?)", request):
+                return settings(p) + ". Settings unchanged. " + self.reminder()
+        setup = _SETUP.fullmatch(request)
         if setup:
             if v.scope and v.idle() and not p.pending:
                 v.end()
-            return self.prepare(int(setup[2]) if setup[2] else None, int(setup[3] or 10),
-                                retest=setup[1].startswith(("check", "test", "retest", "calibrate")))
+            retest = setup["measure"] or setup["setup"].startswith(("check", "test", "retest", "calibrate", "verify"))
+            return self.prepare(int(setup["limit"]) if setup["limit"] else None,
+                                int(setup["minutes"] or 10), retest=bool(retest))
         if text in ("end xy", "end motion access", "disable xy"):
             v.end()
             return "Motion access off. Still listening."

@@ -557,11 +557,18 @@ class VoiceMotion:
         if p.policy.context and phrase not in ("left", "right", "up", "down"):
             p.policy.context = None
         try:
+            reviewing = bool(self.spoken.pending)
             result = self.spoken.handle(words)
         except (ValueError, OSError, RuntimeError) as exc:
             self.spoken.clear()
             result = str(exc) if isinstance(exc, ValueError) else "Setup failed. Check Stage."
         if result is not None:
+            if reviewing or self.spoken.pending:
+                # Keep challenge responses out of the log and use native call
+                # audio for the verified app result, never a second user turn.
+                if "clearance" not in phrase and not any(c.isdigit() for c in phrase):
+                    p.line("You", words)
+                p.native.speak_status(result)
             self.workflow.speak(result)
             return True
         answer = self.connection_question(phrase)

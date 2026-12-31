@@ -265,5 +265,9 @@ current version. With the operator available to sign in and authorizing
 ChatGPT service use, add `--live`. This uses a fresh browser sign-in, sends
 generated speech to ChatGPT Live and uses a simulated stage. No room microphone
 or real microscope images are needed. Keep the trial output local. Inspect
-the answers as well as the final detector and port. Record failed turns, late
+the answers as well as the final detector and port. Use the separate
+`--scenario stage` trial for motion setup. It leaves a minute after the
+second turn. Check the review immediately and again after the pause,
+then verify the replies to a default distance request and ambiguous
+affirmations. These must produce zero motor writes. Record failed turns, late
 answers and unavailable services separately from automated regression counts.

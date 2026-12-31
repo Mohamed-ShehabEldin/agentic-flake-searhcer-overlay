@@ -305,6 +305,8 @@ exceptions. Keep the original tabs useful for manual work.
   independent of pitch and uses DEFAULT_SEARCH_STEPS. Keep digits out of synthesized
   speech. Direct motion setup alone accepts an explicit clearance sentence
   in the live pending review. A connection request never starts setup.
+  Test both connection prompts verbatim as the next spoken turn. A bare
+  yes must explain the missing path check without approving or resetting it.
   auto_axes.py measures X then Y once each using the Stage speed and
   at most 1,000 steps. Require both settled comparisons on each axis.
   Keep status speech separate from user input. Voice moves may group

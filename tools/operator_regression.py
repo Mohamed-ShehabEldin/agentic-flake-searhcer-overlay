@@ -23,6 +23,7 @@ CASES = {
         reordered_interruptions_never_replay_a_review
         status_to_search_after_interruption delegated_choice_readback_and_manual_change
         review_questions_then_change_or_cancel goal_corrections_and_topic_changes
+        direction_check_conversation connection_prompts_are_actionable
     """,
     "test_agent.PolicyTests": """
         split_greeting_on_one_open_at_selected_rate port_busy_and_silent_and_wrong_device_are_distinct

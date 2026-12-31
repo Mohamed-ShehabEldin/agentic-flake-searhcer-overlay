@@ -578,3 +578,76 @@ class OperatorWorkflow(unittest.TestCase):
             self.say("Actually 100x, use the CNN")
             self.assertEqual(pipe.active_path, example_path("gr-monolayer-100x", "Contours-CNN"))
             self.assertFalse(self.port.writes)
+
+    def test_direction_check_conversation(self):
+        with ExitStack() as session:
+            self.fresh_window(session)
+            for axis in "xy":
+                getattr(self.stage, axis+"_angle_bx").setValue(6000)
+                getattr(self.stage, axis+"_speed_bx").setValue(.4)
+            self.port.delay = 0
+            texture = np.random.default_rng(84).integers(30, 225, (240, 320, 3), dtype=np.uint8)
+            frames = []
+
+            def camera():
+                stage = self.stage.motion_controller
+                x, y = stage.get_x(), stage.get_y()
+                frames.append((x, y))
+                return np.roll(texture, (y//25, -x//25), axis=(0, 1))
+
+            self.p.host.image_frame_manager.get_screenshot = camera
+            self.p.call_speak.setChecked(True)
+            self.say("move the stage up", paired=True)
+            self.assertEqual(self.instrument()["stage"]["verified_port"], "COM3")
+            self.assertFalse(self.v.spoken.pending)
+            self.say("set up motion to check direction", paired=True)
+            review = self.v.spoken.pending
+            self.assertIsNotNone(review)
+            self.assertEqual(review.check.steps, (1000, 1000))
+            self.assertEqual(review.check.speeds, (.4, .4))
+            self.assertIn("X +1000", self.instrument()["voice"]["clearance"]["camera_check"])
+            for phrase in ("It's been a minute, I see nothing", "go up", "the stage!!!",
+                           "default testing please", "6000", "yes", "yes", "I said yes", "why!"):
+                self.voice.rpc.reset_mock()
+                self.say(phrase, paired=True)
+                self.assertIs(self.v.spoken.pending, review)
+                self.assertTrue(self.r.browser_voice.local_turn, phrase)
+                speech = [c.kwargs["text"] for c in self.voice.rpc.call_args_list
+                          if "thread/realtime/appendSpeech" in c.args]
+                self.assertEqual(len(speech), 1, phrase)
+                self.assertIn("The path is clear", speech[0])
+                self.assertFalse(self.port.writes)
+                self.assertFalse(frames)
+            self.say("The path is clear", role="assistant", paired=True)
+            self.assertFalse(self.port.writes)
+            self.say("Yes, the path is clear?", paired=True)
+            self.say("Yes, the path is clear, but wait", paired=True)
+            self.assertFalse(self.port.writes)
+            self.say("Yes, the path is clear.", paired=True)
+            self.idle()
+            self.assertEqual(self.p.axes.active(), Axes("right", "up"))
+            self.assertEqual(frames, [(0, 0)] + [(1000, 0)]*3 + [(1000, 1000)]*2)
+            self.assertEqual(self.port.writes, ["S 195", "X 100"]*10 + ["S 195", "Y 100"]*10)
+            self.assertIsNone(self.v.spoken.pending)
+            self.assertTrue(self.r.browser_voice.live)
+
+    def test_connection_prompts_are_actionable(self):
+        with ExitStack() as session:
+            self.fresh_window(session)
+            self.p.call_speak.setChecked(True)
+            self.say("move the stage left", paired=True)
+            panel = self.p.log.toPlainText().splitlines()[-1]
+            audio = next(c.kwargs["text"] for c in self.voice.rpc.call_args_list
+                         if "thread/realtime/appendSpeech" in c.args)
+            for phrase in (panel.split("Say ")[-1].split(".")[0], audio.split("Say ")[-1],
+                           "Could you check the direction of the motors?", "test stage direction",
+                           "Please set up motion and verify the directions"):
+                self.say(phrase, paired=True)
+                self.assertTrue(self.v.spoken.current(), phrase)
+                self.say("Cancel", paired=True)
+                self.assertIsNone(self.v.spoken.pending)
+            for phrase in ("Don't check directions", "Set up motion and move up",
+                           "What happens if I set up motion?", "The path is clear"):
+                self.say(phrase, paired=True)
+                self.assertIsNone(self.v.spoken.pending, phrase)
+            self.assertFalse(self.port.writes)

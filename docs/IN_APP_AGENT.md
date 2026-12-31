@@ -38,7 +38,10 @@ offline. Review adds a spoken confirmation for detector changes.
 Start the waveform with B, C or D. When a reset is safe, say “connect stage” in Direct.
 Say “read stage settings”, then “set up motion” or “check motor directions”
 to measure both axes from the live view. After checking the travel area,
-say “The path is clear” in Direct. Review mode uses a displayed clearance code.
+say “The path is clear” in Direct. “Set up motion to check direction”
+also opens the camera check. A plain “yes” leaves the review pending.
+The controller jog and camera check have separate distances. The camera
+check uses up to 1,000 steps per axis at the current Stage speeds. Review mode uses a displayed clearance code.
 You can also choose **Connect stage** or
 [Set up motion…](AGENT_GUIDE.md#hands-free-xy). Ask in ordinary language.
 “Could you do just the first row, eight pictures across?” can produce a grid
