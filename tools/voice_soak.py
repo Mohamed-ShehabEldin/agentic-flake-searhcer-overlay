@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt5.QtTest import QTest
-from test_browser_voice import LiveVoiceTest
 
 # Install fakes before the page initializes. Use the normal browser socket, turn
 # debounce, restart timers, Qt tab switches and output control.
@@ -50,6 +49,12 @@ Object.defineProperty(window,"speechSynthesis",{value:{
 }});
 """
 def run(args):
+    from tools.operator_regression import check_imports
+    app = args.app.resolve(strict=True)
+    sys.path.insert(0, str(app))
+    import flake_searcher
+    check_imports(app)
+    from test_browser_voice import LiveVoiceTest
     test = LiveVoiceTest()
     try:
         test.setUp()
@@ -92,6 +97,7 @@ def run(args):
                 expected=["turn 5"]+["turn "+str(i) for i in range(7,args.turns+4)]+["soak-complete"]
                 assert turns==expected and b.live and r.browser_voice is b, (len(turns), turns[-3:],p.hint.text())
                 assert not p.host.manual_tab.motion_controller.ser.writes
+                print(f"v{flake_searcher.__version__} - {check_imports(app)} verified application modules")
                 print(f"PASS {args.turns} final turns, 3 network failures, {args.turns-1} quiet gaps,"
                       f" mute and resume, tab switch, one socket, {time.monotonic()-t:.1f}s",flush=True)
                 p.hands_free.click()
@@ -113,9 +119,14 @@ if __name__=="__main__":
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe") if Path(p).is_file()), None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser",default=browser)
+    parser.add_argument("--app",type=Path,default=ROOT,help="Application root to exercise")
     parser.add_argument("--turns",type=int,default=10)
     parser.add_argument("--period",type=int,default=1000,help="Listening interval per turn in milliseconds")
     args=parser.parse_args()
     if not args.browser or args.turns<4 or args.period<750:
         parser.error("Supply Chrome or Edge, at least 4 turns and at least 750 ms per turn.")
-    run(args)
+    if not __debug__:
+        parser.error("Run without -O so assertions are active.")
+    with tempfile.TemporaryDirectory() as home:
+        os.environ.update(HOME=home, USERPROFILE=home)
+        run(args)

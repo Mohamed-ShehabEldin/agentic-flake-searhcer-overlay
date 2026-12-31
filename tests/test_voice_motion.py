@@ -9,6 +9,7 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
 import test_native_runtime
+import flake_searcher
 from flake_searcher.browser_voice import BrowserVoice
 from flake_searcher.library import bundled_detectors, starter_path
 from flake_searcher.motion_controller import MotionBusyError
@@ -169,7 +170,7 @@ class VoiceMotionTest(TestCase):
 
         # Drive the production page from a simulated recognizer and the actual
         # Python bridge. A test sink receives speech without playing it aloud.
-        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        page = (Path(flake_searcher.__file__).parent / "ui/voice.html").read_text(encoding="utf-8")
         engine = QJSEngine()
         def js(source):
             value = engine.evaluate(source)

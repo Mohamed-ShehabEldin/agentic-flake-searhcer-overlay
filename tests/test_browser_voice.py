@@ -9,6 +9,7 @@ from PyQt5.QtCore import QUrl
 from PyQt5.QtTest import QTest
 from PyQt5.QtWebSockets import QWebSocket
 
+import flake_searcher
 from flake_searcher.provider_controls import CHATGPT
 from tools.compare_agent import fixture
 
@@ -45,7 +46,7 @@ class LiveVoiceTest(unittest.TestCase):
 
     def test_browser_reads_stream_then_final_only_suffix_once(self):
         from PyQt5.QtQml import QJSEngine
-        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        page = (Path(flake_searcher.__file__).parent / "ui/voice.html").read_text(encoding="utf-8")
         reply = page[page.index("function reply(m)"):page.index("browser.onclick=")]
         engine = QJSEngine()
         result = engine.evaluate("""
@@ -67,7 +68,7 @@ class LiveVoiceTest(unittest.TestCase):
 
     def test_browser_synthesis_from_stream_with_interruptions_and_device_failures(self):
         from PyQt5.QtQml import QJSEngine
-        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        page = (Path(flake_searcher.__file__).parent / "ui/voice.html").read_text(encoding="utf-8")
         script = page[page.index('let preferred='):page.index("let restarting,")]
         shim = """
         let closed=false, unlock={hidden:true}, pc, language={value:"nl-NL",replaceChildren(){},add(){}},
@@ -167,7 +168,7 @@ class LiveVoiceTest(unittest.TestCase):
 
     def test_listening_recovers_only_within_the_active_call(self):
         from PyQt5.QtQml import QJSEngine
-        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        page = (Path(flake_searcher.__file__).parent / "ui/voice.html").read_text(encoding="utf-8")
         logic = page[page.index("let restarting,"):page.index("function caption(")]
         shim = """
         let closed=false, unlock={hidden:true}, speech, pc, stream, utterance="", speaking=false, ignoreReply=false,
@@ -265,7 +266,7 @@ class LiveVoiceTest(unittest.TestCase):
 
     def test_blocked_sound_before_first_utterance(self):
         from PyQt5.QtQml import QJSEngine
-        page = (Path(__file__).resolve().parents[1] / "flake_searcher/ui/voice.html").read_text(encoding="utf-8")
+        page = (Path(flake_searcher.__file__).parent / "ui/voice.html").read_text(encoding="utf-8")
         script = page[page.index("function checkSound()"):page.index("async function receive(e)")]
         engine = QJSEngine()
         result = engine.evaluate("""

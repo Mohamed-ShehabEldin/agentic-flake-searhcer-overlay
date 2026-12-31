@@ -187,3 +187,62 @@ environment with Chrome or Edge installed. This exercises a real local browser
 socket, a tab switch, scripted recognition gaps, transient network errors and
 mute changes. It substitutes synthetic input, output and model replies.
 Check the actual microphone, provider, speakers and stage separately.
+
+## Operator regression checks for every release
+
+Before promoting a candidate, run Windows compatibility on the exact commit.
+Require both the full checkout and the packaged installation to pass. After
+publication check the published job and repeat on the installed lab copy.
+Keep a failed run and its first failure visible. Fix the cause and rerun
+the gate before calling the change verified.
+
+From the matching test checkout in PowerShell, set $app to the installed
+application root, $reference to a separate reference root and $tag to the
+expected vX.Y.Z. Keep the report outside the install and repository.
+
+~~~powershell
+$state = Get-Content "$app\.flake-searcher\install-state.json" -Raw | ConvertFrom-Json
+$py = Join-Path $state.environment_prefix 'python.exe'
+& $py -I -B tools/operator_regression.py --app $app --expect $tag --baseline $reference --report "$env:TEMP\operator.json"
+if ($LASTEXITCODE) { throw 'Operator regression failed' }
+& $py -I -B tools/voice_soak.py --app $app --turns 150 --period 850
+if ($LASTEXITCODE) { throw 'Browser soak failed' }
+~~~
+
+The operator runner checks imported module locations, rejects missing or skipped
+cases and uses a temporary profile. The launcher test runs both Windows command
+files offline with a recording stand-in for the installer. Independently trace
+the lab desktop shortcut, any wrapper and environment overrides, current.txt,
+saved stage baud and installed archive. Never infer the actual shortcut from a
+clean test profile.
+
+The continuous Qt scenario feeds synthetic final transcript events through the
+live session. It covers unrelated and multilingual text, automatic discovery
+without motor writes, a separate direction check, changed speed, a jog, a
+search, spoken Stop, a return to a recorded field and a fresh window. The
+report records whether Stop required reopening the call. Simulated camera
+frames follow acknowledged steps. Detection results are supplied by the test.
+Separate checks cover an existing connection, edited Stage settings, identical
+short jog commands, stale permissions, controller faults, provider changes,
+typed drafts, interruptions, reversed axes, detector selection and smart scans.
+Add a failing regression for every newly reported operator failure.
+
+The Windows workflow archives an aggregate JSON report per build. It compares
+seven warmed samples against fixed v0.5.25 inputs for local jog dispatch through
+simulated completion and image registration. A median above twice the reference
+plus 20 ms fails the run. This is a stall detector. Review smaller changes and
+also compare with the previous installed release on the same PC. The browser
+log covers injected network errors, pauses, mute and resume and tab changes.
+Extend the duration for long-session investigations.
+
+Report synthetic, installed Windows, live provider and physical bench evidence
+separately. A scripted transcript cannot measure recognition, language choice,
+voice quality or model behavior. With permission and a signed-in operator,
+repeat the conversation through the actual microphone and speakers, including
+an unrelated turn, a language change, a spoken interruption, a typed correction
+and a tab switch. Compare first caption and audible reply timing, accuracy and
+continuity against the known good voice setup. Check the same detector on a
+known target and blank field. Follow the supervised bench procedure in AGENTS.md
+for motor feel, measured travel, frame overlap, interruption and candidate return.
+Record untested items explicitly. Keep raw audio, personal paths, images, keys,
+settings and individual lab data out of CI artifacts.

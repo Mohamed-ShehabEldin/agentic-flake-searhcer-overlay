@@ -213,14 +213,35 @@ jobs:
           '@ | & $env:APP_PYTHON -
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check browser speech recovery and mute in headless Chrome
-        if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
+        if: matrix.build != 'full' && !cancelled() && env.APP_PYTHON != ''
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          & $env:APP_PYTHON tools/voice_soak.py --turns 10 --period 1500
+          & $env:APP_PYTHON -I -B tools/voice_soak.py --app "$env:APP_ROOT" --turns 150 --period 850
       - name: Exercise the full preview test suite
         if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           & $env:APP_PYTHON -m unittest discover -s tests -v
+      - name: Check out the fixed v0.5.25 comparison in a separate directory
+        if: "!cancelled() && env.APP_PYTHON != ''"
+        uses: actions/checkout@v4
+        with:
+          ref: 95dfac465254bb45f694502bf06359cf10473f5d
+          path: operator-reference
+          persist-credentials: false
+      - name: Run operator scenarios against the installed application
+        if: "!cancelled() && env.APP_PYTHON != ''"
+        timeout-minutes: 6
+        run: |
+          $flags = @()
+          if ($env:TEST_TAG) { $flags += @('--expect', $env:TEST_TAG) }
+          & $env:APP_PYTHON -I -B tools/operator_regression.py --app "$env:APP_ROOT" --baseline operator-reference --report "$env:RUNNER_TEMP\operator.json" @flags
+      - name: Preserve operator results even on failure
+        if: "!cancelled() && env.APP_PYTHON != ''"
+        uses: actions/upload-artifact@v4
+        with:
+          name: operator-${{ matrix.build }}-${{ github.sha }}
+          path: ${{ runner.temp }}/operator.json
+          if-no-files-found: error

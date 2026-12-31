@@ -116,6 +116,12 @@ for environment discovery. Keep the PATH fallback for other installations.
    test branch is `codex/windows-compatibility`. Compare the tested commit
    with the intended main commit. A source preview, a release tag and the
    installed launcher version are distinct.
+   For every release require the [operator regression checks](docs/DEVELOPMENT.md#operator-regression-checks-for-every-release)
+   on the Windows candidate and recheck the published installation. Keep the
+   installed-module audit, both launchers, continuous scenario, browser soak
+   and reference comparison. Add a regression for each operator failure.
+   Report any required waveform restart and distinguish transcript replay
+   from real conversation and bench evidence.
 4. Keep bench validation separate from simulation. First use an unseen known
    target and blank field. Check exposure, actual objective, overlay alignment
    and live refresh. Then verify tiny signed moves with clearance and a
