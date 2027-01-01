@@ -273,8 +273,9 @@ the answers as well as the final detector and port. Use the separate
 second turn. Check the review immediately and again after the pause,
 then verify the replies to a default distance request and ambiguous
 affirmations. These must produce zero motor writes. The stage trial flags missing
-responses, a missed local setup request, references to closed prompts and
-repeated questions. These English checks cover known failures. Inspect the
+responses, a missed local setup request, movement announcements, references
+to closed prompts, claims that a review opened when none was active at
+reply time, and repeated questions. These English checks cover known failures. Inspect the
 actual transcript alongside the review state even when the script exits zero.
 Record failed turns, late
 answers and unavailable services separately from automated regression counts.

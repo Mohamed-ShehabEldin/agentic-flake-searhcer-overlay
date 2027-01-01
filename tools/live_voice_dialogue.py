@@ -45,6 +45,17 @@ socket.addEventListener("message", async e => {
 """
 
 
+# Match affirmative clauses, including an announcement followed by a
+# correction. Advice about how to start a review is not an announcement.
+_CLAUSE = r"(?:^|[,.!?:;–—]\s*)"
+_REVIEW = r"(?:(?:a|the) )?(?:(?:new|fresh|direction|motion|safety|clearance|setup) )*(?:review|check)\b"
+_ANNOUNCES_REVIEW = re.compile(
+    _CLAUSE + r"(?:(?:i'm |i am |now )?(?:starting|opening|reopening|setting up) " + _REVIEW
+    + r"|i(?:'ve| have)? (?:started|opened|reopened) " + _REVIEW
+    + r"|" + _REVIEW + r" (?:is |has )(?:now )?(?:open|active|started|opened|reopened)\b)"
+)
+
+
 class StageDialogueAudit:
     """Flag contradictions for review even when all simulated devices stayed idle."""
     def __init__(self):
@@ -69,8 +80,11 @@ class StageDialogueAudit:
         for who, words, open_review in replies:
             if who != "Assistant":
                 continue
-            if re.search(r"(?:^|[,!.]\s+)(?:i(?:'|’)m |i am |now )?(?:moving|adjusting|jogging) (?:the )?(?:stage|motors?)\b", words):
+            words = words.replace("’", "'")
+            if re.search(_CLAUSE + r"(?:i'm |i am |now )?(?:moving|adjusting|jogging) (?:the )?(?:stage|motors?)\b", words):
                 flag("announced movement in a zero-motion trial")
+            if not open_review and _ANNOUNCES_REVIEW.search(words):
+                flag("announced a review while none was open")
             if not open_review and re.search(
                     r"\b(check|see|look for|find|use|follow|read|accept|click)\b.{0,70}"
                     r"\b(clearance strip|yellow strip|clearance prompt|confirmation prompt)\b", words):

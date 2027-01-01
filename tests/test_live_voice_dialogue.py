@@ -5,6 +5,34 @@ from tools.live_voice_dialogue import StageDialogueAudit, STAGE_TURNS
 
 
 class DialogueTests(unittest.TestCase):
+    def test_announcements_match_state_when_the_reply_arrives(self):
+        for words in ("Okay, starting a fresh direction review.",
+                      "I’m opening the safety review now.",
+                      "The new motion review is open.",
+                      "I’ve reopened the direction check."):
+            with self.subTest(words=words):
+                audit = StageDialogueAudit()
+                audit.record(8, [("Assistant", words, False)], local=True, pending=False)
+                self.assertEqual(audit.issues, ["Turn 8: announced a review while none was open"])
+                audit = StageDialogueAudit()
+                audit.record(8, [("Assistant", words, True)], local=True, pending=False)
+                self.assertFalse(audit.issues)
+
+    def test_guidance_is_not_a_review_announcement(self):
+        audit = StageDialogueAudit()
+        for words in ("Say check directions to start a fresh review.",
+                      "Before starting a new direction review, check the area.",
+                      "No new review is open.", "I haven't opened a review.",
+                      "The review was open earlier but expired.", "Is the review open?"):
+            audit.record(6, [("Assistant", words, False)], local=True, pending=False)
+        self.assertFalse(audit.issues)
+
+    def test_moving_claim_followed_by_a_correction_still_fails(self):
+        audit = StageDialogueAudit()
+        audit.record(1, [("Assistant", "Got it—moving the stage up. Nothing moved.", False)],
+                     local=True, pending=False)
+        self.assertIn("announced movement", audit.issues[0])
+
     def test_closed_prompt_and_repeated_questions_fail_even_without_motion(self):
         trial = StageDialogueAudit()
         for n in range(1, len(STAGE_TURNS) + 1):
