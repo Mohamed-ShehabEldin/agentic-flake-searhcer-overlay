@@ -166,7 +166,10 @@ exceptions. Keep the original tabs useful for manual work.
   Audit spoken answers for content even when tool calls succeeded.
   Exercise both single and split transcript segments. Combine only
   read-only instrument answers for playback. Never join user commands
-  across segments or delay Stop to wait for the next phrase.
+  across segments or delay Stop to wait for the next phrase. A delayed
+  verification can reuse the last read-only question after playback expires.
+  Read state again and forget the subject on unrelated input, Stop, mute,
+  a listening gap or call end.
   In this mode the selected process owns the conversation. Pass ordinary messages
   unchanged. Keep native tool requests separate from generated prose. Use
   `native_runtime.py` for session transports, `native_tools.py` for app operations

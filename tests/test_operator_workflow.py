@@ -618,6 +618,47 @@ class OperatorWorkflow(unittest.TestCase):
                 self.assertFalse(b.readings)
             self.assertFalse(self.port.writes)
 
+    def test_delayed_status_followup_reads_current_state(self):
+        with ExitStack() as session:
+            self.fresh_window(session)
+            b = self.r.browser_voice
+            eye = self.p.host.A_Eye_Tab
+            eye.select_model(starter_path("bn-thin-5x"))
+            clock = session.enter_context(patch("flake_searcher.browser_voice.monotonic"))
+            clock.return_value = 344.73
+            self.say("Which detector is actually loaded? Is there a second one?", paired=True)
+            self.assertTrue(b.reading_timer.isActive())
+            item = dict(id=str(next(self.ids)), realtimeSessionId="call",
+                        type="transcriptSegment", role="user", text="")
+            self.r.audio_event("item/started", dict(threadId=self.r.thread, item=item))
+            self.assertFalse(b.reading_timer.isActive())
+            from flake_searcher.library import example_path
+            eye.select_model(example_path("gr-monolayer-100x", "Contours-CNN"))
+            clock.return_value = 352.27
+            item["text"] = "Check the application."
+            self.r.audio_event("item/completed", dict(threadId=self.r.thread, item=item))
+            self.assertTrue(b.local_turn)
+            self.say("I'll verify the active detector.", "assistant", paired=True)
+            b.flush_readings()
+            self.wait(lambda: any('"done"' in m for m in self.messages))
+            replies = [json.loads(m)["done"] for m in self.messages if '"done"' in m]
+            self.assertEqual(replies, [self.v.workflow.detector_status()])
+            self.assertIn("100×", replies[0])
+            # Playback has finished. A later check still has a subject, but
+            # an unrelated sentence, mute or Stop must forget it.
+            for interruption in ("Suggest a cat name.", "Stop", "mute"):
+                clock.return_value += 90
+                self.say("Is there a second one?", paired=True)
+                self.assertTrue(b.local_turn)
+                if interruption == "mute":
+                    b.set_output(False)
+                else:
+                    self.say(interruption, paired=True)
+                self.say("Are you sure?", paired=True)
+                self.assertFalse(b.local_turn)
+                self.say("Which detector is active?", paired=True)
+            self.serial.assert_not_called()
+
     def test_delegated_choice_readback_and_manual_change(self):
         from flake_searcher.library import example_path, public_label
         with ExitStack() as session:

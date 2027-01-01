@@ -624,10 +624,10 @@ class VoiceMotion:
         bridge = p.native.browser_voice
         live = bridge and bridge.managed and bridge.direct and bridge.local_turn
         question = phrase
-        if live and bridge.readings:
+        if live and bridge.reading_subject:
             from .scan_memory import normalize
             follow = normalize(phrase)
-            previous = bridge.readings[-1][0]
+            previous = bridge.reading_subject
             if (re.fullmatch(r"(?:and )?(?:is there|do we have|what about) (?:a |the )?second (?:one|detector)"
                              r"(?: check the (?:application|app))?", follow)
                     and re.search(r"\b(?:detectors?|model)\b", previous)):

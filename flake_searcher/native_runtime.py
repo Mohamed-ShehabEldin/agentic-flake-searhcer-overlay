@@ -553,7 +553,7 @@ class NativeSession(QObject):
                             self.tools.read_only = False
                         handled = p.voice_motion.heard(text.strip())
                         if not bridge.reading_timer.isActive():
-                            bridge.readings.clear()
+                            bridge.forget_readings()
                         if handled:
                             return
                         bridge.local_turn = False
@@ -561,9 +561,11 @@ class NativeSession(QObject):
                         self.voice_image_ready = bool(self.voice_images())
                         if not text.casefold().strip().startswith(("approve", "confirm clearance", "stage ")):
                             self.live_question = text
-                    elif text.casefold().strip().startswith(("approve", "confirm clearance", "stage ")):
-                        p.line("App", "Voice command could not be verified. No action taken.")
-                        return
+                    else:
+                        bridge.forget_readings()
+                        if text.casefold().strip().startswith(("approve", "confirm clearance", "stage ")):
+                            p.line("App", "Voice command could not be verified. No action taken.")
+                            return
                 p.line("You", text)
         elif kind == "transcript/delta" and params.get("role") == "assistant":
             if bridge and bridge.direct and bridge.managed:

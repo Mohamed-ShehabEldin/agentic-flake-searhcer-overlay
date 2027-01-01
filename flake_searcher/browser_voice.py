@@ -69,6 +69,7 @@ class BrowserVoice(QObject):
         self.answer_ids = set()
         self.receipt_sent = False
         self.readings = []
+        self.reading_subject = None
         self.menu_prompt = None
         self.reading_until = 0.
         self.reading_timer = QTimer(self)
@@ -305,13 +306,16 @@ class BrowserVoice(QObject):
 
     def queue_reading(self, phrase, answer):
         """Only read-only status questions can span several transcript segments."""
+        # Speech has a delivery deadline. The subject of the last question
+        # survives playback and transcription latency, never its answer.
+        self.reading_subject = phrase
         self.readings = self.readings[-3:] + [(phrase, answer)]
         self.reading_until = monotonic() + 6
         self.reading_timer.start(3500)
 
     def queue_menu(self, catalog, message):
         # The method or objective may follow as another transcript segment.
-        self.readings.clear()
+        self.forget_readings()
         self.menu_prompt = catalog, message
         self.reading_until = monotonic() + 6
         self.reading_timer.start(3500)
@@ -336,12 +340,18 @@ class BrowserVoice(QObject):
         if answers:
             self.runtime.speak_status(" ".join(answers))
 
+    def forget_readings(self):
+        self.reading_subject = None
+        self.readings.clear()
+
     def interrupt_output(self, *, next_input=False):
         if not (self.direct and self.managed):
             return
         self.reading_timer.stop()
         self.menu_prompt = None
-        if not next_input or monotonic() > self.reading_until:
+        if not next_input:
+            self.forget_readings()
+        elif monotonic() > self.reading_until:
             self.readings.clear()
         self.allow_answer = False
         self.answer_ids.clear()
@@ -364,7 +374,7 @@ class BrowserVoice(QObject):
         if not enabled:
             self.menu_prompt = None
             self.reading_timer.stop()
-            self.readings.clear()
+            self.forget_readings()
         if self.page and not self.closed and self.live:
             self.page.sendTextMessage(json.dumps({"muted": not enabled}))
 
@@ -390,7 +400,7 @@ class BrowserVoice(QObject):
     def close(self):
         self.menu_prompt = None
         self.reading_timer.stop()
-        self.readings.clear()
+        self.forget_readings()
         self.closed = True
         self.http.close()
         self.ws.close()
