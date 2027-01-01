@@ -965,6 +965,8 @@ class AgentTab(ProviderControls, QWidget):
 
     def stop_scan(self, checked=False, *, from_runtime=False):
         stage, scan = self.host.manual_tab, self.host.autoscan_tab
+        if self.native.browser_voice:
+            self.native.browser_voice.interrupt_output()
         jogging = stage.has_active_motion() or scan.has_active_jogging()
         stage.stop_jogs()
         scan.stop_jogs()
@@ -1011,7 +1013,9 @@ class AgentTab(ProviderControls, QWidget):
         else:
             note = ("Pending review cancelled." if pending_review else
                     "Pending check cancelled." if pending_check else "No active motion or scan.")
-        self.line("App", note + (" Voice still on." if self.call_active() else ""))
+        note += " Voice still on." if self.call_active() else ""
+        self.line("App", note)
+        self.native.speak_status(note)
         self.refresh()
 
     def handle_alert(self, text):

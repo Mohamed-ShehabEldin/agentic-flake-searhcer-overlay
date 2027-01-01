@@ -84,6 +84,7 @@ class OperatorWorkflow(unittest.TestCase):
         self.session.callback(peer.close)
         messages = []
         peer.textMessageReceived.connect(messages.append)
+        self.messages = messages
         peer.connected.connect(lambda: peer.sendTextMessage(b.token))
         peer.open(QUrl(f"ws://127.0.0.1:{b.ws.serverPort()}"))
         self.voice.wait(lambda: messages)
@@ -605,15 +606,16 @@ class OperatorWorkflow(unittest.TestCase):
             self.assertIsNotNone(review)
             self.assertEqual(review.check.steps, (1000, 1000))
             self.assertEqual(review.check.speeds, (.4, .4))
+            self.wait(lambda: sum('"receipt"' in m for m in self.messages) == 2)
             self.assertIn("X +1000", self.instrument()["voice"]["clearance"]["camera_check"])
             for phrase in ("It's been a minute, I see nothing", "go up", "the stage!!!",
                            "default testing please", "6000", "yes", "yes", "I said yes", "why!"):
-                self.voice.rpc.reset_mock()
+                self.messages.clear()
                 self.say(phrase, paired=True)
                 self.assertIs(self.v.spoken.pending, review)
                 self.assertTrue(self.r.browser_voice.local_turn, phrase)
-                speech = [c.kwargs["text"] for c in self.voice.rpc.call_args_list
-                          if "thread/realtime/appendSpeech" in c.args]
+                self.wait(lambda: any('"receipt"' in m for m in self.messages))
+                speech = [m["done"] for m in map(json.loads, self.messages) if m.get("receipt")]
                 self.assertEqual(len(speech), 1, phrase)
                 self.assertIn("The path is clear", speech[0])
                 self.assertFalse(self.port.writes)
@@ -630,6 +632,59 @@ class OperatorWorkflow(unittest.TestCase):
             self.assertEqual(self.port.writes, ["S 195", "X 100"]*10 + ["S 195", "Y 100"]*10)
             self.assertIsNone(self.v.spoken.pending)
             self.assertTrue(self.r.browser_voice.live)
+
+    def test_live_reply_ownership_across_turns(self):
+        # Exercise the panel and the actual loopback playback channel, including
+        # a late answer which straddles a new question and an interrupted call.
+        with ExitStack() as session:
+            self.fresh_window(session)
+            b, r = self.r.browser_voice, self.r
+            self.p.call_speak.setChecked(True)
+            self.assertIn(b"const managed=true", b.html)
+            def output():
+                return [json.loads(m)["done"] for m in self.messages if '"done"' in m]
+            def stale():
+                r.audio_event("transcript/delta", dict(role="assistant", delta="Stray progress"))
+                self.assertNotIn("Stray progress", self.p.log.toPlainText())
+                self.say("Stray progress reported.", "assistant", paired=True)
+            stale()
+            for n, text in enumerate(("Move the stage up", "Set up motion to check direction",
+                                      "Default testing please", "Yes", "I said yes", "Why?", "Cancel"), 1):
+                self.say(text, paired=True)
+                stale()
+                self.wait(lambda: len(output()) == n)
+                self.assertTrue(b.local_turn)
+                self.assertFalse(self.port.writes)
+            item = dict(type="transcriptSegment", id="stale", role="assistant", realtimeSessionId="call")
+            r.audio_event("item/started", dict(item=item))
+            self.say("What is Raman scattering?", paired=True)
+            r.audio_event("item/completed", dict(item=dict(item, text="Stray progress from a prior request.")))
+            self.say("It is inelastic scattering.", "assistant", paired=True)
+            self.wait(lambda: "It is inelastic scattering." in output())
+            self.assertFalse(b.local_turn)
+            self.say("Stop", paired=True)
+            stale()
+            self.say("What does hBN mean?", paired=True)
+            b.receive(b.page, "listening-gap")
+            stale()
+            b.receive(b.page, "listening-resumed")
+            stale()
+            self.say("What does hBN mean?", paired=True)
+            self.say("Hexagonal boron nitride.", "assistant", paired=True)
+            self.wait(lambda: "Hexagonal boron nitride." in output())
+            self.assertNotIn("Stray progress", self.p.log.toPlainText())
+            self.assertNotIn("Stray progress", str(output()))
+            self.assertIn("COM3", output()[0])
+            self.assertEqual(output().count("It is inelastic scattering."), 1)
+            self.say("Could you move the stage left?", paired=True)
+            stale()
+            self.wait(lambda: "check directions" in output()[-1])
+            self.assertIn("No move queued", output()[-1])
+            self.serial.assert_called_once()
+            self.assertIsNone(self.v.spoken.pending)
+            self.assertNotIn("Stray progress", self.p.log.toPlainText())
+            self.assertNotIn("appendSpeech", str(self.voice.rpc.call_args_list))
+            self.assertFalse(self.port.writes)
 
     def test_timed_direction_followups_after_expiry(self):
         # Replay the transcript spacing observed on Windows, including the
@@ -687,8 +742,8 @@ class OperatorWorkflow(unittest.TestCase):
             self.p.call_speak.setChecked(True)
             self.say("move the stage left", paired=True)
             panel = self.p.log.toPlainText().splitlines()[-1]
-            audio = next(c.kwargs["text"] for c in self.voice.rpc.call_args_list
-                         if "thread/realtime/appendSpeech" in c.args)
+            self.wait(lambda: any('"receipt"' in m for m in self.messages))
+            audio = next(json.loads(m)["done"] for m in self.messages if '"receipt"' in m)
             for phrase in (panel.split("Say ")[-1].split(".")[0], audio.split("Say ")[-1],
                            "Could you check the direction of the motors?", "test stage direction",
                            "Please set up motion and verify the directions"):

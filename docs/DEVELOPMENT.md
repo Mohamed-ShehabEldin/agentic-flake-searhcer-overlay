@@ -271,6 +271,10 @@ or real microscope images are needed. Keep the trial output local. Inspect
 the answers as well as the final detector and port. Use the separate
 `--scenario stage` trial for motion setup. It leaves a minute after the
 second turn. Check the review immediately and again after the pause,
+and use `--scenario stage --continue-detector` for a single signed-in
+call covering expiry, port, detector and ordinary conversation. The
+generated trial sets playback volume to zero and checks local speech
+start events and remote track isolation. Inspect the transcript,
 then verify the replies to a default distance request and ambiguous
 affirmations. These must produce zero motor writes. The stage trial flags missing
 responses, a missed local setup request, movement announcements, references

@@ -634,9 +634,11 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertEqual(r.recent, [dict(user="hello",assistant="**Final** answer.")])
 
     def test_live_assistant_captions_are_replaced_once(self):
+        self.p.policy.strategy.setCurrentIndex(0)
         self.p.voice.waveform = "live"
         self.p.hands_free.click()
         r = self.r
+        self.assertIn(b"const managed=false", r.browser_voice.html)
         item = dict(id="assistant-speech", type="transcriptSegment", role="assistant")
         r.audio_event("item/started", dict(item=item))
         r.audio_event("item/transcript/delta", dict(itemId=item["id"], delta="A spoken"))

@@ -63,6 +63,10 @@ class BrowserVoice(QObject):
         self.sent = False
         self.speech = self.reconnecting = False
         self.local_turn = False
+        self.managed = runtime.panel.policy.mode != "A" and self.provider == CHATGPT
+        self.allow_answer = False
+        self.answer_ids = set()
+        self.receipt_sent = False
         self.completed = set()
         from .live_transcript import LiveTranscript
         self.transcript = LiveTranscript()
@@ -104,6 +108,7 @@ class BrowserVoice(QObject):
         self.expert = self.runtime.panel.host.expert.isChecked()
         self.html = self.html.replace(b"__EXPERT__", b"true" if self.expert else b"false")
         self.html = self.html.replace(b"__DIRECT__", b"true" if self.direct else b"false")
+        self.html = self.html.replace(b"__MANAGED__", b"true" if self.managed else b"false")
         if not QDesktopServices.openUrl(QUrl(self.origin + "/#" + self.token)):
             raise OSError("Could not open browser")
 
@@ -184,7 +189,7 @@ class BrowserVoice(QObject):
                 self.audio_problem = data
                 panel.playback.setText("Check audio")
                 panel.line("App", {
-                    "audio-missing": "No local reply voice found. Check installed speech voices or choose live audio if available.",
+                    "audio-missing": "No local reply voice found. Check installed speech voices. Replies remain in chat.",
                     "audio-blocked": "Click Enable sound in the browser voice tab once to hear replies. Your call stays open.",
                     "audio-failed": "Playback failed. Check the output device and test another local voice in the voice tab.",
                 }[data])
@@ -221,6 +226,7 @@ class BrowserVoice(QObject):
             r.panel.line("App", reason + ". You can type here. Use Resume microphone in the voice tab to talk again.")
             r.panel.reset_mic()
         elif self.live and data == "listening-gap":
+            self.interrupt_output()
             self.completed.update(r.segments)
             self.transcript.gap()
             self.local_turn = False
@@ -289,6 +295,26 @@ class BrowserVoice(QObject):
             return
         p.line("You", words)
         r.ask(words)
+
+    def interrupt_output(self):
+        if not (self.direct and self.managed):
+            return
+        self.allow_answer = False
+        self.answer_ids.clear()
+        self.receipt_sent = False
+        if self.live and self.page and not self.closed:
+            self.page.sendTextMessage(json.dumps({"interrupt": True}))
+
+    def deliver(self, message, *, receipt=False):
+        """Only this authenticated socket feeds managed playback. No raw RTC track."""
+        if not (self.direct and self.managed and self.live and self.page
+                and not self.closed and not self.reconnecting):
+            return
+        self.utterance += 1
+        if receipt:
+            self.receipt_sent = True
+        self.page.sendTextMessage(json.dumps(dict(turn=self.utterance, done=message,
+                                                   receipt=receipt)))
 
     def set_output(self, enabled):
         if self.page and not self.closed and self.live:

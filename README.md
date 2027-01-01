@@ -15,6 +15,9 @@ Stage, Find, Scan and Train still run without an AI service.
 Direct voice opens the review with the current Stage settings. The camera
 check uses up to 1,000 steps per axis. If the two-minute review expires,
 late replies cannot restart it. Say “check directions” for a fresh review.
+In modes B–D, ChatGPT Live listens and handles conversation. This computer
+reads replies aloud. Locally handled commands get the app's own result.
+Choose A in Expert for the original ChatGPT audio conversation.
 
 **New in v0.5.27** · Direct voice reads the current verified stage port and carries detector choices across turns. Ask for a material, then specify the objective and method. A clear detector request loads it without a second confirmation.
 

@@ -172,9 +172,18 @@ class VoiceMotion:
                 request = local_request("connect " + words.strip())
         # A fresh Direct jog can prepare a known stage, but is never queued
         # or replayed after a reset. Do not reconnect a faulted session.
-        prepare = (not request and p.host.autoscan_tab.mc() is None and
-                   re.fullmatch(r"(?:move|jog) (?:(?:the )?(?:stage|motors?) )?(up|down|left|right)",
-                                request_body(words)))
+        jog = not request and re.fullmatch(
+            r"(?:move|jog|go) (?:(?:the )?(?:stage|motors?) )?(up|down|left|right)", request_body(words))
+        prepare = jog and p.host.autoscan_tab.mc() is None and not request_body(words).startswith("go ")
+        if (spoken and jog and p.host.autoscan_tab.mc() is not None and self.source()
+                and not self.scope and not self.spoken.pending and not p.pending and self.idle()
+                and not p.axes.active()):
+            p.line("You", words)
+            answer = self.connection_reading() + " No move queued."
+            if p.host.manual_tab._controller_ready():
+                answer += " Say “check directions” to review the camera test."
+            self.workflow.speak(answer)
+            return True
         if not request and not prepare:
             return False
         action, port = request or ("connect", None)
@@ -209,7 +218,7 @@ class VoiceMotion:
                                       still_current=current, requested_port=port, automatic_only=True,
                                       remember=action == "remember")
                 if prepare and p.host.autoscan_tab._controller_ready():
-                    status += f" Say set up motion to check directions and travel before moving {prepare[1]}. No move queued."
+                    status += f" Say set up motion to check directions and travel before moving {jog[1]}. No move queued."
             except (OSError, RuntimeError, ValueError):
                 status = "Connection failed. Check the stage and USB cable."
             p.refresh()
@@ -584,8 +593,8 @@ class VoiceMotion:
                 "why is the stage offline", "check the stage connection", "connection status"):
             p.line("You", words)
             answer = answer or self.connection_reading()
-            self.workflow.speak(answer)
             p.native.speak_status(answer)
+            self.workflow.speak(answer)
             return True
         if self.request_connection(words, spoken=True):
             return True

@@ -560,7 +560,11 @@ both Stage and Agent. Choose the rate matching the installed sketch.
 A busy port, no greeting and a mismatched greeting are different failures.
 The app waits for the exact startup line on one open without sending commands.
 
-For language switching, use ChatGPT Live Audio. Browser speech uses
+For language switching, use ChatGPT Live Audio. In B, C and D the app
+decides who answers each request. Your computer reads the app's own
+result for a local action and completed ChatGPT replies for conversation.
+If no local voice is installed, read the captions in Agent. A keeps the
+original ChatGPT audio for conversation with model tools. Browser speech uses
 one recognition locale at a time. Expert adds language, reply voice and
 a local speaker test for Browser speech. Speak replies starts on. Uncheck
 it or say “mute replies” to read while continuing to talk.

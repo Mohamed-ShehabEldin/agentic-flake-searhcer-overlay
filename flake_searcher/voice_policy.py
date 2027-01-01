@@ -97,7 +97,8 @@ class VoicePolicy:
         route = self.p.voice.waveform_mode(self.p)
         if route == "live":
             return ("Continuous microphone audio goes to OpenAI, including anything you say for stage setup. "
-                    "Anyone nearby may be heard. Use the waveform to start or end.")
+                    "Anyone nearby may be heard. Use the waveform to start or end."
+                    + (" In B–D, this computer reads replies aloud." if self.p.provider.currentIndex() == CHATGPT else ""))
         if route == "browser":
             return "Your browser may send audio to its speech service. Final words go to the selected model."
         return "Use the waveform to start or end."

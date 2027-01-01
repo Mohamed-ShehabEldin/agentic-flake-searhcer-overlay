@@ -310,6 +310,12 @@ exceptions. Keep the original tabs useful for manual work.
   On expiry discard the review and challenge. Direct may retain read-only
   follow-up context until a topic change or two minutes of inactivity in the same session and view.
   Test the actual time between turns, including a review expiring mid-dialogue.
+  For ChatGPT Live B–D, keep the incoming remote track disconnected from
+  speakers. Only the app can deliver a local result. Ordinary assistant
+  replies use completed transcripts and local synthesis. Test late
+  completions, interrupts, the playback channel and Qt history together.
+  Mode A retains native playback. Test the combined stage and detector
+  dialogue with generated audio before publishing a voice update.
   auto_axes.py measures X then Y once each using the Stage speed and
   at most 1,000 steps. Require both settled comparisons on each axis.
   Keep status speech separate from user input. Voice moves may group

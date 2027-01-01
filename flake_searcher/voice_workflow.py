@@ -87,8 +87,13 @@ class Workflow:
 
     def speak(self, message):
         p = self.p
-        if p.native.browser_speech:
-            b = p.native.browser_voice
+        b = p.native.browser_voice
+        if b and b.direct and b.managed:
+            # A connection or detector operation may already have provided a
+            # shorter, public receipt. Never read back the local challenge.
+            if b.local_turn and not b.receipt_sent and message != self.voice.notice.text():
+                p.native.speak_status(message)
+        elif p.native.browser_speech:
             if not p.native.busy and b and b.page and not b.closed:
                 b.begin_reply()
                 b.reply("done", message)

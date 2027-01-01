@@ -256,6 +256,10 @@ You can also choose it in [Voice and dictation](AGENT_GUIDE.md#voice-and-dictati
 Starting live audio opens a WebRTC
 session through Codex and sends microphone audio to OpenAI after connection
 and browser permission. This experimental path depends on account access.
+In B–D the browser plays only replies sent by the app using an installed
+voice. The app provides the result for commands it handles locally.
+For other turns it sends the assistant's completed words for playback.
+Mode A keeps the native live voice. Microphone routing stays the same.
 Switching modes requires an explicit choice. Only final user speech from the current session in B, C or D can enter spoken review. Model tool calls cannot approve travel.
 
 With headphones, optional interruption mode listens during playback and cuts it

@@ -56,6 +56,7 @@ const statusLine = document.querySelector("h1"), info = document.querySelector("
 let pc,stream,closed=false,channel,role="",socket,liveStarted=false;
 const expert=__EXPERT__;
 const direct=__DIRECT__;
+const managed=__MANAGED__;
 const liveAvailable=__LIVE_AVAILABLE__;
 const language=document.querySelector("#language");
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -79,7 +80,7 @@ function clearOutput(){
   pending=[];
   queued.clear();
   testing=speaking=false;
-  speechSynthesis.cancel();
+  if(typeof speechSynthesis!=="undefined") speechSynthesis.cancel();
 }
 testVoice.onclick=()=>{
   if(closed||pc||speech) return;
@@ -371,7 +372,7 @@ function finish(reason,code="end"){
   clearTimeout(watchdog);
   alt.hidden=true;
   clearTimeout(submitTimer);
-  if(announced) cancelSpeech();
+  if(announced || (pc && managed)) cancelSpeech();
   if(speech){
     speech.onerror=speech.onend=null;
     speech.abort();
@@ -394,8 +395,10 @@ function caption(e){
   let m;
   try {m=JSON.parse(e.data)} catch {return}
   if(m.type==="input_audio_buffer.speech_started"){
+    if(managed) cancelSpeech();
     words.textContent="";role="";return;
   }
+  if(managed) return;
   if(!/^(conversation\.item\.input_audio_transcription|response\.(output_)?audio_transcript)\.(delta|done|completed)$/.test(m.type)) return;
   const speaker=m.type.startsWith("conversation")?"You":"Assistant";
   if(speaker!==role) words.textContent="";
@@ -413,13 +416,20 @@ start.onclick=async()=>{
     pc=new RTCPeerConnection();
     audio.onplaying=()=>playback("ready","");
     audio.onerror=()=>playback("failed","Check the live audio output.");
-    pc.ontrack=e=>{audio.srcObject=new MediaStream([e.track])};
+    // The remote track can speak before recognition or local dispatch.
+    // In managed calls it must never attach to a speaker, even on unmute.
+    if(!managed) pc.ontrack=e=>{audio.srcObject=new MediaStream([e.track])};
+    else if(window.speechSynthesis){
+      speechSynthesis.onvoiceschanged=refreshVoices;
+      refreshVoices();
+    }
     let disconnectTimer, interrupted=false;
     pc.onconnectionstatechange=()=>{
       clearTimeout(disconnectTimer);
       if(pc.connectionState==="disconnected"){
         if(liveStarted && !closed && socket.readyState===1 && !interrupted){
           interrupted=true;
+          if(managed) cancelSpeech();
           socket.send("listening-gap");
         }
         statusLine.textContent="Live audio interrupted · waiting for connection…";
@@ -467,6 +477,7 @@ async function receive(e){
   if(e.data==="ready"){
     statusLine.textContent="Talk with __PROVIDER__";
     if((expert || direct) && liveAvailable && window.RTCPeerConnection && navigator.mediaDevices){
+      if(managed) info.textContent="ChatGPT Live sends continuous microphone audio to OpenAI. Anyone nearby may be heard. This PC reads replies aloud. Setup and route codes appear here. Spoken codes are part of the audio.";
       info.hidden=start.hidden=false;
       start.disabled=false;
       if(direct && !expert) {start.onclick();return}
@@ -484,17 +495,32 @@ async function receive(e){
   }
   try {
     const answer=JSON.parse(e.data);
+    if(pc && managed && answer.interrupt){
+      cancelSpeech();
+      words.textContent="";
+      return;
+    }
+    if(pc && managed && Number.isInteger(answer.turn)){
+      if(!liveStarted || answer.turn<=lastTurn || typeof answer.done!=="string") return;
+      if(answer.receipt && (speaking || pending.length)) cancelSpeech();
+      if(!window.speechSynthesis || !window.SpeechSynthesisUtterance){
+        words.textContent=answer.done;
+        lastTurn=answer.turn;
+        if(!muted) playback("missing","No installed speech voice. Captions only.");
+      }else reply(answer);
+      return;
+    }
     if(typeof answer.muted==="boolean"){
       muted=answer.muted;
       audio.muted=muted;
       if(muted){
-        if(window.speechSynthesis && !pc) clearOutput();
+        if(window.speechSynthesis && (!pc || managed)) clearOutput();
         unlock.hidden=true;
         buffer="";
         sound.textContent="Text replies only · microphone unchanged";
       }else {
         sound.textContent="";
-        if(pc && liveStarted) audio.play().catch(()=>{
+        if(pc && !managed && liveStarted) audio.play().catch(()=>{
           if(!closed && !muted){unlock.hidden=false;unlock.onclick=()=>audio.play().then(()=>{unlock.hidden=true}).catch(()=>{});}
         });
         else if(announced) checkSound();
@@ -540,7 +566,8 @@ async function receive(e){
         if(!closed) audio.play().catch(enableSound);
       };
     }
-    audio.play().catch(enableSound);
+    if(!managed) audio.play().catch(enableSound);
+    else checkSound();
     stopStage.hidden=false;
     liveStarted=true;
     socket.send("live");

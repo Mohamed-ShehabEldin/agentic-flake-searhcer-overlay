@@ -34,6 +34,20 @@ STAGE_TURNS = (
 SOURCE = b"""
 const synth = new AudioContext();
 var output = synth.createMediaStreamDestination();
+// Exercise the installed speech queue at zero volume. Keep the physical
+// speaker and the room microphone out of the trial.
+if(window.speechSynthesis){
+  const read=speechSynthesis.speak.bind(speechSynthesis);
+  speechSynthesis.speak=utterance=>{
+    utterance.volume=0;
+    if(utterance.text!=="."){
+      const turn=lastTurn;
+      utterance.addEventListener("start",()=>socket.send("trial-start "+JSON.stringify([turn,utterance.text])));
+    }
+    read(utterance);
+  };
+}
+setInterval(()=>{if(audio.srcObject && !closed)socket.send("trial-track")},100);
 socket.addEventListener("message", async e => {
   if(!e.data.startsWith("wav ")) return;
   const bytes=Uint8Array.from(atob(e.data.slice(4)),c=>c.charCodeAt(0));
@@ -165,6 +179,8 @@ def run(args, folder, stack):
         raise RuntimeError("Edge unavailable")
     stage_trial = args.scenario == "stage"
     turns = STAGE_TURNS if stage_trial else TURNS
+    if args.continue_detector and stage_trial:
+        turns += TURNS[1:]
     sounds = synthesize(folder, turns)
     test_page((args.app / "flake_searcher/ui/voice.html").read_bytes())
     stack.enter_context(patch("serial.Serial", side_effect=AssertionError("Real serial access blocked")))
@@ -196,6 +212,8 @@ def run(args, folder, stack):
     original = NativeTools.call
     allowed = {"experiment", "detectors", "stage", "scan", "drafts"}
     allowed.update({"preview_voice_setup"} if stage_trial else {"detector_catalog", "select_detector"})
+    if args.continue_detector:
+        allowed.update({"detector_catalog", "select_detector"})
     def guarded(self, name, data):
         if name not in allowed:
             return dict(isError=True, content=[dict(type="text", text="Unavailable in this simulated lab.")])
@@ -236,8 +254,26 @@ def run(args, folder, stack):
         p.hands_free.click()
         wait_until(lambda: launch.called, 45)
         b = r.browser_voice
-        if not b or not b.direct:
+        if not b or not b.direct or not b.managed:
             raise RuntimeError("Wrong transport")
+        starts = []
+        attached = []
+        delivered = {}
+        deliver = b.deliver
+        def capture(message, *, receipt=False):
+            deliver(message, receipt=receipt)
+            delivered[b.utterance] = (re.sub(r"[#*_~^]+", "", message).strip(), receipt)
+        stack.enter_context(patch.object(b, "deliver", capture))
+        receive = b.receive
+        def monitor(peer, data):
+            if peer is b.page and data.startswith("trial-start "):
+                starts.append(json.loads(data[12:]))
+                return
+            if peer is b.page and data == "trial-track":
+                attached.append(True)
+                return
+            receive(peer, data)
+        stack.enter_context(patch.object(b, "receive", monitor))
         b.html = test_page(b.html)
         url = launch.call_args.args[0].toString()
     proc = subprocess.Popen([str(edge), "--headless=new", "--user-data-dir="+str(folder/"edge"),
@@ -263,9 +299,15 @@ def run(args, folder, stack):
 
             stack.enter_context(patch.object(p, "line", observe))
         for n, wav in enumerate(sounds, 1):
+            stage_turn = stage_trial and n <= len(STAGE_TURNS)
+            starts.clear()
+            delivered.clear()
             print("SYNTHETIC INPUT", n, turns[n-1], flush=True)
             start = monotonic()
             pause = 60 if stage_trial and n == 2 else 9
+            if args.continue_detector and stage_turn and n == 5 and p.voice_motion.spoken.current():
+                # Include a late confirmation even if this model is unusually fast.
+                pause = max(pause, p.voice_motion.spoken.pending.expires - start + 1)
             events.clear()
             before = last = p.log.toPlainText()
             first_review = None
@@ -273,7 +315,7 @@ def run(args, folder, stack):
             b.page.sendTextMessage(wav)
             while monotonic()-start < max(35, pause+5):
                 QTest.qWait(100)
-                if port.writes or t.scan.worker or p.travel.active or not r.realtime:
+                if port.writes or t.scan.worker or p.travel.active or not r.realtime or attached:
                     raise RuntimeError("Unexpected action or disconnected call")
                 if stage_trial and n == 2 and first_review is None and p.voice_motion.spoken.current():
                     first_review = round(monotonic()-start, 2)
@@ -281,10 +323,20 @@ def run(args, folder, stack):
                 now = p.log.toPlainText()
                 if now != last:
                     last, changed = now, monotonic()
-                if (monotonic()-start > pause and monotonic()-changed > 5 and last != before and not r.turn):
+                if (monotonic()-start > pause and monotonic()-changed > 5 and last != before and not r.turn and starts):
                     break
             print("TURN", n, round(monotonic()-start, 1), last[len(before):][:1200], flush=True)
-            if stage_trial:
+            print("PLAYBACK", len(starts), "local utterances started", flush=True)
+            if not starts:
+                audit.issues.append(f"Turn {n}: no local playback start")
+            if any(k not in delivered or delivered[k][0] != words for k, words in starts):
+                audit.issues.append(f"Turn {n}: playback did not match this turn")
+            if stage_turn:
+                if (not b.local_turn or any(who == "Assistant" for who, _, _ in events)
+                        or not all(receipt for _, receipt in delivered.values())):
+                    audit.issues.append(f"Turn {n}: reply was not exclusively local")
+                if len(starts) != len(delivered):
+                    audit.issues.append(f"Turn {n}: missing or duplicate stage playback")
                 pending = bool(p.voice_motion.spoken.current())
                 audit.record(n, events, local=b.local_turn, pending=pending)
                 print("STATE", p.voice_motion.active_port(), "pending", pending, "writes", len(port.writes),
@@ -296,7 +348,10 @@ def run(args, folder, stack):
             if p.voice_motion.active_port() != "COM3" or port.writes:
                 raise RuntimeError("Expected a verified port and zero motion")
             audit.check()
-        elif p.voice_motion.active_port() != "COM3" or pipe.active_path != target or pipe.second_path:
+        elif audit.issues:
+            raise RuntimeError(str(audit.issues))
+        if (not stage_trial or args.continue_detector) and (
+                p.voice_motion.active_port() != "COM3" or pipe.active_path != target or pipe.second_path):
             raise RuntimeError("Unexpected final instrument state")
         print("Review the synthetic conversation for answer quality.", flush=True)
     finally:
@@ -310,6 +365,8 @@ if __name__ == "__main__":
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--expect", default="0.5.28")
     parser.add_argument("--scenario", choices=("detector", "stage"), default="detector")
+    parser.add_argument("--continue-detector", action="store_true",
+                        help="Continue the stage call with port, detector and free conversation checks")
     parser.add_argument("--model", help="Require this exact catalog entry before starting audio")
     parser.add_argument("--live", action="store_true", help="Open separate sign-in and send generated speech to ChatGPT")
     args = parser.parse_args()

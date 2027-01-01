@@ -378,6 +378,9 @@ class NativeSession(QObject):
                 or not self.panel.call_active() or not self.panel.call_speak.isChecked()
                 or getattr(bridge, "status_audio_unavailable", False)):
             return
+        if bridge.managed:
+            bridge.deliver(message, receipt=True)
+            return
         self.speech_sequence += 1
         self.rpc(f"stage-status-{self.speech_sequence}", "thread/realtime/appendSpeech",
                  threadId=self.thread, text=message)
@@ -440,12 +443,21 @@ class NativeSession(QObject):
             if kind == "item/started":
                 if keyed:
                     self.segments.setdefault(key, role)
+                    if bridge and bridge.direct and bridge.managed:
+                        if role == "user":
+                            bridge.interrupt_output()
+                        elif bridge.allow_answer:
+                            bridge.answer_ids.add(key)
                 return
             prior = self.segments.pop(key, None) if keyed else None
             if bridge and keyed:
                 bridge.completed.add(key)
             if prior and prior != role:
                 return
+            if bridge and bridge.direct and bridge.managed and role == "assistant" and prior:
+                if key not in bridge.answer_ids:
+                    return
+                bridge.answer_ids.discard(key)
             # A committed item may be the only notification for a user turn.
             # Accept it on the current thread/session only. After a gap require
             # a fresh start so a delayed old completion cannot resume control.
@@ -475,6 +487,8 @@ class NativeSession(QObject):
                 return
         if (bridge and kind == "transcript/delta" and params.get("role") == "user"
                 and self.thread and params.get("threadId") == self.thread and not bridge.reconnecting):
+            if not bridge.transcript.flat_started:
+                bridge.interrupt_output()
             bridge.transcript.flat_started = True
         if bridge and kind == "sdp":
             if not bridge.offer or bridge.answer or not isinstance(params.get("sdp"), str):
@@ -528,6 +542,7 @@ class NativeSession(QObject):
                     self.end_voice()
                     return
                 if bridge and bridge.direct:
+                    bridge.interrupt_output()
                     bridge.local_turn = False
                     if (verified and bridge.live and bridge.page and not bridge.closed
                             and not bridge.reconnecting and self.current() == self.identity
@@ -539,6 +554,7 @@ class NativeSession(QObject):
                         if p.voice_motion.heard(text.strip()):
                             return
                         bridge.local_turn = False
+                        bridge.allow_answer = True
                         self.voice_image_ready = bool(self.voice_images())
                         if not text.casefold().strip().startswith(("approve", "confirm clearance", "stage ")):
                             self.live_question = text
@@ -547,12 +563,18 @@ class NativeSession(QObject):
                         return
                 p.line("You", text)
         elif kind == "transcript/delta" and params.get("role") == "assistant":
+            if bridge and bridge.direct and bridge.managed:
+                return
             p.log.stream_reply(params.get("delta", params.get("text")))
         elif kind == "transcript/done" and params.get("role") == "assistant":
+            if bridge and bridge.direct and bridge.managed and not bridge.allow_answer:
+                return
             p.log.discard_reply()
             if not isinstance(params.get("text"), str) or not params["text"].strip():
                 return
             p.line("Assistant", params["text"])
+            if bridge and bridge.direct and bridge.managed:
+                bridge.deliver(params["text"])
             if self.live_question and isinstance(params["text"], str):
                 self.remember_pair(self.live_question, params["text"])
                 self.live_question = None
@@ -574,6 +596,10 @@ class NativeSession(QObject):
             p.line("App", "Connect a provider and choose a specific model first.")
             return
         if self.realtime and not self.browser_speech and self.thread and message:
+            if self.browser_voice:
+                self.browser_voice.interrupt_output()
+                self.browser_voice.local_turn = False
+                self.browser_voice.allow_answer = True
             self.rpc(8, "thread/realtime/appendText", threadId=self.thread, text=message)
             return
         p.log.discard_reply()

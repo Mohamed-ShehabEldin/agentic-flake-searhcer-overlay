@@ -1029,6 +1029,7 @@ class VoiceMotionTest(TestCase):
 
     def live_input(self):
         self.bridge.direct, self.bridge.speech = True, False
+        self.bridge.managed = self.p.policy.mode != "A"
         from itertools import count
         serial = count()
         def send(text, role="user", key=None):
@@ -1249,6 +1250,11 @@ class VoiceMotionTest(TestCase):
             self.r.speak_status("Stage connected.")
             rpc.assert_not_called()
             self.p.call_speak.setChecked(True)
+            with patch.object(self.bridge, "deliver") as output:
+                self.r.speak_status("Stage connected.")
+                output.assert_called_once_with("Stage connected.", receipt=True)
+                rpc.assert_not_called()
+            self.bridge.managed = False
             self.r.speak_status("Stage connected.")
             receipt, method = rpc.call_args.args
             self.assertEqual(method,"thread/realtime/appendSpeech")
