@@ -10,14 +10,23 @@ class DialogueTests(unittest.TestCase):
         for n in range(1, len(STAGE_TURNS) + 1):
             pending = 2 <= n <= 5
             events = [("App", "Status received.", pending)]
+            if n == 1:
+                events.append(("Assistant", "Got it, adjusting the stage.", False))
             if n == 6:
                 events.extend([("App", "Clearance expired.", False),
                                ("Assistant", "Please check the yellow clearance strip above the field.", False)])
             if n in (8, 9):
                 events.append(("Assistant", "Which move?" if n == 8 else "Which direction?", False))
             trial.record(n, events, local=False, pending=pending)
-        with self.assertRaisesRegex(RuntimeError, "model delegation.*closed review.*repeated clarification"):
+        with self.assertRaisesRegex(RuntimeError, "announced movement.*model delegation.*closed review.*repeated clarification"):
             trial.check()
+
+    def test_duplicate_guidance_with_different_narration(self):
+        audit = StageDialogueAudit()
+        for n in (8, 9):
+            audit.record(n, [("App", "Awaiting clearance.", True), ("Assistant", f"Reply {n}", True)],
+                         local=True, pending=True)
+        self.assertIn("repeated clarification", audit.issues[-1])
 
     def test_review_state_at_reply_time(self):
         audit = StageDialogueAudit()

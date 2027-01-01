@@ -307,6 +307,9 @@ exceptions. Keep the original tabs useful for manual work.
   in the live pending review. A connection request never starts setup.
   Test both connection prompts verbatim as the next spoken turn. A bare
   yes must explain the missing path check without approving or resetting it.
+  On expiry discard the review and challenge. Direct may retain read-only
+  follow-up context until a topic change or two minutes of inactivity in the same session and view.
+  Test the actual time between turns, including a review expiring mid-dialogue.
   auto_axes.py measures X then Y once each using the Stage speed and
   at most 1,000 steps. Require both settled comparisons on each axis.
   Keep status speech separate from user input. Voice moves may group

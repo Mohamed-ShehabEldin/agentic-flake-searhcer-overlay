@@ -41,12 +41,22 @@ _SETUP = re.compile(
 _CLEAR = "After checking, say “The path is clear” or “cancel”."
 
 
+# Speech services can return a bare number as text. Never use this match to
+# set a distance. Read the actual panel settings instead.
+_NUMBER = (r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+           r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
+           r"sixty|seventy|eighty|ninety|hundred|thousand|million)")
+_DISTANCE = re.compile(rf"(?:[0-9]+|{_NUMBER}(?:[ -](?:and )?{_NUMBER})*)(?: steps)?")
+
+
 class SpokenSetup:
     def __init__(self, motion):
         self.voice = motion
         self.p = motion.p
         self.pending = None
         self.status = "No setup requested."
+        self.expired_context = None
+        self.affirmations = 0
 
     def reading(self):
         r = self.pending
@@ -60,9 +70,19 @@ class SpokenSetup:
                     measuring_after_confirmation=bool(r.check), distances=r.distances, minutes=r.minutes)
 
     def clear(self):
+        self.expired_context = None
+        self.affirmations = 0
         if self.pending:
             self.pending = None
             self.voice.show("")
+
+    def expire(self):
+        review = self.pending
+        self.clear()
+        self.status = "Clearance expired."
+        # Conversation only. Do not keep the challenge or renew the review.
+        if review.direct:
+            self.expired_context = (review.identity, review.view, review.expires + 120)
 
     def current(self):
         r, v = self.pending, self.voice
@@ -97,6 +117,8 @@ class SpokenSetup:
                    f"From X {mc.get_x()}, Y {mc.get_y()}, allow ±{x:,} X and ±{y:,} Y steps. {detail} "
                    "Check the full area, live feed and independent stop. Anyone audible could issue commands.")
         code = v.new_code()
+        self.expired_context = None
+        self.affirmations = 0
         self.pending = Review(code, monotonic()+120, identity, p.view_key(), direct,
                               (x,x,y,y), minutes, check, saved)
         v.workflow.reset()
@@ -137,6 +159,9 @@ class SpokenSetup:
         r = self.pending
         if not self.current():
             return "Setup expired or changed. No move queued. Say “set up motion” for a new review."
+        remaining = int(r.expires - monotonic())
+        if remaining < 15:
+            return f"Only {remaining} seconds left on this review. No move queued. Let it expire if you need more time."
         check = ("Camera check uses " + r.check.description() + ". ") if r.check else ""
         return (f"Waiting for clearance. No move queued. {check}"
                 + (_CLEAR if r.direct else "Say confirm clearance and the displayed digits, or cancel."))
@@ -144,6 +169,8 @@ class SpokenSetup:
     def handle(self, words):
         v, p = self.voice, self.p
         text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", " ".join(words.casefold().split()).rstrip(".!?"))
+        if self.pending and monotonic() >= self.pending.expires:
+            v.refresh()
         if (self.pending and self.pending.direct and "?" not in words and re.fullmatch(
                 r"(?:yes[, ]+)?(?:(?:the )?path is clear|(?:i )?confirm clearance)", text)):
             self.status = self.confirm(self.pending.code)
@@ -163,9 +190,35 @@ class SpokenSetup:
         if not v.source():
             return None
         request = request_body(text)
+        affirmative = re.fullmatch(r"(?:i (?:already )?said )?(?:yes|yeah|ok|okay|go ahead|sure)", request)
+        distance = _DISTANCE.fullmatch(request)
+        defaults = re.fullmatch(r"(?:use )?(?:the )?defaults?(?: test(?:ing)?| settings)?", request)
+        if self.expired_context:
+            identity, view, until = self.expired_context
+            if (monotonic() < until and identity == v.session() and view == p.view_key()
+                    and v.level.currentIndex() and not p.pending and not v.scope and v.idle(review=True)):
+                # Retain only the subject of consecutive setup follow-ups.
+                self.expired_context = (identity, view, monotonic() + 120)
+                if affirmative or request in ("path is clear", "the path is clear"):
+                    self.affirmations += 1
+                    if self.affirmations == 1:
+                        return "That check expired. Say “check directions” to start a new review."
+                    if self.affirmations == 2:
+                        return "I heard you. The two-minute window closed before that reply."
+                    return "No active test. Say “check directions” for a fresh review."
+                if distance or defaults:
+                    return settings(p) + ". No settings changed. The review expired. Say “check directions” to start again."
+                if request in ("why", "why not", "setup status", "motion status", "why is it waiting"):
+                    return "The two-minute review expired. Nothing is queued. Say “check directions” for a fresh review."
+            self.expired_context = None
         if self.pending:
-            if re.fullmatch(r"(?:i (?:already )?said )?(?:yes|yeah|ok|okay|go ahead|sure)", request):
+            if affirmative:
                 if self.current() and self.pending.direct:
+                    self.affirmations += 1
+                    if self.affirmations > 2:
+                        return "No movement is queued. Say “The path is clear” after checking, or “cancel”."
+                    if self.affirmations == 2:
+                        return self.reminder()
                     return "I need an explicit path check before starting. " + _CLEAR
                 return self.reminder()
             if request.rstrip("?") in ("why", "why not", "why is it waiting"):
@@ -174,7 +227,7 @@ class SpokenSetup:
                     or re.search(r"\b(?:nothing happened|i see nothing|still waiting|nothing moved)\b", request)
                     or request.rstrip("?") in ("motion status", "setup status", "the stage", "the motors")):
                 return self.reminder()
-            if re.fullmatch(r"(?:(?:use )?(?:the )?defaults?(?: test(?:ing)?| settings)?|[0-9]+(?: steps)?)", request):
+            if defaults or distance:
                 return settings(p) + ". Settings unchanged. " + self.reminder()
         setup = _SETUP.fullmatch(request)
         if setup:

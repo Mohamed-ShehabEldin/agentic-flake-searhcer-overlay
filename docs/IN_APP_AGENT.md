@@ -40,6 +40,8 @@ Say “read stage settings”, then “set up motion” or “check motor direct
 to measure both axes from the live view. After checking the travel area,
 say “The path is clear” in Direct. “Set up motion to check direction”
 also opens the camera check. A plain “yes” leaves the review pending.
+The review closes after two minutes. If it expires, say “check directions”
+to open a new review. Late confirmations cannot start the old test.
 The controller jog and camera check have separate distances. The camera
 check uses up to 1,000 steps per axis at the current Stage speeds. Review mode uses a displayed clearance code.
 You can also choose **Connect stage** or

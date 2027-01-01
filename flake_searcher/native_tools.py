@@ -329,6 +329,13 @@ class NativeTools(InstrumentTools):
             return text("Stop requested. An in-flight command can still finish.")
         bridge = self.runtime.browser_voice
         if self.runtime.realtime and bridge and bridge.direct and bridge.local_turn:
+            if name == "preview_voice_setup":
+                # Report the real disposition. A duplicate preview cannot
+                # replace, extend or resurrect the operator's review.
+                current = p.voice_motion.spoken.reading()
+                return text(dict(preview=current["pending"], executed=False, created=False,
+                                 clearance=current, handled_locally=True,
+                                 status="Already handled locally. Do not retry or ask for confirmation."))
             return text("The app handled this turn locally. Read experiment for current status. Do not retry.", True)
         if self.read_only:
             return text("No change made. Read experiment for current state. A fresh spoken request in Agent "

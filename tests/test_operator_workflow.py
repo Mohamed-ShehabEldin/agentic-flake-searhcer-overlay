@@ -631,6 +631,56 @@ class OperatorWorkflow(unittest.TestCase):
             self.assertIsNone(self.v.spoken.pending)
             self.assertTrue(self.r.browser_voice.live)
 
+    def test_timed_direction_followups_after_expiry(self):
+        # Replay the transcript spacing observed on Windows, including the
+        # operator's minute-long wait. Advance only the review clocks.
+        from time import monotonic
+        with ExitStack() as session:
+            self.fresh_window(session)
+            self.p.call_speak.setChecked(True)
+            now = monotonic()
+            for module in ("spoken_setup", "voice_motion"):
+                session.enter_context(patch(f"flake_searcher.{module}.monotonic", new=lambda: now))
+            for axis in "xy":
+                getattr(self.stage, axis + "_angle_bx").setValue(6000)
+                getattr(self.stage, axis + "_speed_bx").setValue(.4)
+            turns = [
+                ("Move the stage up", 29.6), ("Set up motion to check direction", 60.1),
+                ("It has been one minute. I see nothing", 20.1), ("Go up", 18), ("The stage", 17),
+                ("Default testing, please", 28.8), ("Six thousand", 27.1),
+                ("Yes", 18.9), ("Yes", 18.3), ("I said yes", 24), ("Why", 18.2),
+            ]
+            for n, (words, delay) in enumerate(turns, 1):
+                self.v.refresh()
+                self.say(words, paired=True)
+                self.assertTrue(self.r.browser_voice.local_turn, words)
+                self.assertEqual(bool(self.v.spoken.current()), 2 <= n <= 6)
+                if n in (1, 2, 7):
+                    original = self.v.spoken.pending
+                    reply = self.r.tools.call("preview_voice_setup", {"measure": True})
+                    self.assertFalse(reply["isError"], reply)
+                    reading = json.loads(reply["content"][0]["text"])
+                    self.assertFalse(reading["created"] or reading["executed"])
+                    self.assertEqual(reading["preview"], n == 2)
+                    self.assertIs(original, self.v.spoken.pending)
+                if n >= 7:
+                    self.assertFalse(self.instrument()["voice"]["clearance"]["pending"])
+                    self.assertNotIn("The path is clear", self.p.log.toPlainText().splitlines()[-1])
+                self.assertFalse(self.port.writes)
+                now += delay
+            self.assertIn("two-minute review expired", self.p.log.toPlainText().splitlines()[-1])
+            self.say("The path is clear", paired=True)
+            self.assertFalse(self.port.writes)
+            self.assertIsNone(self.v.scope)
+            self.say("Tell me about graphene", paired=True)
+            self.assertFalse(self.r.browser_voice.local_turn)
+            self.say("Yes", paired=True)
+            self.assertFalse(self.r.browser_voice.local_turn)
+            self.say("Check directions", paired=True)
+            self.assertTrue(self.v.spoken.current())
+            self.say("Cancel", paired=True)
+            self.assertFalse(self.port.writes)
+
     def test_connection_prompts_are_actionable(self):
         with ExitStack() as session:
             self.fresh_window(session)

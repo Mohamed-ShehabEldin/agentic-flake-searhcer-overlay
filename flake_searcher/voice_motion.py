@@ -398,9 +398,15 @@ class VoiceMotion:
         p = self.p
         if self.spoken.pending and not self.spoken.current():
             expired = monotonic() >= self.spoken.pending.expires
-            self.spoken.clear()
-            self.spoken.status = ("Clearance expired." if expired else "Setup changed. Clearance cancelled.")
-            p.line("App", self.spoken.status + " No movement started by this review.")
+            if expired:
+                self.spoken.expire()
+                notice = "Clearance expired. No movement started by this review. Say “check directions” for a new review."
+                p.native.speak_status(notice)
+                self.workflow.speak(notice)
+            else:
+                self.spoken.clear()
+                self.spoken.status = "Setup changed. Clearance cancelled."
+                p.line("App", self.spoken.status + " No movement started by this review.")
         if self.spoken.pending:
             seconds = max(0, int(self.spoken.pending.expires-monotonic()))
             self.fit_notice()
@@ -563,7 +569,7 @@ class VoiceMotion:
             self.spoken.clear()
             result = str(exc) if isinstance(exc, ValueError) else "Setup failed. Check Stage."
         if result is not None:
-            if reviewing or self.spoken.pending:
+            if reviewing or self.spoken.pending or self.spoken.expired_context:
                 # Keep challenge responses out of the log and use native call
                 # audio for the verified app result, never a second user turn.
                 if "clearance" not in phrase and not any(c.isdigit() for c in phrase):
