@@ -275,6 +275,11 @@ and use `--scenario stage --continue-detector` for a single signed-in
 call covering expiry, port, detector and ordinary conversation. The
 generated trial sets playback volume to zero and checks local speech
 start events and remote track isolation. Inspect the transcript,
+including the actual port, search criteria, active detector, empty
+second slot and acknowledged movement history after the topic change.
+The detector audit rejects missing readings and failed detector calls
+even if the final selection is correct. A spoken promise to check is
+insufficient. Inspect the response to the unrelated conversation prompt,
 then verify the replies to a default distance request and ambiguous
 affirmations. These must produce zero motor writes. The stage trial flags missing
 responses, a missed local setup request, movement announcements, references

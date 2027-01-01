@@ -526,6 +526,54 @@ class OperatorWorkflow(unittest.TestCase):
             self.assertNotIn("matched the firmware", p.log.toPlainText().splitlines()[-1])
             self.assertEqual(self.serial.call_count, 1)
 
+    def test_live_instrument_questions_return_readings_not_promises(self):
+        from flake_searcher.library import example_path, public_label
+        with ExitStack() as session:
+            self.fresh_window(session)
+            self.say("Move the stage up.", paired=True)
+            self.wait(lambda: any('"done"' in m for m in self.messages))
+            pipe = self.p.host.A_Eye_Tab.pipeline
+            bridge = self.r.browser_voice
+            def check(words, *required):
+                self.messages.clear()
+                self.say(words, paired=True)
+                self.assertTrue(bridge.local_turn, words)
+                self.say("I'll check that now.", "assistant", paired=True)
+                self.wait(lambda: any('"done"' in m for m in self.messages))
+                replies = [json.loads(m)["done"] for m in self.messages if '"done"' in m]
+                self.assertEqual(len(replies), 1, replies)
+                for fragment in required:
+                    self.assertIn(fragment, replies[0])
+                self.assertNotIn("I'll check", self.p.log.toPlainText())
+            check("Are you sure it's on COM3? Which port does the app actually show", "COM3", "firmware")
+            check("Can we search for boron nitride today", "hBN", "thin", "gate", "5×", "100×")
+            self.assertIsNone(pipe.active_path)
+            check("I want to scan. Load the thin hexagonal boron nitride detector at five times. "
+                  "Use the contours C N N model.", "hBN", "CNN")
+            target = example_path("bn-thin-5x", "Contours-CNN")
+            self.assertEqual(pipe.active_path, target)
+            with patch.object(self.p.host.A_Eye_Tab, "select_model") as select:
+                result = self.r.tools.call("select_detector", dict(slot="A", label=public_label(target)))
+                self.assertFalse(result["isError"])
+                self.assertTrue(json.loads(result["content"][0]["text"])["already_selected"])
+                self.assertTrue(self.r.tools.call("select_detector", dict(slot="B", label=public_label(target)))["isError"])
+                select.assert_not_called()
+            check("Which detector is actually loaded? Is there a second one? Check the application",
+                  "hBN", "CNN", "No second detector")
+            self.say("Suggest a cat name.", paired=True)
+            self.assertFalse(bridge.local_turn)
+            check("Back to the microscope: which port and detector are active, and has anything moved",
+                  "COM3", "hBN", "No moves acknowledged")
+            self.assertEqual(self.serial.call_count, 1)
+            self.assertFalse(self.port.writes)
+            mc = self.stage.motion_controller
+            mc.move_x(1, speed=.4)
+            mc.move_x(-1, speed=.4)
+            check("Has the stage moved?", "acknowledged movement")
+            mc.disconnect()
+            check("What port and detector are active? Has anything moved?", "unknown", "hBN")
+            self.assertEqual(self.serial.call_count, 1)
+
     def test_delegated_choice_readback_and_manual_change(self):
         from flake_searcher.library import example_path, public_label
         with ExitStack() as session:

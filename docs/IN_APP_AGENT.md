@@ -126,6 +126,9 @@ works, check the stage and request a fresh preview before taking action.
 
 - The runtime can request current Stage, detector and scan readings. A controller
   acknowledgement does not establish that the sample moved.
+  In hands-free modes B–D you can ask which port and detectors are active
+  together. Movement history counts acknowledged moves since the current
+  connection, even if the coordinates returned to zero.
 - **Find** runs on this PC. The agent can read detector settings and request
   counts without a popup. The agent sees bundled model labels and the type
   of a private model. It can offer a specific bundled detector for slot A or B.

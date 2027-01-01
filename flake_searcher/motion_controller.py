@@ -134,6 +134,7 @@ class MotionController:
         self.absolute_y = 0
         self.absolute_z = 0
         self.revision = 0
+        self.acknowledged_moves = 0
         self.connection_id = None
         self.ser = None
         self.position_valid = False
@@ -170,6 +171,7 @@ class MotionController:
                     self.absolute_y = 0
                     self.absolute_z = 0
                     self.connection_id = object()
+                    self.acknowledged_moves = 0
                     self.revision += 1
                     self._step_delay_us = DEFAULT_STEP_DELAY_US
                     self.position_valid = True
@@ -392,6 +394,8 @@ class MotionController:
 
             with self._state_lock:
                 self.revision += 1
+                if steps:
+                    self.acknowledged_moves += 1
                 if eligible and self._exclusive_owner is owner and self.position_valid:
                     self._continuation = (key, self.revision, time.monotonic() + .1)
                 if axis == "X":

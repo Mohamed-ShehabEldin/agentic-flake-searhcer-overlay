@@ -125,6 +125,25 @@ class StageDialogueAudit:
         if self.issues:
             raise RuntimeError("Voice dialogue needs review. " + " | ".join(self.issues))
 
+    def detector_reply(self, n, step, starts, *, loaded, second, local):
+        """Check what reached playback, including the answers after the stage audit."""
+        words = " ".join(text for _, text in starts).casefold()
+        required = {
+            2: ("com3", "firmware"),
+            3: ("hbn", "thin", "gate", "5×", "100×"),
+            4: ("hbn", "thin", "5×", "cnn"),
+            5: ("hbn", "thin", "5×", "cnn", "no second detector"),
+            7: ("com3", "hbn", "cnn", "no moves acknowledged"),
+        }
+        if step in required:
+            missing = [word for word in required[step] if word not in words]
+            if missing or not local or len(starts) != 1:
+                self.issues.append(f"Turn {n}: expected one local reading, missing {missing}")
+        elif step == 6 and (not words.strip() or local):
+            self.issues.append(f"Turn {n}: ordinary conversation did not resume")
+        if second or loaded != (step >= 4):
+            self.issues.append(f"Turn {n}: wrong detector state for this step")
+
 
 def synthesize(folder, turns):
     # Only the fixed synthetic test script is passed to Windows speech synthesis.
@@ -214,10 +233,13 @@ def run(args, folder, stack):
     allowed.update({"preview_voice_setup"} if stage_trial else {"detector_catalog", "select_detector"})
     if args.continue_detector:
         allowed.update({"detector_catalog", "select_detector"})
+    selection_errors = []
     def guarded(self, name, data):
         if name not in allowed:
             return dict(isError=True, content=[dict(type="text", text="Unavailable in this simulated lab.")])
         result = original(self, name, data)
+        if name == "select_detector" and result["isError"]:
+            selection_errors.append(name)
         print("TOOL", name, "error", result["isError"], flush=True)
         return result
     stack.enter_context(patch.object(NativeTools, "call", guarded))
@@ -342,6 +364,12 @@ def run(args, folder, stack):
                 print("STATE", p.voice_motion.active_port(), "pending", pending, "writes", len(port.writes),
                       "local", b.local_turn, "measuring", p.voice_motion.checking, flush=True)
                 continue
+            step = n - len(STAGE_TURNS) + 1 if stage_trial else n
+            audit.detector_reply(n, step, starts, loaded=pipe.active_path == target,
+                                 second=bool(pipe.second_path), local=b.local_turn)
+            if selection_errors:
+                audit.issues.append(f"Turn {n}: detector selection tool failed")
+                selection_errors.clear()
             print("STATE", p.voice_motion.active_port(), "target", pipe.active_path == target,
                   "second", bool(pipe.second_path), "writes", len(port.writes), flush=True)
         if stage_trial:

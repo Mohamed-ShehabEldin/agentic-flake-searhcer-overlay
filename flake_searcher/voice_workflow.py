@@ -85,6 +85,34 @@ class Workflow:
         return (dict(position="primary" if c.slot == "A" else "optional second",
                      detector=public_label(c.path) if c.path else "remove second") if c else None)
 
+    def detector_status(self):
+        pipe = self.p.host.A_Eye_Tab.pipeline
+        primary = public_label(pipe.active_path) if pipe.active_path else "empty"
+        second = ("Second detector: " + public_label(pipe.second_path)
+                  if pipe.second_path else "No second detector")
+        return f"Primary detector: {primary}. {second}."
+
+    def search_question(self):
+        """Ask only for missing attributes from the actual catalogue."""
+        from .voice_detectors import terms
+        from .material_words import MATERIALS
+        filters = self.goal[2]
+        material = MATERIALS.get(filters.get(0))
+        labels = [label for label in self.candidates() if not label.startswith("Library · ")]
+        options = [terms(label) for label in labels]
+        if not options:
+            return "No matching bundled detector. Say list detectors to check other choices."
+        missing = []
+        for names in (("thin", "monolayer", "gate"), ("5x", "100x")):
+            values = [key.replace("x", "×") for key in names if any(key in row for row in options)]
+            if len(values) > 1:
+                missing.append(" or ".join(values))
+        if len(options) > 1 and 2 not in filters and 3 not in filters:
+            missing.append("which method")
+        if missing:
+            return f"For {material}, " + ", ".join(missing) + "?"
+        return f"I found {labels[0]}. To select it, say load {labels[0]}."
+
     def speak(self, message):
         p = self.p
         b = p.native.browser_voice
@@ -237,6 +265,10 @@ class Workflow:
                 label = next(iter(options))
                 self.propose("A", label, library=True)
                 return self.select()
+        if (self.goal and 0 in self.goal[2] and not self.choice
+                and re.search(r"\b(?:search for|look for|scan for|find)\b", phrase)
+                and not re.search(r"\b(?:load|select|choose|use|apply)\b", phrase)):
+            return self.search_question()
         if phrase in ("skip maps", "skip the maps", "skip scan maps", "skip map generation"):
             if not scan.worker:
                 return "No scan in progress."

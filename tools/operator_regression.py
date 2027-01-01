@@ -28,13 +28,13 @@ CASES = {
         status_to_search_after_interruption delegated_choice_readback_and_manual_change
         review_questions_then_change_or_cancel goal_corrections_and_topic_changes
         direction_check_conversation connection_prompts_are_actionable timed_direction_followups_after_expiry
-        live_reply_ownership_across_turns
+        live_reply_ownership_across_turns live_instrument_questions_return_readings_not_promises
     """,
     "test_live_voice_dialogue.DialogueTests": """
         closed_prompt_and_repeated_questions_fail_even_without_motion
         duplicate_guidance_with_different_narration review_state_at_reply_time silent_or_unfinished_dialogue
         announcements_match_state_when_the_reply_arrives guidance_is_not_a_review_announcement
-        moving_claim_followed_by_a_correction_still_fails
+        moving_claim_followed_by_a_correction_still_fails promises_are_not_instrument_readings
     """,
     "test_agent.PolicyTests": """
         split_greeting_on_one_open_at_selected_rate port_busy_and_silent_and_wrong_device_are_distinct

@@ -134,6 +134,41 @@ class VoiceMotion:
         axes = "Directions verified." if self.p.axes.active() else "Directions still unverified."
         return f"The stage controller matched the firmware greeting on {port}. {axes}"
 
+    def instrument_question(self, phrase):
+        """Compose read-only answers across clauses without opening a port or making a selection."""
+        from .scan_memory import normalize
+        words = normalize(phrase.replace("’", "'"))
+        if (not re.search(r"\b(?:what|which|where|show|check|tell|confirm|verify|are|is|has|have|did|status)\b", words)
+                or re.search(r"\b(?:load|select|switch|use|jog|connect|disconnect|start|open|remove|change|clear|recommend|should|could|would|why|how|explain|if|saved|previous)\b", words)):
+            return None
+        port = re.search(r"\b(?:port|com ?\d+|com (?:one|two|three|four|five|six|seven|eight|nine))\b", words)
+        detector = (re.search(r"\b(?:detectors?|(?:find|cnn|detection) model|model (?:is )?(?:actually )?loaded)\b", words)
+                    and re.search(r"\b(?:loaded|active|selected|using|enabled|current|set)\b", words)
+                    and not re.search(r"\b(?:chatgpt|language|openai|voice|llm|gpt|claude)\b", words))
+        motion = re.search(r"\b(?:moved|did (?:anything|the stage|it) move)\b", words)
+        if port and not detector and not motion:
+            return self.connection_question(phrase) or self.connection_reading()
+        answers = []
+        if port:
+            answers.append(self.connection_reading())
+        if detector:
+            answers.append(self.workflow.detector_status())
+        if motion and (port or detector or re.search(r"\b(?:stage|motors?|anything|controller)\b", words)):
+            stage = self.p.host.manual_tab
+            if self.p.instrument_link.moving():
+                answers.append("A scan or motion task is active. Check Stage.")
+            elif not stage._controller_ready():
+                answers.append("Travel history is unavailable. Position unknown.")
+            else:
+                count = getattr(stage.motion_controller, "acknowledged_moves", None)
+                if count is None:
+                    answers.append("No verified movement history.")
+                elif count:
+                    answers.append("The controller acknowledged movement since connection.")
+                else:
+                    answers.append("No moves acknowledged since connection.")
+        return " ".join(answers) or None
+
     def connection_question(self, phrase):
         # Status questions only. Never open a port, retry, move or arm a stage here.
         from .port_check import request_body
@@ -586,7 +621,7 @@ class VoiceMotion:
                 p.native.speak_status(result)
             self.workflow.speak(result)
             return True
-        answer = self.connection_question(phrase)
+        answer = self.instrument_question(phrase) or self.connection_question(phrase)
         if answer or phrase.replace("’", "'").rstrip("?!.,") in (
                 "why it's not connected", "why isn't it connected", "why is it not connected",
                 "why didn't it connect", "why isn't the stage connected", "why did the connection fail",

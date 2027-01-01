@@ -329,6 +329,16 @@ class NativeTools(InstrumentTools):
             return text("Stop requested. An in-flight command can still finish.")
         bridge = self.runtime.browser_voice
         if self.runtime.realtime and bridge and bridge.direct and bridge.local_turn:
+            if name == "select_detector":
+                # A local selection may have completed while the model was
+                # composing the same request. Report state without reapplying.
+                from .library import bundled_detectors
+                pipe = p.host.A_Eye_Tab.pipeline
+                slot, label = args.get("slot"), args.get("label")
+                current = {"A": pipe.active_path, "B": pipe.second_path}.get(slot) if isinstance(slot, str) else None
+                if current and isinstance(label, str) and bundled_detectors().get(label) == current:
+                    return text(dict(applied=False, already_selected=True, handled_locally=True,
+                                     detectors=measure(p.host, "detectors")["find"]))
             if name == "preview_voice_setup":
                 # Report the real disposition. A duplicate preview cannot
                 # replace, extend or resurrect the operator's review.

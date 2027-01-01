@@ -5,6 +5,18 @@ from tools.live_voice_dialogue import StageDialogueAudit, STAGE_TURNS
 
 
 class DialogueTests(unittest.TestCase):
+    def test_promises_are_not_instrument_readings(self):
+        trial = StageDialogueAudit()
+        for step, text in [(2, "I’ll check the port shown in the app."),
+                           (3, "Sure, I’ll look for today’s boron nitride information."),
+                           (5, "I’ll verify the detector list in the application."),
+                           (7, "I’ll check the current microscope status.")]:
+            trial.detector_reply(step+10, step, [(1, text)], loaded=step >= 4, second=False, local=True)
+        self.assertEqual(len(trial.issues), 4)
+        trial.detector_reply(17, 7, [(1, "COM3. Thin hBN 5× CNN. No moves acknowledged.")],
+                             loaded=True, second=False, local=True)
+        self.assertEqual(len(trial.issues), 4)
+
     def test_announcements_match_state_when_the_reply_arrives(self):
         for words in ("Okay, starting a fresh direction review.",
                       "I’m opening the safety review now.",
