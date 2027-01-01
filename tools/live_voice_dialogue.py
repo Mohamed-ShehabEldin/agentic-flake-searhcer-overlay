@@ -294,7 +294,7 @@ def run(args, folder, stack):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
-    parser.add_argument("--expect", default="0.5.27")
+    parser.add_argument("--expect", default="0.5.28")
     parser.add_argument("--scenario", choices=("detector", "stage"), default="detector")
     parser.add_argument("--model", help="Require this exact catalog entry before starting audio")
     parser.add_argument("--live", action="store_true", help="Open separate sign-in and send generated speech to ChatGPT")

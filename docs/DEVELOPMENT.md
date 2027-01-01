@@ -259,7 +259,7 @@ operator test. Exercise verification after a tab change, a listening gap,
 a manual setting change, questions during Review and a return from unrelated
 conversation. Assert the instrument state separately from the dialogue.
 
-Run `python -I -B tools/live_voice_dialogue.py --app . --expect 0.5.27` from the
+Run `python -I -B tools/live_voice_dialogue.py --app . --expect 0.5.28` from the
 matching Windows checkout to prepare a synthetic audio trial. Substitute the
 current version. Add `--model MODEL_ID` to require the operator's exact selection.
 Use the same browser profile as the operator. If that model is missing, stop
