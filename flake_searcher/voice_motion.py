@@ -621,7 +621,27 @@ class VoiceMotion:
                 p.native.speak_status(result)
             self.workflow.speak(result)
             return True
-        answer = self.instrument_question(phrase) or self.connection_question(phrase)
+        bridge = p.native.browser_voice
+        live = bridge and bridge.managed and bridge.direct and bridge.local_turn
+        question = phrase
+        if live and bridge.readings:
+            from .scan_memory import normalize
+            follow = normalize(phrase)
+            previous = bridge.readings[-1][0]
+            if (re.fullmatch(r"(?:and )?(?:is there|do we have|what about) (?:a |the )?second (?:one|detector)"
+                             r"(?: check the (?:application|app))?", follow)
+                    and re.search(r"\b(?:detectors?|model)\b", previous)):
+                question = "which detector is loaded"
+            elif follow in ("check the application", "check the app", "please verify", "are you sure"):
+                question = previous
+        answer = self.instrument_question(question) or self.connection_question(question)
+        if live and answer:
+            p.line("You", words)
+            if not bridge.readings or answer != bridge.readings[-1][1]:
+                p.line("App", answer)
+            if p.call_speak.isChecked():
+                bridge.queue_reading(question, answer)
+            return True
         if answer or phrase.replace("’", "'").rstrip("?!.,") in (
                 "why it's not connected", "why isn't it connected", "why is it not connected",
                 "why didn't it connect", "why isn't the stage connected", "why did the connection fail",

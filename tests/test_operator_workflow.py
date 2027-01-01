@@ -539,6 +539,8 @@ class OperatorWorkflow(unittest.TestCase):
                 self.say(words, paired=True)
                 self.assertTrue(bridge.local_turn, words)
                 self.say("I'll check that now.", "assistant", paired=True)
+                if bridge.reading_timer.isActive():
+                    bridge.flush_readings()
                 self.wait(lambda: any('"done"' in m for m in self.messages))
                 replies = [json.loads(m)["done"] for m in self.messages if '"done"' in m]
                 self.assertEqual(len(replies), 1, replies)
@@ -573,6 +575,48 @@ class OperatorWorkflow(unittest.TestCase):
             mc.disconnect()
             check("What port and detector are active? Has anything moved?", "unknown", "hBN")
             self.assertEqual(self.serial.call_count, 1)
+
+    def test_split_instrument_readings_and_interruption(self):
+        with ExitStack() as session:
+            self.fresh_window(session)
+            self.say("Move the stage up", paired=True)
+            self.wait(lambda: any('"done"' in m for m in self.messages))
+            b = self.r.browser_voice
+            self.messages.clear()
+            self.say("Load the thin hexagonal boron nitride detector at five times.", paired=True)
+            self.assertTrue(b.reading_timer.isActive())
+            self.say("Use the Contours CNN model.", paired=True)
+            self.assertIsNone(b.menu_prompt)
+            self.wait(lambda: any('"done"' in m for m in self.messages))
+            self.assertEqual(len([m for m in self.messages if '"done"' in m]), 1)
+            self.assertIn("CNN", "".join(self.messages))
+            for first, next_part, required in (
+                    ("Are you sure it's on COM3", "Which port does the app actually show", ["COM3"]),
+                    ("Which detector is actually loaded", "? Is there a second one? Check the application",
+                     ["Primary detector", "No second detector"]),
+                    ("Back to the microscope: which port and detector are active", "? Has anything moved",
+                     ["COM3", "Primary detector", "No moves acknowledged"])):
+                self.messages.clear()
+                for part in (first, next_part):
+                    self.say(part, paired=True)
+                    QTest.qWait(30)
+                    self.assertTrue(b.reading_timer.isActive())
+                    self.assertFalse(any('"done"' in m for m in self.messages))
+                b.flush_readings()
+                self.wait(lambda: any('"done"' in m for m in self.messages))
+                replies = [json.loads(m)["done"] for m in self.messages if '"done"' in m]
+                self.assertEqual(len(replies), 1)
+                for term in required:
+                    self.assertEqual(replies[0].count(term), 1)
+            for interruption in ("Stop", "Tell me a joke", "gap"):
+                self.say("Which port is active?", paired=True)
+                if interruption == "gap":
+                    b.receive(b.page, "listening-gap")
+                else:
+                    self.say(interruption, paired=True)
+                self.assertFalse(b.reading_timer.isActive())
+                self.assertFalse(b.readings)
+            self.assertFalse(self.port.writes)
 
     def test_delegated_choice_readback_and_manual_change(self):
         from flake_searcher.library import example_path, public_label

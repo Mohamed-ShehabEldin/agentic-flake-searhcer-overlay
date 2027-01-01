@@ -193,6 +193,7 @@ class Workflow:
                                 or words.rstrip().endswith("?") or "what do you mean" in phrase
                                 or phrase in ("use that detector", "load that detector", "use that model", "load that model")):
             self.choice = None
+        catalog = self.catalog
         try:
             result = self.handle(phrase)
             if result is False and self.voice.valid() and self.voice.idle() and not self.voice.checking:
@@ -201,7 +202,13 @@ class Workflow:
             self.speak(str(exc) if isinstance(exc, ValueError) else "Local check unavailable. Check the view.")
             return True
         if isinstance(result, str):
-            self.speak(result)
+            b = p.native.browser_voice
+            if (self.catalog and self.catalog is not catalog and self.goal and b and b.direct
+                    and b.managed and b.local_turn and p.call_speak.isChecked()):
+                p.line("App", result)
+                b.queue_menu(self.catalog, result)
+            else:
+                self.speak(result)
         return bool(result)
 
     def plan(self, words):

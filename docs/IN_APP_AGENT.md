@@ -129,6 +129,9 @@ works, check the stage and request a fresh preview before taking action.
   In hands-free modes B–D you can ask which port and detectors are active
   together. Movement history counts acknowledged moves since the current
   connection, even if the coordinates returned to zero.
+  In ChatGPT Live the panel shows a reading immediately. Its voice waits
+  about 3.5 seconds for the rest of a question before reading the current
+  values together. Stop and motion controls do not wait for this timer.
 - **Find** runs on this PC. The agent can read detector settings and request
   counts without a popup. The agent sees bundled model labels and the type
   of a private model. It can offer a specific bundled detector for slot A or B.

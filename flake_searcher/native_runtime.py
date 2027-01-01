@@ -445,7 +445,7 @@ class NativeSession(QObject):
                     self.segments.setdefault(key, role)
                     if bridge and bridge.direct and bridge.managed:
                         if role == "user":
-                            bridge.interrupt_output()
+                            bridge.interrupt_output(next_input=True)
                         elif bridge.allow_answer:
                             bridge.answer_ids.add(key)
                 return
@@ -488,7 +488,7 @@ class NativeSession(QObject):
         if (bridge and kind == "transcript/delta" and params.get("role") == "user"
                 and self.thread and params.get("threadId") == self.thread and not bridge.reconnecting):
             if not bridge.transcript.flat_started:
-                bridge.interrupt_output()
+                bridge.interrupt_output(next_input=True)
             bridge.transcript.flat_started = True
         if bridge and kind == "sdp":
             if not bridge.offer or bridge.answer or not isinstance(params.get("sdp"), str):
@@ -542,7 +542,7 @@ class NativeSession(QObject):
                     self.end_voice()
                     return
                 if bridge and bridge.direct:
-                    bridge.interrupt_output()
+                    bridge.interrupt_output(next_input=True)
                     bridge.local_turn = False
                     if (verified and bridge.live and bridge.page and not bridge.closed
                             and not bridge.reconnecting and self.current() == self.identity
@@ -551,7 +551,10 @@ class NativeSession(QObject):
                         bridge.local_turn = True
                         if p.isVisible() and self.tools and not self.tools.inside:
                             self.tools.read_only = False
-                        if p.voice_motion.heard(text.strip()):
+                        handled = p.voice_motion.heard(text.strip())
+                        if not bridge.reading_timer.isActive():
+                            bridge.readings.clear()
+                        if handled:
                             return
                         bridge.local_turn = False
                         bridge.allow_answer = True

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+from time import monotonic
 
 
 from PyQt5.QtCore import QObject, QTimer, QUrl
@@ -67,6 +68,12 @@ class BrowserVoice(QObject):
         self.allow_answer = False
         self.answer_ids = set()
         self.receipt_sent = False
+        self.readings = []
+        self.menu_prompt = None
+        self.reading_until = 0.
+        self.reading_timer = QTimer(self)
+        self.reading_timer.setSingleShot(True)
+        self.reading_timer.timeout.connect(self.flush_readings)
         self.completed = set()
         from .live_transcript import LiveTranscript
         self.transcript = LiveTranscript()
@@ -296,9 +303,46 @@ class BrowserVoice(QObject):
         p.line("You", words)
         r.ask(words)
 
-    def interrupt_output(self):
+    def queue_reading(self, phrase, answer):
+        """Only read-only status questions can span several transcript segments."""
+        self.readings = self.readings[-3:] + [(phrase, answer)]
+        self.reading_until = monotonic() + 6
+        self.reading_timer.start(3500)
+
+    def queue_menu(self, catalog, message):
+        # The method or objective may follow as another transcript segment.
+        self.readings.clear()
+        self.menu_prompt = catalog, message
+        self.reading_until = monotonic() + 6
+        self.reading_timer.start(3500)
+
+    def flush_readings(self):
+        self.reading_timer.stop()
+        questions, self.readings = self.readings, []
+        menu, self.menu_prompt = self.menu_prompt, None
+        if (self.closed or self.reconnecting or not self.local_turn
+                or monotonic() > self.reading_until or self.runtime.browser_voice is not self):
+            return
+        # Reread the current state. Never concatenate text into a command.
+        voice = self.runtime.panel.voice_motion
+        if menu and menu[0] is voice.workflow.catalog:
+            self.runtime.speak_status(menu[1])
+            return
+        answers = []
+        for question, _ in questions:
+            answer = voice.instrument_question(question) or voice.connection_question(question)
+            if answer and answer not in answers:
+                answers.append(answer)
+        if answers:
+            self.runtime.speak_status(" ".join(answers))
+
+    def interrupt_output(self, *, next_input=False):
         if not (self.direct and self.managed):
             return
+        self.reading_timer.stop()
+        self.menu_prompt = None
+        if not next_input or monotonic() > self.reading_until:
+            self.readings.clear()
         self.allow_answer = False
         self.answer_ids.clear()
         self.receipt_sent = False
@@ -317,6 +361,10 @@ class BrowserVoice(QObject):
                                                    receipt=receipt)))
 
     def set_output(self, enabled):
+        if not enabled:
+            self.menu_prompt = None
+            self.reading_timer.stop()
+            self.readings.clear()
         if self.page and not self.closed and self.live:
             self.page.sendTextMessage(json.dumps({"muted": not enabled}))
 
@@ -340,6 +388,9 @@ class BrowserVoice(QObject):
             self.page.sendTextMessage(json.dumps(dict(sdp=self.answer)))
 
     def close(self):
+        self.menu_prompt = None
+        self.reading_timer.stop()
+        self.readings.clear()
         self.closed = True
         self.http.close()
         self.ws.close()

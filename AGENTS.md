@@ -164,6 +164,9 @@ exceptions. Keep the original tabs useful for manual work.
   Answer combined instrument questions from current readings, including
   after a topic change. Never infer movement history from net coordinates.
   Audit spoken answers for content even when tool calls succeeded.
+  Exercise both single and split transcript segments. Combine only
+  read-only instrument answers for playback. Never join user commands
+  across segments or delay Stop to wait for the next phrase.
   In this mode the selected process owns the conversation. Pass ordinary messages
   unchanged. Keep native tool requests separate from generated prose. Use
   `native_runtime.py` for session transports, `native_tools.py` for app operations

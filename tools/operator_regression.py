@@ -29,6 +29,7 @@ CASES = {
         review_questions_then_change_or_cancel goal_corrections_and_topic_changes
         direction_check_conversation connection_prompts_are_actionable timed_direction_followups_after_expiry
         live_reply_ownership_across_turns live_instrument_questions_return_readings_not_promises
+        split_instrument_readings_and_interruption
     """,
     "test_live_voice_dialogue.DialogueTests": """
         closed_prompt_and_repeated_questions_fail_even_without_motion
