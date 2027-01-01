@@ -621,7 +621,9 @@ class LiveVoiceTest(unittest.TestCase):
         self.assertNotIn("<img ",p.log.toHtml())
         p.line("App","Keep this status.")
         send("\nSecond")
-        QTest.qWait(60)
+        # A 33 ms paint timer can miss a fixed 60 ms sample under Windows
+        # scheduling load. Require the intermediate text before sending done.
+        self.wait(lambda: "Second" in p.log.toPlainText())
         self.assertIn("Second", p.log.toPlainText())
         self.assertFalse(r.recent)
         r.done("**Final** answer.")
