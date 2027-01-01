@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import QApplication
 
 from flake_searcher.a_eye_tab import A_Eye_Tab, FolderInferenceWorker
 from flake_searcher.autoscan_tab import ScanWorker
-from flake_searcher.library import STARTER_KEYS, model_files, starter_path
+from flake_searcher.library import STARTER_KEYS, example_path, model_files, starter_path
 from flake_searcher.local_detector import LocalDetector
 from flake_searcher.pipeline import AutoScanPipeline
 
@@ -54,7 +54,7 @@ class StarterTests(unittest.TestCase):
         pipeline.load_model_from_path(OTHER)
 
     def test_optional_selector_keeps_the_first_model(self):
-        app = QApplication.instance() or QApplication([])
+        self.app = QApplication.instance() or QApplication([])
         tab = A_Eye_Tab(None)
         self.addCleanup(tab.close)
         self.assertTrue(tab.second_models.isHidden())
@@ -69,7 +69,7 @@ class StarterTests(unittest.TestCase):
             tab.second_models.activated.emit(tab.second_models.count()-1)
         self.assertEqual(tab.pipeline.second_path, GATE)
         tab.second_models.activated.emit(0)
-        app.processEvents()
+        self.app.processEvents()
         self.assertIsNone(tab.pipeline.second_path)
         self.assertEqual(tab.pipeline.active_path, MONO)
 
@@ -90,6 +90,51 @@ class PairTests(unittest.TestCase):
         self.image = np.zeros((73, 193, 3), np.uint8)
         for x, value in ((0, 50), (60, 100), (120, 150)):
             self.image[:50, x:x+50] = value
+
+    @patch("flake_searcher.candidate_cnn.network")
+    def test_voice_cnn_selection_validates_without_waiting_for_tensorflow(self, build):
+        path = example_path("bn-thin-5x", "Contours-CNN")
+        self.pipeline.load_model_from_path(path)
+        detector = self.pipeline._model
+        data = json.loads(path.read_bytes())
+        for invalid in (float("nan"), 1e5, "bad"):
+            data["weights"][0][0] = invalid
+            with self.assertRaises(ValueError):
+                LocalDetector(data)
+        data["weights"][0].pop()
+        with self.assertRaises(ValueError):
+            LocalDetector(data)
+        build.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            build.return_value.set_weights.side_effect = RuntimeError("unavailable")
+            detector.verifier.prepare()
+        build.return_value.set_weights.side_effect = None
+        self.assertIs(detector.verifier.prepare(), detector.verifier.prepare())
+        self.assertEqual(build.call_count, 2)
+
+    @patch("flake_searcher.candidate_cnn.network")
+    def test_cnn_initialization_failure_or_stop_prevents_scan_travel(self, build):
+        for second in (False, True):
+            for cancel in (False, True):
+                with self.subTest(second=second, cancel=cancel):
+                    pipeline = AutoScanPipeline()
+                    pipeline.load_model_from_path(MONO)
+                    pipeline.load_model_from_path(example_path("bn-thin-5x", "Contours-CNN"), second=second)
+                    stage, camera = Mock(), Mock()
+                    worker = ScanWorker(stage, camera, pipeline, "x", 2, 10, .4, 2, 10, .4,
+                                        False, str(self.folder), 5, 100, 2, True, None)
+                    pipeline.clear_second()
+                    def initialize():
+                        if cancel:
+                            worker.stop()
+                            return Mock()
+                        raise RuntimeError("unavailable")
+                    build.side_effect = initialize
+                    worker.run()
+                    self.assertTrue(worker._stop)
+                    self.assertEqual(worker.failed, not cancel)
+                    self.assertFalse(stage.mock_calls)
+                    self.assertFalse(camera.mock_calls)
 
     def test_model_paths_on_legacy_windows_console(self):
         out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")

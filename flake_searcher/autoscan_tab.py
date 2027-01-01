@@ -18,7 +18,7 @@ from .scan_maps import Atlas
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
-from .local_detector import ViewSettings
+from .local_detector import LocalDetector, ViewSettings
 from .ui_feedback import report, set_status
 
 CONTINUOUS_STEPS = 100
@@ -200,6 +200,19 @@ class ScanWorker(QThread):
 
     def acquire_fields(self):
         self.failed = False
+        # A blank first field may skip inference entirely. Prepare both pinned
+        # CNNs here, on the worker, before any route can issue a move.
+        for model in (self.pipeline._model, getattr(self.pipeline, "second_model", None)):
+            if self._stop:
+                return
+            if isinstance(model, LocalDetector) and model.verifier is not None:
+                try:
+                    model.verifier.prepare()
+                except Exception:
+                    self.failed = True
+                    self.reason = "CNN initialization failed. Check the detector in Find."
+                    self.stop()
+                    return
         mc    = self.mc
         total = self.slow_n * self.fast_n
         done  = 0
@@ -1224,6 +1237,8 @@ class AutoScan(QWidget):
         self.auto_scroll_area.setEnabled(True)
         self.trial_report = self.worker.trial_report
         reason = self.worker.reason
+        if getattr(job, "failed", False) and not self.scan_counts.get("positions") and not self.scan_counts.get("errors"):
+            self.scan_counts["errors"] = 1
         if reason:
             self.scan_counts["reason"] = reason
         if self.scan_counts.get("state") in ("running", "stopping"):

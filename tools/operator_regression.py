@@ -15,6 +15,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 # Explicit names make accidental removal/renaming a failure, even during discovery.
 CASES = {
+    "test_dual_models.PairTests": """
+        voice_cnn_selection_validates_without_waiting_for_tensorflow
+        cnn_initialization_failure_or_stop_prevents_scan_travel
+    """,
     "test_operator_workflow.OperatorWorkflow": """
         daily_then_chooser_then_reopen conversation_to_interrupted_search_and_return
         manual_and_voice_use_the_same_changed_settings

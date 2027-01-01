@@ -56,6 +56,9 @@ environment setup usable without a Python editor.
   started with. Check objective compatibility and preserve A/B overlap.
   `local_detector.py` handles JSON colour/contrast/contour formats.
   `detector.py` preserves the historical neural grid and class handling.
+  Contours + CNN validates its fixed weight schema at selection. Keep the
+  first TensorFlow build on the Find or Scan worker. Scan must prepare both
+  pinned CNNs before travel, including on a blank starting field.
   Read [detector evidence](docs/DETECTORS.md) before claiming a winner.
   [Evaluation](docs/EVALUATION.md) explains the legacy nonzero-class caveat.
 - **Scan** uses `autoscan_tab.py`, `chip_dialog.py` and `chip_scan.py`.

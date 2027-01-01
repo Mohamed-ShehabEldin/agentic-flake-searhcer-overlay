@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import json
 from pathlib import Path
+from threading import Lock
 
 import cv2
 import numpy as np
@@ -10,6 +11,8 @@ from .local_detector import LocalDetector, reference_rgb, version_name
 from .training.review import check_destination, fit, positives, read_record, short_name
 
 SIDE = 64
+FILTERS = (8, 16, 24)
+HIDDEN = 16
 
 
 def network():
@@ -17,18 +20,50 @@ def network():
     from tensorflow import keras
     layers = keras.layers
     net = keras.Sequential([keras.Input((SIDE, SIDE, 3))])
-    for channels in (8, 16, 24):
+    for channels in FILTERS:
         net.add(layers.Conv2D(channels, 3, padding="same", activation="relu"))
         net.add(layers.MaxPooling2D())
     net.add(layers.Flatten())
-    net.add(layers.Dense(16, activation="relu"))
+    net.add(layers.Dense(HIDDEN, activation="relu"))
     net.add(layers.Dense(1, activation="sigmoid"))
     return net
 
 
+def weight_shapes():
+    """The fixed flake-cascade-v1 schema, without importing TensorFlow on the UI thread."""
+    side, inputs = SIDE, 3
+    for outputs in FILTERS:
+        yield (3, 3, inputs, outputs)
+        yield (outputs,)
+        inputs, side = outputs, side // 2
+    yield (side * side * inputs, HIDDEN)
+    yield (HIDDEN,)
+    yield (HIDDEN, 1)
+    yield (1,)
+
+
+class Verifier:
+    """Pinned Find and Scan snapshots can initialize the same weights concurrently."""
+    def __init__(self, arrays):
+        self._arrays = arrays
+        self._lock = Lock()
+        self._net = None
+
+    def prepare(self):
+        with self._lock:
+            if self._net is None:
+                net = network()
+                net.set_weights(self._arrays)
+                self._net = net
+                self._arrays = None
+            return self._net
+
+    def __call__(self, *args, **kwargs):
+        return self.prepare()(*args, **kwargs)
+
+
 def load_verifier(weights):
-    net = network()
-    shapes = [a.shape for a in net.get_weights()]
+    shapes = tuple(weight_shapes())
     if not isinstance(weights, list) or len(weights) != len(shapes):
         raise ValueError("Missing or incompatible candidate CNN weights.")
     arrays = []
@@ -40,8 +75,7 @@ def load_verifier(weights):
                 not np.isfinite(values).all() or np.max(np.abs(values)) > 1e4):
             raise ValueError("Invalid candidate CNN weights.")
         arrays.append(values.astype(np.float32).reshape(shape))
-    net.set_weights(arrays)
-    return net
+    return Verifier(arrays)
 
 
 def components(mask):
@@ -81,6 +115,8 @@ def scores(net, images):
 
 
 def screen(net, frame, mask):
+    if isinstance(net, Verifier):
+        net = net.prepare()  # A blank Find check must also exercise initialization.
     labels, boxes = components(mask)
     keep = np.zeros(len(boxes)+1, np.uint8)
     for start in range(0, len(boxes), 64):

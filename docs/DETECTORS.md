@@ -96,6 +96,12 @@ travel together in one JSON file. The historical experiment below used
 different weights, architecture and preprocessing. Its results do not apply
 to this new detector.
 
+Selecting a Contours + CNN file checks the calibration and weights immediately.
+The first Find or Scan check builds the network in the background. This can
+take a minute on a cold Windows installation. Scan waits for both selected
+networks before travel and stops if initialization fails. Use Find on a
+known field first to check the result.
+
 The experimental row uses **our** contour proposals, clipped boxes padded by
 100 pixels, nearest-neighbour RGB resizing, the original
 [hBN weights](https://github.com/ClementCollignon/Flinder/tree/59edf8edbd4bf1aff1deac4ed4fcb3d18e8302d3/Flinder/Materials/Default/hBN)
