@@ -15,6 +15,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 # Explicit names make accidental removal/renaming a failure, even during discovery.
 CASES = {
+    "test_live_speaker.SpeakerTests": """
+        output_has_no_tools_or_command_input muted_disconnected_and_closed_calls_do_not_send
+        wrong_session_and_duplicate_caption cannot_reuse_input_or_switch_models
+    """,
     "test_dual_models.PairTests": """
         voice_cnn_selection_validates_without_waiting_for_tensorflow
         cnn_initialization_failure_or_stop_prevents_scan_travel
@@ -27,12 +31,17 @@ CASES = {
         reordered_interruptions_never_replay_a_review
         status_to_search_after_interruption delegated_choice_readback_and_manual_change
         review_questions_then_change_or_cancel goal_corrections_and_topic_changes
+        noisy_detector_name_retains_filters_without_guessing
         direction_check_conversation connection_prompts_are_actionable timed_direction_followups_after_expiry
+        native_speaker_and_local_controls_share_one_call native_setup_interruptions_in_each_control_strategy
         live_reply_ownership_across_turns live_instrument_questions_return_readings_not_promises
         split_instrument_readings_and_interruption
         delayed_status_followup_reads_current_state
     """,
     "test_live_voice_dialogue.DialogueTests": """
+        equal_reply_counts_still_check_stage_facts
+        adjacent_expiry_notices_preserve_exact_order_and_content
+        native_direction_and_late_review spoken_readings_preserve_required_facts
         closed_prompt_and_repeated_questions_fail_even_without_motion
         duplicate_guidance_with_different_narration review_state_at_reply_time silent_or_unfinished_dialogue
         announcements_match_state_when_the_reply_arrives guidance_is_not_a_review_announcement
@@ -69,7 +78,7 @@ CASES = {
         one_chip_and_multiple_chip_turns_in_simulated_camera wrong_stale_or_interrupted_setup_cannot_move
         finder_saves_hits_only_on_the_way smart_return_first_and_second frame_measured_with_synthetic_microscope
         live_connection_failure_is_read_only_and_explained cancel_inline_keeps_call_closes_port_and_stops_discovery
-        live_agent_and_stage_use_same_expert_rate live_direct_transcript_first_jog_only_connects
+        late_setup_tool_cannot_reopen_review private_readings_stay_out_of_native_audio live_agent_and_stage_use_same_expert_rate live_direct_transcript_first_jog_only_connects
         live_direct_clearance_without_digits_only_on_current_motion_setup live_status_uses_audio_without_injecting_commands
         default_6000_camera_stops_after_one_clear_measurement_per_axis discovery_to_com3_on_live_final
         detector_library_synonyms_and_ambiguity same_live_utterances_in_all_strategies
@@ -199,6 +208,18 @@ def run(args, tmp, report):
     print(report["version"], report["verified_module_count"], "verified modules", report["metrics"])
 
 
+def drain_test_objects():
+    """Release test doubles and deferred Qt objects while QApplication still exists."""
+    import gc
+    from PyQt5.QtCore import QCoreApplication, QEvent
+    app = QCoreApplication.instance()
+    if app is not None:
+        for _ in range(2):
+            gc.collect()
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            app.processEvents()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
@@ -213,4 +234,5 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             run(args, tmp, report)
     finally:
+        drain_test_objects()
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

@@ -322,12 +322,22 @@ exceptions. Keep the original tabs useful for manual work.
   On expiry discard the review and challenge. Direct may retain read-only
   follow-up context until a topic change or two minutes of inactivity in the same session and view.
   Test the actual time between turns, including a review expiring mid-dialogue.
-  For ChatGPT Live B–D, keep the incoming remote track disconnected from
-  speakers. Only the app can deliver a local result. Ordinary assistant
-  replies use completed transcripts and local synthesis. Test late
-  completions, interrupts, the playback channel and Qt history together.
-  Mode A retains native playback. Test the combined stage and detector
-  dialogue with generated audio before publishing a voice update.
+  A model call can arrive before the final input transcript. Keep
+  preview_voice_setup read-only. Only a verified operator request can
+  open a live review. Ignore blank transcripts and test late tool calls.
+  Keep command policy independent of audio output. Signed-in ChatGPT
+  Live supplies WebRTC audio in A–D. In B–D the microphone peer must
+  never play its own automatic replies. live_speaker.py opens a separate
+  ephemeral thread with no tools. Its browser sender is a separate graph
+  producing only digital silence. Never attach a microphone to that peer.
+  Route its events before the input handler. Only the input thread can
+  authorize commands. Quote readings and completed replies as data in
+  appendText on the tool-free speaker thread only. Never inject them as
+  user input on the microphone thread or synthesize the captions. Keep Browser
+  speech separate. Exercise interruptions, approval expiry, gaps, mute,
+  late and duplicate tool answers and ordinary conversation. Test generated
+  stage and detector dialogue on Windows. Inspect every provider transcript
+  alongside the panel and actual inbound energy before a voice release.
   auto_axes.py measures X then Y once each using the Stage speed and
   at most 1,000 steps. Require both settled comparisons on each axis.
   Keep status speech separate from user input. Voice moves may group

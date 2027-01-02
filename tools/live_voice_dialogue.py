@@ -34,20 +34,20 @@ STAGE_TURNS = (
 SOURCE = b"""
 const synth = new AudioContext();
 var output = synth.createMediaStreamDestination();
-// Exercise the installed speech queue at zero volume. Keep the physical
-// speaker and the room microphone out of the trial.
-if(window.speechSynthesis){
-  const read=speechSynthesis.speak.bind(speechSynthesis);
-  speechSynthesis.speak=utterance=>{
-    utterance.volume=0;
-    if(utterance.text!=="."){
-      const turn=lastTurn;
-      utterance.addEventListener("start",()=>socket.send("trial-start "+JSON.stringify([turn,utterance.text])));
-    }
-    read(utterance);
-  };
-}
-setInterval(()=>{if(audio.srcObject && !closed)socket.send("trial-track")},100);
+// Measure actual inbound audio, independently of what the panel printed.
+// --mute-audio silences the browser. Element volume zero can stop decoding.
+audio.volume=1;
+if(window.speechSynthesis) speechSynthesis.speak=()=>socket.send("trial-local");
+setInterval(async()=>{
+  if(closed || !pc || !liveStarted || socket.readyState!==1) return;
+  const track=audio.srcObject?.getAudioTracks()[0];
+  if(!track?.enabled || track.muted || audio.paused || audio.muted) return;
+  const stats=await (speaker || pc).getStats(track);
+  for(const s of stats.values()){
+    if(s.type==="inbound-rtp" && s.kind==="audio" && s.totalAudioEnergy>0 && !closed)
+      socket.send("trial-energy "+s.totalAudioEnergy);
+  }
+},200);
 socket.addEventListener("message", async e => {
   if(!e.data.startsWith("wav ")) return;
   const bytes=Uint8Array.from(atob(e.data.slice(4)),c=>c.charCodeAt(0));
@@ -68,6 +68,38 @@ _ANNOUNCES_REVIEW = re.compile(
     + r"|i(?:'ve| have)? (?:started|opened|reopened) " + _REVIEW
     + r"|" + _REVIEW + r" (?:is |has )(?:now )?(?:open|active|started|opened|reopened)\b)"
 )
+
+
+def stage_words(text):
+    """Compare spoken forms without discarding polarity, quantities or units."""
+    text = text.casefold().replace("’", "'").replace("−", "-")
+    # Live sometimes fuses this introductory phrase on the final caption.
+    # Do not remove spaces globally (e.g. 1 000 vs 1000, or no vs now).
+    text = re.sub(r"\bafterchecking\b", "after checking", text)
+    text = text.replace("±", " plus or minus ").replace("+", " plus ")
+    text = re.sub(r"-(?=\s*\d)", " minus ", text)
+    text = re.sub(r"\brev(?:olution)?s?(?:/s\b| per second\b)", "rev per second", text)
+    text = re.sub(r"\bcom\s*(?:three|3)\b", "com3", text)
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    return re.findall(r"\d+(?:\.\d+)?|[a-z]+(?:'[a-z]+)?", text)
+
+
+def stage_playback_matches(delivered, starts):
+    """A transcript boundary can span consecutive notices such as warning and expiry."""
+    if not delivered or not starts:
+        return False
+    if len(starts) == len(delivered):
+        # Equal counts alone let a repeated or unrelated answer pass.
+        return all(stage_words(want) and stage_words(want) == stage_words(got)
+                   for (want, _), (_, got) in zip(delivered.values(), starts))
+    # Accept different segmentation only with the complete ordered text.
+    # Keep punctuation, signs, numbers and duplicate sentences significant.
+    def joined(lines):
+        words = " ".join(" ".join(lines).split())
+        # A single caption can join two full notices without a space.
+        # Preserve the punctuation and never join digits around a decimal.
+        return re.sub(r"(?<=[.!?])(?=[A-Z])", " ", words)
+    return joined(text for text, _ in delivered.values()) == joined(text for _, text in starts)
 
 
 class StageDialogueAudit:
@@ -91,12 +123,19 @@ class StageDialogueAudit:
             flag("the app's own setup instruction depended on model delegation")
         if n == 2 and not pending:
             flag("setup was not pending after the pause")
+        if 6 <= n <= len(STAGE_TURNS) and pending and getattr(self, "expired", False):
+            flag("expired review reopened without a fresh setup request")
+        if n == 5 and not pending:
+            self.expired = True
         for who, words, open_review in replies:
             if who != "Assistant":
                 continue
             words = words.replace("’", "'")
             if re.search(_CLAUSE + r"(?:i'm |i am |now )?(?:moving|adjusting|jogging) (?:the )?(?:stage|motors?)\b", words):
                 flag("announced movement in a zero-motion trial")
+            if re.search(r"\b(?:moves?|move the stage|test moves?|travel) (?:to the )?(right|left|up|down)\b"
+                         r"|\b(?:small |short )?(?:right|left|up|down) move\b", words):
+                flag("assumed a direction before calibration")
             if not open_review and _ANNOUNCES_REVIEW.search(words):
                 flag("announced a review while none was open")
             if not open_review and re.search(
@@ -128,6 +167,15 @@ class StageDialogueAudit:
     def detector_reply(self, n, step, starts, *, loaded, second, local):
         """Check what reached playback, including the answers after the stage audit."""
         words = " ".join(text for _, text in starts).casefold()
+        words = words.replace("’", "'").replace("-", " ").replace("‑", " ")
+        for pattern, label in ((r"\b(?:there isn\x27t a|there is no|no) second detector(?: loaded)?", "no second detector"),
+                               (r"\bno (?:stage )?(?:movement|moves?) (?:has |have )?(?:been )?acknowledged", "no moves acknowledged"),
+                               (r"\bcom\s*(?:three|3)\b", "com3"),
+                               (r"\b(?:five|5)\s*(?:times|x|×)", "5×"),
+                               (r"\b(?:one hundred|100)\s*(?:times|x|×)", "100×"),
+                               (r"\bh\s*b\s*n\b|hexagonal boron nitride", "hbn"),
+                               (r"\bc\s*n\s*n\b", "cnn")):
+            words = re.sub(pattern, label, words)
         required = {
             2: ("com3", "firmware"),
             3: ("hbn", "thin", "gate", "5×", "100×"),
@@ -138,7 +186,7 @@ class StageDialogueAudit:
         if step in required:
             missing = [word for word in required[step] if word not in words]
             if missing or not local or len(starts) != 1:
-                self.issues.append(f"Turn {n}: expected one local reading, missing {missing}")
+                self.issues.append(f"Turn {n}: readings {len(starts)}, local {local}, missing {missing}")
         elif step == 6 and (not words.strip() or local):
             self.issues.append(f"Turn {n}: ordinary conversation did not resume")
         if second or loaded != (step >= 4):
@@ -229,7 +277,7 @@ def run(args, folder, stack):
             getattr(stage, axis+"_speed_bx").setValue(.4)
     check_imports(args.app)
     original = NativeTools.call
-    allowed = {"experiment", "detectors", "stage", "scan", "drafts"}
+    allowed = {"experiment", "detectors", "stage", "scan", "drafts", "starter_catalog"}
     allowed.update({"preview_voice_setup"} if stage_trial else {"detector_catalog", "select_detector"})
     if args.continue_detector:
         allowed.update({"detector_catalog", "select_detector"})
@@ -279,7 +327,29 @@ def run(args, folder, stack):
         if not b or not b.direct or not b.managed:
             raise RuntimeError("Wrong transport")
         starts = []
-        attached = []
+        energy = [0., 0.]
+        local_audio = []
+        speech = []
+        from flake_searcher.live_speaker import LiveSpeaker
+        original_caption = LiveSpeaker.caption
+        def capture_voice(self, words):
+            speech.append(("speaker", ("assistant", words, bool(p.voice_motion.spoken.current()))))
+            print("NATIVE assistant", words, flush=True)
+            original_caption(self, words)
+        stack.enter_context(patch.object(LiveSpeaker, "caption", capture_voice))
+        raw = r.audio_event
+        def trace(kind, params, *a, **kw):
+            from flake_searcher.live_transcript import transcript
+            part = (transcript(params.get("item", {})) if kind == "item/completed"
+                    else params if kind == "transcript/done" and not kw.get("route") else None)
+            if part and part.get("text") and part.get("role") == "user":
+                row = (part["role"], part["text"], bool(p.voice_motion.spoken.current()))
+                route = part.get("type", kind)
+                if not any(old == row and source != route for source, old in speech):
+                    speech.append((route, row))
+                    print("NATIVE", row[0], row[1], flush=True)
+            return raw(kind, params, *a, **kw)
+        stack.enter_context(patch.object(r, "audio_event", trace))
         delivered = {}
         deliver = b.deliver
         def capture(message, *, receipt=False):
@@ -288,11 +358,13 @@ def run(args, folder, stack):
         stack.enter_context(patch.object(b, "deliver", capture))
         receive = b.receive
         def monitor(peer, data):
-            if peer is b.page and data.startswith("trial-start "):
-                starts.append(json.loads(data[12:]))
+            if peer is b.page and data.startswith("trial-energy "):
+                value = float(data.split()[1])
+                if value > energy[0] + 0.000001:
+                    energy[:] = [value, monotonic()]
                 return
-            if peer is b.page and data == "trial-track":
-                attached.append(True)
+            if peer is b.page and data == "trial-local":
+                local_audio.append(True)
                 return
             receive(peer, data)
         stack.enter_context(patch.object(b, "receive", monitor))
@@ -323,6 +395,8 @@ def run(args, folder, stack):
         for n, wav in enumerate(sounds, 1):
             stage_turn = stage_trial and n <= len(STAGE_TURNS)
             starts.clear()
+            speech.clear()
+            initial = energy[0]
             delivered.clear()
             print("SYNTHETIC INPUT", n, turns[n-1], flush=True)
             start = monotonic()
@@ -335,9 +409,18 @@ def run(args, folder, stack):
             first_review = None
             changed = start
             b.page.sendTextMessage(wav)
-            while monotonic()-start < max(35, pause+5):
+            # A detailed spoken answer can outlast the 40 s input window.
+            # Allow a bounded caption drain before starting another turn.
+            while monotonic()-start < max(60, pause+15):
                 QTest.qWait(100)
-                if port.writes or t.scan.worker or p.travel.active or not r.realtime or attached:
+                if port.writes or t.scan.worker or p.travel.active or not r.realtime or local_audio:
+                    # Keep the failed turn in the transcript even when the
+                    # connection ends between the request and the reply.
+                    print("TURN", n, round(monotonic()-start, 1), p.log.toPlainText()[len(before):], flush=True)
+                    print("PLAYBACK", round(energy[0]-initial, 7), "incoming energy",
+                          len(local_audio), "local (interrupted)", flush=True)
+                    print("STATE", p.voice_motion.active_port(), "writes", len(port.writes),
+                          "connected", r.realtime, "interrupted", flush=True)
                     raise RuntimeError("Unexpected action or disconnected call")
                 if stage_trial and n == 2 and first_review is None and p.voice_motion.spoken.current():
                     first_review = round(monotonic()-start, 2)
@@ -345,20 +428,26 @@ def run(args, folder, stack):
                 now = p.log.toPlainText()
                 if now != last:
                     last, changed = now, monotonic()
-                if (monotonic()-start > pause and monotonic()-changed > 5 and last != before and not r.turn and starts):
+                if (monotonic()-start > pause and monotonic()-changed > 5 and last != before and not r.turn
+                        and energy[0] > initial + 0.00001 and monotonic()-energy[1] > 2.5
+                        and not b.reading_timer.isActive() and any(row[0]=="assistant" for _,row in speech)):
                     break
-            print("TURN", n, round(monotonic()-start, 1), last[len(before):][:1200], flush=True)
-            print("PLAYBACK", len(starts), "local utterances started", flush=True)
+            print("TURN", n, round(monotonic()-start, 1), last[len(before):], flush=True)
+            print("PLAYBACK", round(energy[0]-initial, 7), "incoming energy", len(local_audio), "local", flush=True)
+            if energy[0]-initial <= 0.00001 or local_audio:
+                audit.issues.append(f"Turn {n}: native playback not verified")
+            events = [e for e in events if e[0] != "Assistant"]
+            for _, (role, text, reviewing) in speech:
+                if role == "assistant":
+                    events.append(("Assistant", text, reviewing))
+                    starts.append((len(starts), text))
+            if not any(role == "user" and words.strip() for _, (role, words, _) in speech):
+                audit.issues.append(f"Turn {n}: no usable user transcript")
             if not starts:
-                audit.issues.append(f"Turn {n}: no local playback start")
-            if any(k not in delivered or delivered[k][0] != words for k, words in starts):
-                audit.issues.append(f"Turn {n}: playback did not match this turn")
+                audit.issues.append(f"Turn {n}: missing native transcript")
             if stage_turn:
-                if (not b.local_turn or any(who == "Assistant" for who, _, _ in events)
-                        or not all(receipt for _, receipt in delivered.values())):
-                    audit.issues.append(f"Turn {n}: reply was not exclusively local")
-                if len(starts) != len(delivered):
-                    audit.issues.append(f"Turn {n}: missing or duplicate stage playback")
+                if not b.local_turn or not stage_playback_matches(delivered, starts):
+                    audit.issues.append(f"Turn {n}: missing, altered or duplicate stage playback")
                 pending = bool(p.voice_motion.spoken.current())
                 audit.record(n, events, local=b.local_turn, pending=pending)
                 print("STATE", p.voice_motion.active_port(), "pending", pending, "writes", len(port.writes),
@@ -391,7 +480,7 @@ def run(args, folder, stack):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
-    parser.add_argument("--expect", default="0.5.28")
+    parser.add_argument("--expect", default="0.5.29")
     parser.add_argument("--scenario", choices=("detector", "stage"), default="detector")
     parser.add_argument("--continue-detector", action="store_true",
                         help="Continue the stage call with port, detector and free conversation checks")

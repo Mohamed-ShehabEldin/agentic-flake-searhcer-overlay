@@ -142,9 +142,8 @@ class NativeTools(InstrumentTools):
             spec("notebook", "Offer an editable text report, or ask operator to choose a text, code or CSV file. "
                  "Only text explicitly shared by the user comes back. Pass empty draft for import.",
                  draft=dict(type="string", maxLength=8000)),
-            spec("preview_voice_setup", "Only during signed-in ChatGPT live voice, offer a supervised "
-                 "XY setup review using current Stage settings. Set measure to true for camera-based "
-                 "direction checks. Never confirms, opens a port, or moves the instrument.",
+            spec("preview_voice_setup", "Read the existing supervised XY review. Only final operator speech "
+                 "can start a review. Never approves, resets or moves anything.",
                  measure=dict(type="boolean")),
             spec("preview_line", "Offer a hands-free XY line. Frame measures one field with overlap. "
                  "Leg uses remaining clearance. Edge stops at the first edge, base at full off-chip. "
@@ -352,13 +351,13 @@ class NativeTools(InstrumentTools):
                         "can resume controls. No typed message is required." if self.runtime.realtime else
                         "Only readings are available until the operator sends another message.", True)
         if name == "preview_voice_setup":
-            motion = p.voice_motion
-            if (not self.runtime.realtime or not bridge or not bridge.direct or not motion.source()
-                    or motion.spoken.pending or type(args.get("measure")) is not bool):
-                return text("No new live setup review available. Read experiment. No movement.", True)
-            status = motion.spoken.prepare(None, 10, retest=args["measure"])
-            p.line("App", status)
-            return text(dict(preview=bool(motion.spoken.pending), executed=False, status=status))
+            # A model tool can race the final transcript or arrive after expiry.
+            # Only the verified operator request in SpokenSetup can open a review.
+            if not self.runtime.realtime or not bridge or not bridge.direct or not p.voice_motion.source():
+                return text("No live setup review available. No movement.", True)
+            current = p.voice_motion.spoken.reading()
+            return text(dict(preview=current["pending"], executed=False, created=False,
+                             clearance=current, status="Read only. Say check directions for a fresh review."))
         if name == "watch_scan" and not self.runtime.realtime and p.isVisible():
             ok = self.runtime.observer.configure(args["goal"])
             return text("Observation enabled." if ok else "No observation authorized.", not ok)

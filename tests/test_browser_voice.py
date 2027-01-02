@@ -171,7 +171,7 @@ class LiveVoiceTest(unittest.TestCase):
         page = (Path(flake_searcher.__file__).parent / "ui/voice.html").read_text(encoding="utf-8")
         logic = page[page.index("let restarting,"):page.index("function caption(")]
         shim = """
-        let closed=false, unlock={hidden:true}, speech, pc, stream, utterance="", speaking=false, ignoreReply=false,
+        let closed=false, unlock={hidden:true}, speech, pc, speaker, quiet, stream, utterance="", speaking=false, ignoreReply=false,
             submitTimer, sent=[], timers=[], listeners=[], language={value:"fr-FR"}, navigator={},
             statusLine={}, start={}, end={}, alt={}, info={}, browser={}, route={}, audio={}, words={},
             stopStage={}, window={addEventListener(){}},

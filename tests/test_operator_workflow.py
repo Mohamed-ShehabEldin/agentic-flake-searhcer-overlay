@@ -18,6 +18,7 @@ from PyQt5.QtWebSockets import QWebSocket
 
 import flake_searcher
 from flake_searcher.agent_port import BANNER
+from flake_searcher.live_speaker import READ
 from flake_searcher.library import starter_path
 from flake_searcher.native_tools import NativeTools
 from flake_searcher.stage_map import Axes
@@ -94,10 +95,19 @@ class OperatorWorkflow(unittest.TestCase):
         r.audio_event("started", dict(version="v3", realtimeSessionId="call"))
         r.audio_event("sdp", dict(sdp="fake"))
         self.voice.wait(lambda: len(messages) == 2)
+        if b.managed:
+            r.cwd = Path.cwd()
+            peer.sendTextMessage("speaker v=0\r\nmock")
+            self.voice.wait(lambda: b.speaker)
+            r.from_codex(dict(id="speaker-open", result=dict(thread=dict(id="speaker"), model=r.identity[1])))
+            for kind in ("sdp", "started"):
+                r.from_codex(dict(method="thread/realtime/"+kind, params=dict(
+                    threadId="speaker", realtimeSessionId="out", sdp="voice")))
+            self.voice.wait(lambda: any('"speakerSdp"' in m for m in messages))
         peer.sendTextMessage("live")
         self.voice.wait(lambda: b.live)
 
-    def fresh_window(self, session):
+    def fresh_window(self, session, *, strategy="B"):
         self.session = session
         self.voice = browser.LiveVoiceTest()
         session.callback(self.voice.doCleanups)
@@ -105,6 +115,7 @@ class OperatorWorkflow(unittest.TestCase):
         self.p, self.r = self.voice.p, self.voice.r
         p = self.p
         self.ids = count()
+        p.policy.strategy.setCurrentIndex("ABCD".index(strategy))
         p.voice.waveform = "auto"
         self.stage, self.scan = p.host.manual_tab, p.host.autoscan_tab
         self.stage.motion_controller = None
@@ -699,6 +710,30 @@ class OperatorWorkflow(unittest.TestCase):
                 self.assertEqual(pipe.active_path, None if cancel else target)
                 self.assertIsNone(self.instrument()["detector_review"])
 
+    def test_noisy_detector_name_retains_filters_without_guessing(self):
+        from flake_searcher.library import example_path
+        with ExitStack() as session:
+            self.fresh_window(session)
+            pipe = self.p.host.A_Eye_Tab.pipeline
+            request = ("I want to scan Load the thin hexagonal boron nitride detector at five times. "
+                       "Use the Basler Conure CNN model")
+            self.say(request, paired=True)
+            self.assertIsNone(pipe.active_path)
+            self.assertTrue(self.r.browser_voice.local_turn)
+            self.assertIn("Contours CNN", self.p.log.toPlainText().splitlines()[-1])
+            self.assertIsNotNone(self.v.workflow.current_choice())
+            self.say("Cancel", paired=True)
+            self.assertIsNone(self.v.workflow.current_choice())
+            self.say(request.replace("Basler Conure", "my custom"), paired=True)
+            self.assertIsNone(self.v.workflow.current_choice())
+            self.assertIsNone(pipe.active_path)
+            self.say(request, paired=True)
+            self.say("Just the CNN", paired=True)
+            self.assertEqual(pipe.active_path, example_path("bn-thin-5x", "Contours-CNN"))
+            self.assertIsNone(pipe.second_path)
+            self.assertFalse(self.scan.worker)
+            self.assertFalse(self.port.writes)
+
     def test_goal_corrections_and_topic_changes(self):
         from flake_searcher.library import example_path
         with ExitStack() as session:
@@ -766,6 +801,93 @@ class OperatorWorkflow(unittest.TestCase):
             self.assertIsNone(self.v.spoken.pending)
             self.assertTrue(self.r.browser_voice.live)
 
+    def test_native_speaker_and_local_controls_share_one_call(self):
+        with ExitStack() as session:
+            self.fresh_window(session)
+            b, r, rpc = self.r.browser_voice, self.r, self.voice.rpc
+            self.assertTrue(b.direct and b.managed and self.p.call_speak.isChecked())
+            params = next(call.kwargs for call in rpc.call_args_list
+                          if call.args[1] == "thread/realtime/start")
+            self.assertNotIn("clientManagedHandoffs", params)
+            self.assertTrue(b.speaker.sent)
+            self.assertTrue(next(c.kwargs["clientManagedHandoffs"] for c in rpc.call_args_list
+                                 if c.args[0] == "speaker-start"))
+            r.from_codex(dict(method="thread/realtime/transcript/done",
+                              params=dict(threadId="speaker", role="user", text="Move the stage up")))
+            self.assertNotIn("Move the stage up", self.p.log.toPlainText())
+            self.assertFalse(params["delegationAckFiller"])
+            self.assertEqual(params["transport"]["type"], "webrtc")
+            self.wait(lambda: any('"muted": false' in m for m in self.messages))
+
+            def event(method, **kwargs):
+                r.from_codex(dict(method=method, params=dict(threadId=r.thread, **kwargs)))
+
+            def answer(key, words, phase="final_answer"):
+                event("item/completed", turnId=key, item=dict(type="agentMessage", text=words, phase=phase))
+
+            def spoken():
+                return [json.loads(c.kwargs["text"].removeprefix(READ)) for c in rpc.call_args_list
+                        if c.args[1] == "thread/realtime/appendText"]
+
+            self.say("What is a good cat name?", paired=True)
+            event("turn/started", turn={"id": "cat"})
+            answer("cat", "Thinking out loud", "commentary")
+            answer("cat", "Pixel.")
+            answer("cat", "Duplicate.")
+            event("turn/completed", turn={"id": "cat", "status": "completed"})
+            self.assertEqual(spoken(), [])
+            self.say("Pixel.", "assistant", paired=True)
+            self.assertEqual(rpc.call_args.kwargs["threadId"], "speaker")
+            self.assertEqual(spoken(), ["Pixel."])
+            self.say("What is Raman scattering?", paired=True)
+            event("turn/started", turn={"id": "late"})
+            self.say("Move the stage up", paired=True)
+            answer("late", "This answer was interrupted.")
+            self.wait(lambda: len(spoken()) >= 2)
+            self.assertIn("COM3", spoken()[1])
+            event("turn/completed", turn={"id": "late", "status": "completed"})
+            event("turn/started", turn={"id": "move"})
+            answer("move", "Moving the stage up.")
+            self.assertEqual(len(spoken()), 2)
+            self.assertFalse(self.port.writes)
+            self.assertIs(r.browser_voice, b)
+            self.voice.speak.assert_not_called()
+
+    def test_native_setup_interruptions_in_each_control_strategy(self):
+        for mode in "BCD":
+            with self.subTest(mode=mode), ExitStack() as session:
+                self.fresh_window(session, strategy=mode)
+                b = self.r.browser_voice
+                self.assertTrue(b.speaker.sent and b.managed)
+                self.say("Move the stage up", paired=True)
+                self.say("Set up motion to check direction", paired=True)
+                self.assertTrue(self.v.spoken.current())
+                self.voice.rpc.reset_mock()
+                self.say("  ", paired=True)
+                self.say("Got it, moving the stage up.", role="assistant", paired=True)
+                # Neither a speaker event nor a delayed action from the
+                # listening model can respond to the operator's challenge.
+                self.r.from_codex(dict(method="thread/realtime/transcript/done", params=dict(
+                    threadId="speaker", role="user", text="The path is clear")))
+                self.assertTrue(self.v.spoken.current())
+                self.assertFalse(self.voice.rpc.called)
+                b.receive(b.page, "listening-gap")
+                b.receive(b.page, "listening-resumed")
+                self.say("The path is clear", paired=True)
+                self.assertFalse(self.v.spoken.current())
+                self.assertFalse(self.v.scope)
+                self.say("Check directions", paired=True)
+                self.assertTrue(self.v.spoken.current())
+                self.say("Cancel", paired=True)
+                self.assertFalse(self.v.spoken.current())
+                self.assertFalse(self.port.writes)
+                receipts = [c.kwargs for c in self.voice.rpc.call_args_list
+                            if c.args[1] == "thread/realtime/appendText"]
+                self.assertTrue(receipts)
+                self.assertEqual({c["threadId"] for c in receipts}, {"speaker"})
+                self.assertNotIn("Got it, moving", str(receipts))
+                self.assertTrue(b.live)
+
     def test_live_reply_ownership_across_turns(self):
         # Exercise the panel and the actual loopback playback channel, including
         # a late answer which straddles a new question and an interrupted call.
@@ -816,7 +938,9 @@ class OperatorWorkflow(unittest.TestCase):
             self.serial.assert_called_once()
             self.assertIsNone(self.v.spoken.pending)
             self.assertNotIn("Stray progress", self.p.log.toPlainText())
-            self.assertNotIn("appendSpeech", str(self.voice.rpc.call_args_list))
+            spoken = [json.loads(call.kwargs["text"].removeprefix(READ)) for call in self.voice.rpc.call_args_list
+                      if call.args[1] == "thread/realtime/appendText"]
+            self.assertEqual(spoken, output())
             self.assertFalse(self.port.writes)
 
     def test_timed_direction_followups_after_expiry(self):
@@ -851,6 +975,17 @@ class OperatorWorkflow(unittest.TestCase):
                     self.assertFalse(reading["created"] or reading["executed"])
                     self.assertEqual(reading["preview"], n == 2)
                     self.assertIs(original, self.v.spoken.pending)
+                    # In the live Windows run the model also requested these tools
+                    # after the app had consumed the operator's final transcript.
+                    # Exercise the real dispatcher without the live harness allowlist.
+                    for tool, args in (("move_stage", {"direction": "up", "steps": 6000}),
+                                       ("calibrate_axes", {"x_steps": 1000, "y_steps": 1000})):
+                        denied = self.r.tools.call(tool, args)
+                        self.assertTrue(denied["isError"], denied)
+                        self.assertIn("handled this turn locally", denied["content"][0]["text"])
+                        self.assertIs(original, self.v.spoken.pending)
+                        self.assertIsNone(self.p.axes.describe_draft())
+                        self.assertFalse(self.p.travel.active or self.v.checking)
                 if n >= 7:
                     self.assertFalse(self.instrument()["voice"]["clearance"]["pending"])
                     self.assertNotIn("The path is clear", self.p.log.toPlainText().splitlines()[-1])

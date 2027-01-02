@@ -66,6 +66,7 @@ class BrowserVoice(QObject):
         self.local_turn = False
         self.managed = runtime.panel.policy.mode != "A" and self.provider == CHATGPT
         self.allow_answer = False
+        self.speaker = None
         self.answer_ids = set()
         self.receipt_sent = False
         self.readings = []
@@ -182,6 +183,8 @@ class BrowserVoice(QObject):
         r = self.runtime
         if data == "stage-stop" and self.live:
             r.panel.stop_scan()
+        elif data == "reply-disconnected" and self.managed and self.speaker:
+            r.fail("ChatGPT Live reply audio disconnected. Check the Agent panel for the latest result.")
         elif data == "end":
             r.end_voice()
         elif r.current() != r.identity or not r.panel.hands_free.isChecked():
@@ -199,7 +202,7 @@ class BrowserVoice(QObject):
                 panel.line("App", {
                     "audio-missing": "No local reply voice found. Check installed speech voices. Replies remain in chat.",
                     "audio-blocked": "Click Enable sound in the browser voice tab once to hear replies. Your call stays open.",
-                    "audio-failed": "Playback failed. Check the output device and test another local voice in the voice tab.",
+                    "audio-failed": "Playback failed. Check the audio output device and browser tab.",
                 }[data])
         elif data.startswith("voice ") and not self.direct and len(data) <= 260:
             r.panel.voice.browser_voice_name = data[6:]
@@ -262,10 +265,14 @@ class BrowserVoice(QObject):
                 return
             r.panel.preview_speech("")
             self.heard(words.strip())
+        elif (self.sent and self.direct and self.managed and not self.live and not self.speaker
+              and data.startswith("speaker v=0\r\n")):
+            from .live_speaker import LiveSpeaker
+            self.speaker = LiveSpeaker(self, data[8:])
+            self.speaker.start()
         elif data == "live" and self.started and self.answer and not self.live:
             self.live = True
-            if not r.panel.call_speak.isChecked():
-                self.set_output(False)
+            self.set_output(r.panel.call_speak.isChecked())
             r.timer.stop()
             r.busy = False
             r.panel.busy(False)
@@ -360,7 +367,7 @@ class BrowserVoice(QObject):
             self.page.sendTextMessage(json.dumps({"interrupt": True}))
 
     def deliver(self, message, *, receipt=False):
-        """Only this authenticated socket feeds managed playback. No raw RTC track."""
+        """Send a caption only. ChatGPT Live owns audio playback."""
         if not (self.direct and self.managed and self.live and self.page
                 and not self.closed and not self.reconnecting):
             return
@@ -402,6 +409,9 @@ class BrowserVoice(QObject):
         self.reading_timer.stop()
         self.forget_readings()
         self.closed = True
+        if self.speaker:
+            self.speaker.close()
+            self.speaker = None
         self.http.close()
         self.ws.close()
         if self.page:

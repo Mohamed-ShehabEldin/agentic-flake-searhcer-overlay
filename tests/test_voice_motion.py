@@ -1030,6 +1030,11 @@ class VoiceMotionTest(TestCase):
     def live_input(self):
         self.bridge.direct, self.bridge.speech = True, False
         self.bridge.managed = self.p.policy.mode != "A"
+        if self.bridge.managed:
+            from flake_searcher.live_speaker import LiveSpeaker
+            self.bridge.speaker = LiveSpeaker(self.bridge, "mock")
+            self.bridge.speaker.thread = "speaker"
+            self.bridge.speaker.sent = True
         from itertools import count
         serial = count()
         def send(text, role="user", key=None):
@@ -1113,6 +1118,22 @@ class VoiceMotionTest(TestCase):
                 send("speak replies")
                 self.assertTrue(p.call_speak.isChecked())
                 self.assertTrue(self.r.realtime)
+
+    def test_late_setup_tool_cannot_reopen_review(self):
+        send = self.live_input()
+        send("Check directions.")
+        self.assertTrue(self.v.spoken.current())
+        self.v.spoken.pending = replace(self.v.spoken.pending, expires=monotonic()-1)
+        self.v.refresh()
+        self.assertIsNone(self.v.spoken.pending)
+        for phrase in ("", "  ", "Default testing please.", "Six thousand.", "Yes", "Why?", "Tell me a story"):
+            send(phrase)
+            self.tools.call("preview_voice_setup", {"measure": True})
+            self.assertIsNone(self.v.spoken.pending)
+            self.assertFalse(self.mc.ser.writes)
+        send("Could we verify the orientation with the camera?")
+        self.assertTrue(self.v.spoken.current())
+        self.assertFalse(self.mc.ser.writes)
 
     def test_live_delegated_review_and_context(self):
         send = self.live_input()
@@ -1243,6 +1264,18 @@ class VoiceMotionTest(TestCase):
             self.assertIsNone(self.p.pending)
             check.assert_called_once_with("COM3")
 
+    def test_private_readings_stay_out_of_native_audio(self):
+        self.live_input()
+        self.p.call_speak.setChecked(True)
+        with patch.object(self.r, "rpc") as rpc:
+            for private in ("Library · secret", "Approve 5912", r"C:\\Users\\lab", "/Users/lab"):
+                self.r.speak_status(private)
+                from flake_searcher.live_speaker import READ
+                self.assertEqual(rpc.call_args.kwargs["text"], READ + '"Check the private details in the Agent panel."')
+                self.assertNotIn(private, str(rpc.call_args))
+            self.assertEqual(rpc.call_count, 4)
+            self.assertFalse(self.mc.ser.writes)
+
     def test_live_status_uses_audio_without_injecting_commands(self):
         self.live_input()
         with patch.object(self.r,"rpc") as rpc:
@@ -1253,7 +1286,12 @@ class VoiceMotionTest(TestCase):
             with patch.object(self.bridge, "deliver") as output:
                 self.r.speak_status("Stage connected.")
                 output.assert_called_once_with("Stage connected.", receipt=True)
-                rpc.assert_not_called()
+                rpc.assert_called_once()
+                from flake_searcher.live_speaker import READ
+                self.assertEqual(rpc.call_args.args[1], "thread/realtime/appendText")
+                self.assertEqual(rpc.call_args.kwargs["threadId"], "speaker")
+                self.assertEqual(rpc.call_args.kwargs["text"], READ + '"Stage connected."')
+                rpc.reset_mock()
             self.bridge.managed = False
             self.r.speak_status("Stage connected.")
             receipt, method = rpc.call_args.args

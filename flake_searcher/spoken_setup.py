@@ -33,7 +33,7 @@ def settings(panel):
 _DIRECTION = r"(?:(?:the )?(?:(?:stage|motor|axis|xy) )?directions?|(?:the )?axes|(?:the )?directions? of (?:the )?motors?)"
 _SETUP = re.compile(
     rf"(?P<setup>set ?up (?:the )?(?:motion|xy)|enable xy|retest motors|calibrate (?:the )?axes|"
-    rf"(?:check|test|verify) {_DIRECTION})"
+    rf"(?:check|test|verify) (?:{_DIRECTION}|(?:the )?(?:stage )?orientation(?: with (?:the )?camera)?))"
     rf"(?: (?:to|and) (?:check|test|verify|review) (?:(?P<measure>{_DIRECTION})(?: and travel)?|travel)"
     rf"(?: before moving (?:up|down|left|right))?)?"
     r"(?: (?:with|to) (?P<limit>\d{1,10}) steps(?: each way)?)?(?: for (?P<minutes>\d{1,3}) minutes?)?"
@@ -193,6 +193,8 @@ class SpokenSetup:
         affirmative = re.fullmatch(r"(?:i (?:already )?said )?(?:yes|yeah|ok|okay|go ahead|sure)", request)
         distance = _DISTANCE.fullmatch(request)
         defaults = re.fullmatch(r"(?:use )?(?:the )?defaults?(?: test(?:ing)?| settings)?", request)
+        if self.expired_context and not request.strip():
+            return None
         if self.expired_context:
             identity, view, until = self.expired_context
             if (monotonic() < until and identity == v.session() and view == p.view_key()

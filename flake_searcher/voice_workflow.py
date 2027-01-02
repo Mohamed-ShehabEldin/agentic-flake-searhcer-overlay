@@ -108,7 +108,8 @@ class Workflow:
             if len(values) > 1:
                 missing.append(" or ".join(values))
         if len(options) > 1 and 2 not in filters and 3 not in filters:
-            missing.append("which method")
+            missing.append("which method, such as Contours CNN" if any(
+                {"cnn", "contours"} <= row for row in options) else "which method")
         if missing:
             return f"For {material}, " + ", ".join(missing) + "?"
         return f"I found {labels[0]}. To select it, say load {labels[0]}."
@@ -203,6 +204,9 @@ class Workflow:
             return True
         if isinstance(result, str):
             b = p.native.browser_voice
+            if (b and b.direct and b.managed and b.local_turn
+                    and not re.search(r"\b(?:approve|confirm|clearance|prefix|code)\b", phrase)):
+                p.line("You", words)
             if (self.catalog and self.catalog is not catalog and self.goal and b and b.direct
                     and b.managed and b.local_turn and p.call_speak.isChecked()):
                 p.line("App", result)
@@ -264,6 +268,23 @@ class Workflow:
 
     def handle(self, phrase):
         p, scan = self.p, self.p.host.autoscan_tab
+        # Recognition may insert an unknown model qualifier into an otherwise
+        # complete request. Retain the explicit filters for a correction,
+        # but never silently substitute the closest detector.
+        if not self.goal and self.direct_request() and not self.voice.spoken.pending:
+            match = re.fullmatch(r"(.+\b(?:load|select|choose)\b.+?) (?:use|with) (?:the )?"
+                                 r"([a-z]+(?: [a-z]+){0,2}) (cnn|c n n|nn|n n) model", phrase)
+            if match and not re.search(r"\b(?:no|not|never|cancel|stop|without|instead|or|and|second|slot|"
+                                       r"custom|my|library|personal|different|other|except)\b", match[2]):
+                from .voice_detectors import terms
+                filters, choosing = goal(match[1] + " " + match[3], {})
+                if (choosing and set(filters) == {0, 1, 2, 4} and not matches(match[2])
+                        and not terms(match[2]).intersection(terms("thin gate monolayer rgb patch pixel contrast region"))):
+                    options = matches(" ".join(filters.values()))
+                    if len(options) == 1 and next(iter(options)) in bundled_detectors():
+                        self.goal = (self.voice.source(), monotonic()+60, filters, False)
+                        self.request = None
+                        return "I didn't recognize that model name. " + self.propose("A", next(iter(options)))
         # Resolve a unique choice even when material, magnification and method
         # arrived in different turns. Never start a scan from a search goal.
         if self.goal and self.goal[3] and self.direct_request() and not self.choice:

@@ -11,13 +11,17 @@ Stage, Find, Scan and Train still run without an AI service.
 [Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
  · [AI developer handoff](AGENTS.md)
 
+**New in v0.5.29** · Choose ChatGPT, leave the waveform on
+Automatic and start Hands-free Direct. ChatGPT Live plays replies and
+instrument updates in the same call. Hands-free opens two Live connections
+under one sign-in. Only the first receives microphone audio. The second
+reads replies aloud. Both may count toward account usage. The app checks
+commands and keeps travel approval local. Browser speech remains optional.
+
 **New in v0.5.28** · Say “set up motion to check direction” after connecting.
 Direct voice opens the review with the current Stage settings. The camera
 check uses up to 1,000 steps per axis. If the two-minute review expires,
 late replies cannot restart it. Say “check directions” for a fresh review.
-In modes B–D, ChatGPT Live listens and handles conversation. This computer
-reads replies aloud. Locally handled commands get the app's own result.
-Choose A in Expert for the original ChatGPT audio conversation.
 
 **New in v0.5.27** · Direct voice reads the current verified stage port and carries detector choices across turns. Ask for a material, then specify the objective and method. A clear detector request loads it without a second confirmation.
 
@@ -175,14 +179,14 @@ a different version's folder.
 1. Finish your scan, save your work and close Agentic. Keep the entire
    `%USERPROFILE%\Agentic Flake Searcher` folder.
 2. Open **Choose Agentic version.cmd** in your launcher folder. Connect to
-   the internet to see new releases. Choose **v0.5.28**. To go back,
+   the internet to see new releases. Choose **v0.5.29**. To go back,
    pick a previous version. Type the **list number** beside it and press Enter.
 3. Leave the console open until setup finishes and the app opens. Check the
    version in the console. Close the app normally to save the selection.
    Next time, use **Start Agentic Flake Searcher.cmd**.
 
 Older copies of **Check Agentic Windows.cmd** look for the old model folders.
-Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.28\deploy`
+Use the check inside `%USERPROFILE%\Agentic Flake Searcher\app\v0.5.29\deploy`
 or extract the latest small launcher ZIP. The existing Start and Choose
 shortcuts still work.
 
@@ -426,8 +430,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 
 | Inside that folder | Contents |
 |---|---|
-| `app/v0.5.28/` | Installed release, code, README, docs and firmware |
-| `app/v0.5.28/models/examples/` | All 70 bundled detectors |
+| `app/v0.5.29/` | Installed release, code, README, docs and firmware |
+| `app/v0.5.29/models/examples/` | All 70 bundled detectors |
 | `flakes/` | 112 shared example photos grouped by material, target and magnification |
 | `conversations/` | Optional, unencrypted saved agent sessions. Use only on a private OS account |
 | `app/current.txt` | Selected release after the launcher completes |
@@ -437,8 +441,8 @@ and press Enter. On macOS use `~/Agentic Flake Searcher`.
 | `scan-history.jsonl` and `stage-directions.json` | Local run history and saved calibration |
 
 Personal files appear as you use each feature. Conda manages the separate
-`agentic-flake-searcher-v0.5.28` environment. Its exact location appears as
-`environment_prefix` in `app/v0.5.28/.flake-searcher/install-state.json`.
+`agentic-flake-searcher-v0.5.29` environment. Its exact location appears as
+`environment_prefix` in `app/v0.5.29/.flake-searcher/install-state.json`.
 The standard app uses a separate **Flake Searcher** folder. Use **Find → Open
 file** to load a trusted model from there or another folder.
 

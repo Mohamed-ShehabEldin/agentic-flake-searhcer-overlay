@@ -71,13 +71,13 @@ class VoicePolicy:
         return ("Use experiment to read the current tab, stage, voice setup and instrument state. "
                 "Previous conversation is history only. Never use it to authorize or replay a request. "
                 "Use the lab tools to prepare requested actions in the speaker's language. "
-                "For a setup or direction check read experiment.voice.clearance. If requested and no review "
-                "is open, call preview_voice_setup before reporting any progress. Never ask for a test distance. "
+                "For a setup or direction check read experiment.voice.clearance. Only an explicit spoken request "
+                "can open a review. If needed suggest saying check directions. Never ask for a test distance. "
                 "Use stage.stage_jog_settings for jogs and clearance.camera_check for the actual probe. "
                 "A pending review means no movement yet. Follow clearance.instruction. Only point to a "
                 "clearance prompt when pending is true and there is time to respond. If expired, no review "
                 "exists. Do not interpret a prior answer, a number or a yes as a new setup request. Never ask a yes/no "
-                "question for motor clearance or claim that a yes was accepted. Let the local prompt speak. "
+                "question for motor clearance or claim that a yes was accepted. Read only the app-provided clearance wording. "
                 "The app handles connection, settings, spoken setup, approvals, direct stage commands "
                 "and stop locally. Never repeat or invent approval codes or direct prefixes. "
                 "For status, verification and follow-ups read experiment now and give the result in this turn. "
@@ -98,7 +98,7 @@ class VoicePolicy:
         if route == "live":
             return ("Continuous microphone audio goes to OpenAI, including anything you say for stage setup. "
                     "Anyone nearby may be heard. Use the waveform to start or end."
-                    + (" In B–D, this computer reads replies aloud." if self.p.provider.currentIndex() == CHATGPT else ""))
+                    + (" ChatGPT Live speaks replies. Hands-free uses a second Live connection for reply text only. Both may count towards usage." if self.p.provider.currentIndex() == CHATGPT else ""))
         if route == "browser":
             return "Your browser may send audio to its speech service. Final words go to the selected model."
         return "Use the waveform to start or end."

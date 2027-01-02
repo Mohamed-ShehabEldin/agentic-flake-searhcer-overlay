@@ -34,7 +34,7 @@ small {display:block;margin:1.2rem 0;color:#465968}
 <p id="sound" role="status"></p>
 <button id="unlock" hidden>Enable sound</button>
 <button id="browser" hidden disabled>Start browser speech</button>
-<p id="info" hidden><b>ChatGPT live audio</b> for natural conversation and language switching. Sends continuous microphone audio to OpenAI. Anyone nearby may be heard. Account limits apply. The reply voice is AI generated. Setup and route codes appear here. Spoken codes are part of the audio.</p>
+<p id="info" hidden><b>ChatGPT live audio</b> for natural conversation and language switching. Sends continuous microphone audio to OpenAI. Anyone nearby may be heard. Hands-free adds a second ChatGPT Live connection for reply text only. Both may count towards usage. The reply voice is AI generated. Setup and route codes appear here. Spoken codes are part of the audio.</p>
 <button id="start" hidden disabled>Start ChatGPT live audio</button>
 <button id="end">End voice</button>
 <button id="stopStage" hidden>Stop motion</button>
@@ -53,6 +53,7 @@ history.replaceState(null,"","/");
 const statusLine = document.querySelector("h1"), info = document.querySelector("#info"),
       start = document.querySelector("#start"), end = document.querySelector("#end"),
       audio = document.querySelector("audio"), words = document.querySelector("#words");
+let speaker,quiet,releaseSpeaker,canPlay=false;
 let pc,stream,closed=false,channel,role="",socket,liveStarted=false;
 const expert=__EXPERT__;
 const direct=__DIRECT__;
@@ -372,12 +373,14 @@ function finish(reason,code="end"){
   clearTimeout(watchdog);
   alt.hidden=true;
   clearTimeout(submitTimer);
-  if(announced || (pc && managed)) cancelSpeech();
+  if(announced) cancelSpeech();
   if(speech){
     speech.onerror=speech.onend=null;
     speech.abort();
   }
   if(stream) stream.getTracks().forEach(t=>t.stop());
+  if(speaker) speaker.close();
+  if(quiet) quiet.close();
   if(pc) pc.close();
   audio.srcObject=null;
   if(socket) {
@@ -395,7 +398,6 @@ function caption(e){
   let m;
   try {m=JSON.parse(e.data)} catch {return}
   if(m.type==="input_audio_buffer.speech_started"){
-    if(managed) cancelSpeech();
     words.textContent="";role="";return;
   }
   if(managed) return;
@@ -416,26 +418,25 @@ start.onclick=async()=>{
     pc=new RTCPeerConnection();
     audio.onplaying=()=>playback("ready","");
     audio.onerror=()=>playback("failed","Check the live audio output.");
-    // The remote track can speak before recognition or local dispatch.
-    // In managed calls it must never attach to a speaker, even on unmute.
-    if(!managed) pc.ontrack=e=>{audio.srcObject=new MediaStream([e.track])};
-    else if(window.speechSynthesis){
-      speechSynthesis.onvoiceschanged=refreshVoices;
-      refreshVoices();
-    }
+    // Call policy controls actions. Every ChatGPT Live call has one native speaker.
+    audio.muted=true;
+    if(!managed) pc.ontrack=e=>{
+      if(!closed && e.track.kind==="audio") audio.srcObject=new MediaStream([e.track]);
+    };
     let disconnectTimer, interrupted=false;
     pc.onconnectionstatechange=()=>{
       clearTimeout(disconnectTimer);
       if(pc.connectionState==="disconnected"){
         if(liveStarted && !closed && socket.readyState===1 && !interrupted){
           interrupted=true;
-          if(managed) cancelSpeech();
+          audio.muted=true;
           socket.send("listening-gap");
         }
         statusLine.textContent="Live audio interrupted · waiting for connection…";
         disconnectTimer=setTimeout(()=>finish("Connection lost. Check Agentic.","failed"),5000);
       }else if(pc.connectionState==="connected" && stream){
         if(interrupted && !closed && socket.readyState===1) socket.send("listening-resumed");
+        if(interrupted) audio.muted=muted || (managed && !canPlay);
         interrupted=false;
         statusLine.textContent="Live · microphone on";
       }
@@ -477,7 +478,6 @@ async function receive(e){
   if(e.data==="ready"){
     statusLine.textContent="Talk with __PROVIDER__";
     if((expert || direct) && liveAvailable && window.RTCPeerConnection && navigator.mediaDevices){
-      if(managed) info.textContent="ChatGPT Live sends continuous microphone audio to OpenAI. Anyone nearby may be heard. This PC reads replies aloud. Setup and route codes appear here. Spoken codes are part of the audio.";
       info.hidden=start.hidden=false;
       start.disabled=false;
       if(direct && !expert) {start.onclick();return}
@@ -495,32 +495,42 @@ async function receive(e){
   }
   try {
     const answer=JSON.parse(e.data);
+    if(pc && managed && answer.speakerSdp && releaseSpeaker){
+      const ready=releaseSpeaker;
+      releaseSpeaker=null;
+      await speaker.setRemoteDescription({type:"answer",sdp:answer.speakerSdp});
+      ready();
+      return;
+    }
+    if(pc && managed && answer.playing){
+      canPlay=true;
+      audio.muted=muted;
+      return;
+    }
     if(pc && managed && answer.interrupt){
-      cancelSpeech();
+      canPlay=false;
+      audio.muted=true;
       words.textContent="";
       return;
     }
     if(pc && managed && Number.isInteger(answer.turn)){
       if(!liveStarted || answer.turn<=lastTurn || typeof answer.done!=="string") return;
-      if(answer.receipt && (speaking || pending.length)) cancelSpeech();
-      if(!window.speechSynthesis || !window.SpeechSynthesisUtterance){
-        words.textContent=answer.done;
-        lastTurn=answer.turn;
-        if(!muted) playback("missing","No installed speech voice. Captions only.");
-      }else reply(answer);
+      // Captions never start playback or become commands.
+      words.textContent=answer.done;
+      lastTurn=answer.turn;
       return;
     }
     if(typeof answer.muted==="boolean"){
       muted=answer.muted;
-      audio.muted=muted;
+      audio.muted=muted || (managed && !canPlay);
       if(muted){
-        if(window.speechSynthesis && (!pc || managed)) clearOutput();
+        if(window.speechSynthesis && !pc) clearOutput();
         unlock.hidden=true;
         buffer="";
         sound.textContent="Text replies only · microphone unchanged";
       }else {
         sound.textContent="";
-        if(pc && !managed && liveStarted) audio.play().catch(()=>{
+        if(pc && liveStarted) audio.play().catch(()=>{
           if(!closed && !muted){unlock.hidden=false;unlock.onclick=()=>audio.play().then(()=>{unlock.hidden=true}).catch(()=>{});}
         });
         else if(announced) checkSound();
@@ -540,6 +550,37 @@ async function receive(e){
     if(announced){reply(answer);return}
     await pc.setRemoteDescription({type:"answer",sdp:answer.sdp});
     if(closed) return;
+    if(managed){
+      statusLine.textContent="Connecting ChatGPT Live reply voice…";
+      speaker=new RTCPeerConnection();
+      // Supply a digital-zero track to keep the reply transport active.
+      // This graph has no microphone, input peer or audio element as a source.
+      quiet=new AudioContext();
+      const sink=quiet.createMediaStreamDestination();
+      const zero=quiet.createConstantSource();
+      zero.offset.value=0;
+      zero.connect(sink);
+      zero.start();
+      speaker.addTrack(sink.stream.getAudioTracks()[0],sink.stream);
+      quiet.resume().catch(()=>{});
+      speaker.createDataChannel("oai-events");
+      speaker.ontrack=e=>{
+        if(!closed && e.track.kind==="audio") audio.srcObject=new MediaStream([e.track]);
+      };
+      speaker.onconnectionstatechange=()=>{
+        if(!closed && ["failed","closed","disconnected"].includes(speaker.connectionState))
+          finish("Reply voice disconnected. Call ended.","reply-disconnected");
+      };
+      const offer=await speaker.createOffer();
+      await speaker.setLocalDescription(offer);
+      const connected=new Promise((resolve,reject)=>{
+        releaseSpeaker=resolve;
+        setTimeout(reject,20000);
+      });
+      socket.send("speaker "+offer.sdp);
+      await connected;
+      if(closed) return;
+    }
     statusLine.textContent="Allow microphone access in this tab";
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
     if(closed){stream.getTracks().forEach(t=>t.stop());return}
@@ -566,8 +607,7 @@ async function receive(e){
         if(!closed) audio.play().catch(enableSound);
       };
     }
-    if(!managed) audio.play().catch(enableSound);
-    else checkSound();
+    audio.play().catch(enableSound);
     stopStage.hidden=false;
     liveStarted=true;
     socket.send("live");

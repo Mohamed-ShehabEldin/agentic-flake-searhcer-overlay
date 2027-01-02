@@ -186,6 +186,14 @@ Run `python tools/voice_soak.py --turns 300 --period 3000` in the test
 environment with Chrome or Edge installed. This exercises a real local browser
 socket, a tab switch, scripted recognition gaps, transient network errors and
 mute changes. It substitutes synthetic input, output and model replies.
+It then connects two pairs of local WebRTC peers using generated tones in
+a muted browser. The test checks for silence before the first approved
+reply, measures inbound energy during five mute cycles and checks that
+the outgoing reply track is distinct from microphone input and carries
+digital silence. It fails if the Live page synthesizes captions locally.
+The live trial must exercise every turn. An acknowledged reply request
+can still yield silence, especially after repeated instructions. Require
+the native transcript and audio for each turn, including repetitions.
 Check the actual microphone, provider, speakers and stage separately.
 
 ## Operator regression checks for every release
@@ -259,7 +267,7 @@ operator test. Exercise verification after a tab change, a listening gap,
 a manual setting change, questions during Review and a return from unrelated
 conversation. Assert the instrument state separately from the dialogue.
 
-Run `python -I -B tools/live_voice_dialogue.py --app . --expect 0.5.28` from the
+Run `python -I -B tools/live_voice_dialogue.py --app . --expect 0.5.29` from the
 matching Windows checkout to prepare a synthetic audio trial. Substitute the
 current version. Add `--model MODEL_ID` to require the operator's exact selection.
 Use the same browser profile as the operator. If that model is missing, stop
@@ -273,8 +281,11 @@ the answers as well as the final detector and port. Use the separate
 second turn. Check the review immediately and again after the pause,
 and use `--scenario stage --continue-detector` for a single signed-in
 call covering expiry, port, detector and ordinary conversation. The
-generated trial sets playback volume to zero and checks local speech
-start events and remote track isolation. Inspect the transcript,
+generated trial uses a muted, isolated Edge process and a generated audio
+source. Keep the playback element enabled so the decoder runs. Check
+inbound RTP energy on the playing track for every turn and fail on
+any local speech call. Compare the NATIVE lines from the realtime
+transcript with the panel results and inspect the full conversation,
 including the actual port, search criteria, active detector, empty
 second slot and acknowledged movement history after the topic change.
 The detector audit rejects missing readings and failed detector calls

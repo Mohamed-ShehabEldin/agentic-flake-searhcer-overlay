@@ -560,11 +560,12 @@ both Stage and Agent. Choose the rate matching the installed sketch.
 A busy port, no greeting and a mismatched greeting are different failures.
 The app waits for the exact startup line on one open without sending commands.
 
-For language switching, use ChatGPT Live Audio. In B, C and D the app
-decides who answers each request. Your computer reads the app's own
-result for a local action and completed ChatGPT replies for conversation.
-If no local voice is installed, read the captions in Agent. A keeps the
-original ChatGPT audio for conversation with model tools. Browser speech uses
+For language switching and hands-free controls together, use ChatGPT Live
+Audio and leave Hands-free Direct selected. The same ChatGPT voice handles
+conversation and reads app updates. This uses two Live connections on
+your account, which may increase usage. Only the first receives your
+microphone. The second reads replies. Check the Agent panel for the verified
+result and any pending review. Browser speech uses
 one recognition locale at a time. Expert adds language, reply voice and
 a local speaker test for Browser speech. Speak replies starts on. Uncheck
 it or say “mute replies” to read while continuing to talk.
@@ -574,7 +575,7 @@ hands-free motion access. Network errors retry within an active call, with
 delays up to 30 seconds. If listening pauses after other errors, type in Agent or click
 **Resume microphone** in the browser. Ending the call stops retries.
 
-Select a local reply voice on the Expert browser page. Agentic remembers it across
+For Browser speech, select a local reply voice on the Expert page. Agentic remembers it across
 model changes in this window. Switching providers ends the call and clears the
 previous provider's audio connection.
 
